@@ -5,5 +5,6 @@ mod media;
 mod project;
 mod project_manager;
 mod render;
+mod settings;
 mod thumbnail;
 mod ui;

@@ -12,6 +12,7 @@ backend-cpu = []
 [dependencies]
 anyhow = "1.0.104"
 async-channel = "2.5.0"
+bytemuck = "1"
 futures = "0.3.34"
 gpui-kit = { version = "0.9.1", features = ["assets", "gpui-fast"] }
 heifer = { version = "0.8.0", features = ["image"] }
@@ -23,6 +24,7 @@ ocio-rs = { version = "0.4", features = ["bundled", "v2_6"] }
 rayon = "1.12.0"
 strum = { version = "0.28.0", features = ["derive"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
+zstd = "0.13"
 
 [profile.release]
 lto = "fat"

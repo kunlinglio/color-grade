@@ -25,6 +25,7 @@ pub trait RenderBackend: Send + Sync {
 
     /// Render all scopes from passed BackendFrame.
     fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph;
+
     /// Use color managed pipeline to render thumbnails.
     /// If you want to rendered in lower resolution, please sampled before calling this function.
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame>;

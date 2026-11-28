@@ -1,13 +1,36 @@
 use std::sync::Arc;
 
 use anyhow::Context;
+use bytemuck::{cast_slice, cast_slice_mut};
 use rayon::ThreadPool;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rayon::prelude::*;
+use zstd::bulk::{Compressor, Decompressor};
 
 use super::cpu_color::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use crate::settings::{MemoryExpectation, get_settings};
+
+struct SourceChunk {
+    /// Uncompressed length, in f32 values.
+    len: usize,
+    /// Compressed bytes
+    data: Vec<u8>,
+}
+
+struct CompressedSource {
+    width: usize,
+    height: usize,
+    chunk_rows: usize,
+    chunks: Vec<SourceChunk>,
+}
+
+/// The cached working-space source for one media.
+enum PreparedSource {
+    Plain(CPUFrame),
+    Compressed(CompressedSource),
+}
 
 /// The high-performance CPU backend implementation.
 /// Different with ScalarBackend, this implementation introduced many optimization
@@ -15,14 +38,20 @@ use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedF
 pub struct CPUBackend {
     thread_pool: Arc<ThreadPool>,
     color_pipe: CPUColorPipeline,
+    /// zstd level for the cached source frame; `None` keeps it uncompressed.
+    source_compression_level: Option<i32>,
 }
 
 impl CPUBackend {
     pub(super) fn new(thread_pool: Arc<ThreadPool>) -> Self {
         let color_pipe = CPUColorPipeline::new();
+        let source_compression_level = get_settings()
+            .memory_expectation
+            .source_cache_compression_level();
         Self {
             thread_pool,
             color_pipe,
+            source_compression_level,
         }
     }
 
@@ -135,39 +164,12 @@ fn get_slot<'a>(remains: &'a RemainsSlot, mut_index: usize, index: usize) -> &'a
     }
 }
 
-impl RenderBackend for CPUBackend {
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
-        let (width, height) = from.size();
-        let tile_rows = self.rows_per_tile(width, height);
-        let tile_len = tile_rows * width * 4;
-
-        let mut source = CPUFrame::new(width, height);
-        let color_pipe = &self.color_pipe;
-        let icc = &from.icc;
-        self.thread_pool.install(|| {
-            source
-                .rgba
-                .par_chunks_mut(tile_len)
-                .zip(from.rgba.par_chunks(tile_len))
-                .for_each(move |(dst, src)| {
-                    for (dst, &value) in dst.iter_mut().zip(src) {
-                        *dst = value as f32 / u16::MAX as f32;
-                    }
-                    color_pipe.apply_input(dst, icc);
-                });
-        });
-        BackendFrame::new(source)
-    }
-
-    fn handle_render(
+impl CPUBackend {
+    fn render_plain(
         &self,
         list: RenderList,
-        source: BackendFrame,
+        source: &CPUFrame,
     ) -> (BackendFrame, Arc<RenderedFrame>) {
-        list.verify().expect("invalid render list");
-
-        // Tiled picture
-        let source = source.downcast::<CPUFrame>();
         let (width, height) = (source.width, source.height);
         let tile_rows = self.rows_per_tile(width, height);
         let tile_pixels = tile_rows * width;
@@ -191,6 +193,117 @@ impl RenderBackend for CPUBackend {
                 });
         });
         (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))
+    }
+
+    fn render_compressed(
+        &self,
+        list: RenderList,
+        source: &CompressedSource,
+    ) -> (BackendFrame, Arc<RenderedFrame>) {
+        let (width, height) = (source.width, source.height);
+        let tile_pixels = source.chunk_rows * width;
+        let tile_len = tile_pixels * 4;
+        let mut cpu_frame = CPUFrame::new(width, height);
+        let mut rendered_frame = RenderedFrame::new(width, height);
+        self.thread_pool.install(|| {
+            source
+                .chunks
+                .par_iter()
+                .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
+                .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
+                .enumerate()
+                .for_each(move |(i, ((chunk, cpu_frame), rendered))| {
+                    let mut tile = vec![0.0f32; chunk.len];
+                    let mut decompressor = Decompressor::new().expect("create zstd decompressor");
+                    decompressor
+                        .decompress_to_buffer(&chunk.data, cast_slice_mut(&mut tile))
+                        .unwrap_or_else(|e| panic!("decompress source chunk failed: {e}"));
+
+                    let pixel_offset = i * tile_pixels;
+                    self.execute_tile(&list, &tile, cpu_frame, rendered, pixel_offset)
+                        .with_context(|| {
+                            format!("Failed to render render list on CPUBackend: {list}")
+                        })
+                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"))
+                });
+        });
+        (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))
+    }
+}
+
+impl RenderBackend for CPUBackend {
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
+        let (width, height) = from.size();
+        let chunk_rows = self.rows_per_tile(width, height);
+        let tile_len = chunk_rows * width * 4;
+        let color_pipe = &self.color_pipe;
+        let icc = &from.icc;
+
+        let source = match self.source_compression_level {
+            Some(level) => {
+                let chunks = self.thread_pool.install(|| {
+                    from.rgba
+                        .par_chunks(tile_len)
+                        .map(|src| {
+                            let mut tile = vec![0.0f32; src.len()];
+                            for (dst, &value) in tile.iter_mut().zip(src) {
+                                *dst = value as f32 / u16::MAX as f32;
+                            }
+                            color_pipe.apply_input(&mut tile, icc);
+
+                            let mut compressor =
+                                Compressor::new(level).expect("create zstd compressor");
+                            let mut data = compressor
+                                .compress(cast_slice(&tile))
+                                .expect("compress source chunk");
+                            data.shrink_to_fit();
+                            SourceChunk {
+                                len: tile.len(),
+                                data,
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                });
+                PreparedSource::Compressed(CompressedSource {
+                    width,
+                    height,
+                    chunk_rows,
+                    chunks,
+                })
+            }
+            // Keep the whole working-space frame in memory.
+            None => {
+                let mut frame = CPUFrame::new(width, height);
+                self.thread_pool.install(|| {
+                    frame
+                        .rgba
+                        .par_chunks_mut(tile_len)
+                        .zip(from.rgba.par_chunks(tile_len))
+                        .for_each(move |(dst, src)| {
+                            for (dst, &value) in dst.iter_mut().zip(src) {
+                                *dst = value as f32 / u16::MAX as f32;
+                            }
+                            color_pipe.apply_input(dst, icc);
+                        });
+                });
+                PreparedSource::Plain(frame)
+            }
+        };
+
+        BackendFrame::new(source)
+    }
+
+    fn handle_render(
+        &self,
+        list: RenderList,
+        source: BackendFrame,
+    ) -> (BackendFrame, Arc<RenderedFrame>) {
+        list.verify().expect("invalid render list");
+        let source = source.downcast::<PreparedSource>();
+        match source.as_ref() {
+            PreparedSource::Plain(frame) => self.render_plain(list, frame),
+            PreparedSource::Compressed(compressed) => self.render_compressed(list, compressed),
+        }
     }
 
     /// NOTE: Since single thread is < 100ms drawing scopes, we do not use multithread to draw it.

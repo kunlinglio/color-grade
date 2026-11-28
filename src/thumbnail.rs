@@ -10,8 +10,7 @@ use rayon::ThreadPool;
 use crate::media::Media;
 use crate::media::MediaHash;
 use crate::render::{DecodedImage, RenderBackend, RenderedFrame};
-
-const CACHE_CAPACITY: usize = 128;
+use crate::settings::get_settings;
 
 /// The max size of thumbnail image.
 /// (size = max(height, width))
@@ -89,10 +88,9 @@ pub struct ThumbnailManager {
 impl ThumbnailManager {
     pub fn new(thread_pool: Arc<ThreadPool>, render_backend: Arc<dyn RenderBackend>) -> Self {
         let (client_tx, client_rx) = mpsc::unbounded();
+        let capacity = get_settings().memory_expectation.thumbnail_lru_size();
         ThumbnailManager {
-            cache: Arc::new(Mutex::new(Cache::new(
-                NonZero::new(CACHE_CAPACITY).unwrap(),
-            ))),
+            cache: Arc::new(Mutex::new(Cache::new(NonZero::new(capacity).unwrap()))),
             render_backend,
             thread_pool,
             client_rx,
