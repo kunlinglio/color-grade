@@ -7,7 +7,9 @@ use rayon::prelude::*;
 
 use super::cpu_color::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
-use super::{BackendFrame, DecodedImage, MediaIcc, Op, RenderBackend, RenderList, RenderedFrame};
+use super::{
+    BackendFrame, DecodedImage, MediaIcc, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
+};
 
 /// The high-performance CPU backend implementation.
 /// Different with ScalarBackend, this implementation introduced many optimization
@@ -177,10 +179,28 @@ impl RenderBackend for CPUBackend {
         });
         (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))
     }
-    fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> super::ScopeGraph {
-        todo!()
+
+    /// NOTE: Since single thread is < 100ms drawing scopes, we do not use multithread to draw it.
+    fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph {
+        let frame = from.downcast::<CPUFrame>();
+        let waveform = Arc::new(cpu_kernel::waveform(frame.as_ref(), width, height));
+        let vectorscope = Arc::new(cpu_kernel::vectorscope(frame.as_ref(), width, height));
+        let (y_histogram, rgb_histogram) = cpu_kernel::histogram(frame.as_ref(), width, height);
+        ScopeGraph {
+            waveform,
+            vectorscope,
+            y_histogram: Arc::new(y_histogram),
+            rgb_histogram: Arc::new(rgb_histogram),
+        }
     }
+
+    /// NOTE: This is rendered in single thread.
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
-        todo!()
+        let mut buffer = CPUFrame::from_frame(&from);
+        self.color_pipe.apply_input(&mut buffer.rgba, &from.icc);
+        self.color_pipe.apply_output(&mut buffer.rgba);
+        let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
+        cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
+        Arc::new(rendered)
     }
 }
