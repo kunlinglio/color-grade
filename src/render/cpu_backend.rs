@@ -30,9 +30,6 @@ impl CPUBackend {
 
     fn rows_per_tile(&self, width: usize, height: usize) -> usize {
         let threads = self.thread_pool.current_num_threads();
-        if threads == 1 {
-            return height;
-        }
         if width * height < 4096 {
             return height;
         };

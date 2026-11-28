@@ -116,7 +116,8 @@ pub enum Op {
 }
 
 impl RenderList {
-    /// Verify that every op only uses in-range slots and is well formed.
+    /// Verify that every op only uses in-range slots, does not alias its
+    /// destination with an operand it reads, and is otherwise well formed.
     pub fn verify(&self) -> anyhow::Result<()> {
         self.check_slot(&self.input, "input")?;
         self.check_slot(&self.output, "output")?;
@@ -145,6 +146,11 @@ impl RenderList {
                 self.check_slot(fg, "fg")?;
                 self.check_slot(bg, "bg")?;
                 self.check_slot(to, "to")?;
+                anyhow::ensure!(
+                    to != fg && to != bg,
+                    "Merge destination {to} must differ from its operands \
+                     (fg = {fg}, bg = {bg})"
+                );
             }
             Op::Mix { base, from, to } => {
                 self.check_slot(base, "base")?;
@@ -153,6 +159,14 @@ impl RenderList {
                     self.check_slot(slot, &format!("from: %{index}"))?;
                 }
                 self.check_slot(to, "to")?;
+                anyhow::ensure!(
+                    to != base,
+                    "Mix destination {to} must differ from its base {base}"
+                );
+                anyhow::ensure!(
+                    !from.contains(&to),
+                    "Mix destination {to} must not be one of its branches"
+                );
             }
         }
         Ok(())
