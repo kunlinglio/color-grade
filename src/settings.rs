@@ -20,7 +20,7 @@ impl MemoryExpectation {
     pub fn thumbnail_lru_size(&self) -> usize {
         match self {
             MemoryExpectation::ExtremeLow => 16,
-            MemoryExpectation::Low => 60,
+            MemoryExpectation::Low => 64,
             MemoryExpectation::Middle => 128,
             MemoryExpectation::High => 512,
         }

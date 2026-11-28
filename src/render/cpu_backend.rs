@@ -10,7 +10,7 @@ use zstd::bulk::{Compressor, Decompressor};
 use super::cpu_color::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
-use crate::settings::{MemoryExpectation, get_settings};
+use crate::settings::get_settings;
 
 struct SourceChunk {
     /// Uncompressed length, in f32 values.
