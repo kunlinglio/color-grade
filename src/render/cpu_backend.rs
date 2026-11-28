@@ -7,9 +7,7 @@ use rayon::prelude::*;
 
 use super::cpu_color::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
-use super::{
-    BackendFrame, DecodedImage, MediaIcc, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
-};
+use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
 
 /// The high-performance CPU backend implementation.
 /// Different with ScalarBackend, this implementation introduced many optimization
@@ -39,8 +37,7 @@ impl CPUBackend {
     fn execute_tile(
         &self,
         list: &RenderList,
-        from: &[u16],
-        from_icc: &Option<MediaIcc>,
+        from: &[f32],
         cpu_frame: &mut [f32],
         rendered: &mut [u8],
         pixel_offset: usize,
@@ -55,15 +52,12 @@ impl CPUBackend {
         // TODO: Use sequent arena.
         let mut slots: Vec<Vec<f32>> = vec![vec![0.0; tile_len]; *slot_count];
 
-        // Prepare input
+        // Prepare input: the source is already in working space.
         let input_index = input.id() as usize;
         let seed = slots.get_mut(input_index).with_context(|| {
             format!("input slot {input_index} out of range (slot_count = {slot_count})")
         })?;
-        for (i, e) in from.iter().enumerate() {
-            seed[i] = *e as f32 / u16::MAX as f32;
-        }
-        self.color_pipe.apply_input(seed, &from_icc);
+        seed.copy_from_slice(from);
 
         // Execute body
         for op in ops {
@@ -142,36 +136,58 @@ fn get_slot<'a>(remains: &'a RemainsSlot, mut_index: usize, index: usize) -> &'a
 }
 
 impl RenderBackend for CPUBackend {
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
+        let (width, height) = from.size();
+        let tile_rows = self.rows_per_tile(width, height);
+        let tile_len = tile_rows * width * 4;
+
+        let mut source = CPUFrame::new(width, height);
+        let color_pipe = &self.color_pipe;
+        let icc = &from.icc;
+        self.thread_pool.install(|| {
+            source
+                .rgba
+                .par_chunks_mut(tile_len)
+                .zip(from.rgba.par_chunks(tile_len))
+                .for_each(move |(dst, src)| {
+                    for (dst, &value) in dst.iter_mut().zip(src) {
+                        *dst = value as f32 / u16::MAX as f32;
+                    }
+                    color_pipe.apply_input(dst, icc);
+                });
+        });
+        BackendFrame::new(source)
+    }
+
     fn handle_render(
         &self,
         list: RenderList,
-        from: Arc<DecodedImage>,
+        source: BackendFrame,
     ) -> (BackendFrame, Arc<RenderedFrame>) {
         list.verify().expect("invalid render list");
 
         // Tiled picture
-        let (width, height) = from.size();
+        let source = source.downcast::<CPUFrame>();
+        let (width, height) = (source.width, source.height);
         let tile_rows = self.rows_per_tile(width, height);
         let tile_pixels = tile_rows * width;
         let tile_len = tile_pixels * 4;
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         self.thread_pool.install(|| {
-            from.rgba
+            source
+                .rgba
                 .par_chunks(tile_len)
                 .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
-                .for_each({
-                    let from_icc = &from.icc;
-                    move |(i, ((from, cpu_frame), rendered))| {
-                        let pixel_offset = i * tile_pixels;
-                        self.execute_tile(&list, from, from_icc, cpu_frame, rendered, pixel_offset)
-                            .with_context(|| {
-                                format!("Failed to render render list on CPUBackend: {list}")
-                            })
-                            .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"))
-                    }
+                .for_each(move |(i, ((from, cpu_frame), rendered))| {
+                    let pixel_offset = i * tile_pixels;
+                    self.execute_tile(&list, from, cpu_frame, rendered, pixel_offset)
+                        .with_context(|| {
+                            format!("Failed to render render list on CPUBackend: {list}")
+                        })
+                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"))
                 });
         });
         (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))

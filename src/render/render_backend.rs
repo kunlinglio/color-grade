@@ -13,11 +13,14 @@ pub struct ScopeGraph {
 }
 
 pub trait RenderBackend: Send + Sync {
+    /// Run the input (source -> working space) transform once for a decoded image.
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame;
+
     /// Render a full size picture for monitor using passed RenderList.
     fn handle_render(
         &self,
         list: RenderList,
-        from: Arc<DecodedImage>,
+        source: BackendFrame,
     ) -> (BackendFrame, Arc<RenderedFrame>);
 
     /// Render all scopes from passed BackendFrame.

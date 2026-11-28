@@ -13,7 +13,7 @@ use crate::media::MediaSubscription;
 use crate::project::session::SessionClient;
 use crate::render;
 use crate::render::{
-    BackendFrame, DecodedImage, FrameStream, RenderList, RenderedFrame, Scheduler, ScopeGraph,
+    BackendFrame, FrameStream, RenderBackend, RenderList, RenderedFrame, Scheduler, ScopeGraph,
 };
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
@@ -23,11 +23,14 @@ use super::session::Session;
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
     opened: Option<Session>,
+    // Runtime Resources
+    thread_pool: Arc<ThreadPool>,
+    render_backend: Arc<dyn RenderBackend>,
     // Services
     media_manager: MediaManager,
     thumbnail_manager: ThumbnailManager,
     /// Scheduler to handle frame render requests
-    render_service: Scheduler<(RenderList, Arc<DecodedImage>), (BackendFrame, Arc<RenderedFrame>)>,
+    render_service: Scheduler<(RenderList, BackendFrame), (BackendFrame, Arc<RenderedFrame>)>,
     /// Scheduler to handle scope render requests
     scope_service: Scheduler<(BackendFrame, usize, usize), ScopeGraph>,
 }
@@ -39,9 +42,9 @@ impl ProjectRuntime {
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
         let render_service = Scheduler::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(list, frame)| render_backend.handle_render(list, frame)
+            move |(list, source)| render_backend.handle_render(list, source)
         });
-        let scope_service = Scheduler::new(thread_pool, {
+        let scope_service = Scheduler::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
             move |(from, width, height)| render_backend.handle_scope(from, width, height)
         });
@@ -51,6 +54,8 @@ impl ProjectRuntime {
             thumbnail_manager,
             render_service,
             scope_service,
+            thread_pool,
+            render_backend,
         }
     }
 
@@ -93,14 +98,14 @@ impl ProjectRuntime {
                     _ = async {
                         match &mut self.opened {
                             Some(session) => session.handle_event(
-                                |render_list, decoded| {
-                                    self.render_service.submit((render_list, decoded));
+                                |render_list, source| {
+                                    self.render_service.submit((render_list, source));
                                 }
                             ).await,
                             None => std::future::pending::<()>().await,
                         }
                     }
-                    .fuse() => {}
+                    .fuse() => {},
                 }
             }
         });
@@ -128,14 +133,14 @@ impl ProjectRuntime {
                 let _ = tx.send(self.thumbnail_manager.client());
             }
             Command::OpenMedia { from, tx } => {
-                let Ok((session, session_client)) = Session::new(from.clone()) else {
+                let Ok((session, session_client)) = Session::new(
+                    from.clone(),
+                    self.render_backend.clone(),
+                    self.thread_pool.clone(),
+                ) else {
                     error!("Failed to open media at {}", from.display());
                     todo!("Handle media open failed");
                 };
-                // Trigger refresh FrameStreams
-                session.render(|render_list, decoded| {
-                    self.render_service.submit((render_list, decoded));
-                });
                 self.opened = Some(session);
                 let _ = tx.send(session_client);
             }

@@ -22,11 +22,7 @@ impl ScalarBackend {
         Self { color_pipe }
     }
 
-    fn execute(
-        &self,
-        list: RenderList,
-        from: &DecodedImage,
-    ) -> anyhow::Result<cpu_kernel::CPUFrame> {
+    fn execute(&self, list: RenderList, source: &CPUFrame) -> anyhow::Result<cpu_kernel::CPUFrame> {
         list.verify().context("invalid render list")?;
         let RenderList {
             slot_count,
@@ -39,14 +35,12 @@ impl ScalarBackend {
         // never written is reported instead of silently producing garbage.
         let mut slots: Vec<Option<cpu_kernel::CPUFrame>> = vec![None; slot_count];
 
-        // Prepare input
+        // Prepare input: the source is already in working space.
         let input_index = input.id() as usize;
         let seed = slots.get_mut(input_index).with_context(|| {
             format!("input slot {input_index} out of range (slot_count = {slot_count})")
         })?;
-        let mut input = cpu_kernel::CPUFrame::from_frame(from);
-        self.color_pipe.apply_input(&mut input.rgba, &from.icc);
-        *seed = Some(input);
+        *seed = Some((*source).clone());
 
         // Execute body
         for (op_index, op) in ops.iter().enumerate() {
@@ -166,13 +160,20 @@ fn write_slot(
 }
 
 impl RenderBackend for ScalarBackend {
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
+        let mut source = CPUFrame::from_frame(&from);
+        self.color_pipe.apply_input(&mut source.rgba, &from.icc);
+        BackendFrame::new(source)
+    }
+
     fn handle_render(
         &self,
         list: RenderList,
-        from: Arc<DecodedImage>,
+        source: BackendFrame,
     ) -> (BackendFrame, Arc<RenderedFrame>) {
+        let source = source.downcast::<CPUFrame>();
         let buffer = self
-            .execute(list, &from)
+            .execute(list, &source)
             .unwrap_or_else(|err| panic!("scalar backend failed to render: {err:#}"));
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);

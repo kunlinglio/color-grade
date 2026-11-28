@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use futures::channel::mpsc;
+use rayon::ThreadPool;
 
-use crate::render::{DecodedImage, RenderList};
+use crate::render::{BackendFrame, DecodedImage, RenderBackend, RenderList};
 
 use super::{Workflow, WorkflowDiff};
 
@@ -13,25 +14,43 @@ pub(super) struct Session {
     cmd_rx: mpsc::UnboundedReceiver<Command>,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
-    decoded: Arc<DecodedImage>,
+    /// Cached working-colorspace frame produced by the backend's input transform.
+    /// It is reused by every render of this media, so edits do not pay the
+    /// expensive input transform again.
+    source: Option<BackendFrame>,
 }
 
 impl Session {
-    pub fn new(path: PathBuf) -> anyhow::Result<(Self, SessionClient)> {
-        let decoded = DecodedImage::decode_from(&path)
-            .with_context(|| format!("Failed to create Session from {}", path.display()))?;
+    pub fn new(
+        path: PathBuf,
+        render_backend: Arc<dyn RenderBackend>,
+        thread_pool: Arc<ThreadPool>,
+    ) -> anyhow::Result<(Self, SessionClient)> {
+        let decoded = Arc::new(
+            DecodedImage::decode_from(&path)
+                .with_context(|| format!("Failed to create Session from {}", path.display()))?,
+        );
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
+
+        thread_pool.spawn({
+            let cmd_tx = cmd_tx.clone();
+            move || {
+                let source = render_backend.prepare_source(decoded);
+                let _ = cmd_tx.unbounded_send(Command::SourceReady(source));
+            }
+        });
+
         let workflow = Workflow::default();
         let session = Session {
             cmd_rx,
             workflow: workflow.clone(),
-            decoded: Arc::new(decoded),
+            source: None,
         };
         let client = SessionClient { cmd_tx, workflow };
         Ok((session, client))
     }
 
-    pub async fn handle_event(&mut self, on_render: impl Fn(RenderList, Arc<DecodedImage>)) {
+    pub async fn handle_event(&mut self, on_render: impl Fn(RenderList, BackendFrame)) {
         let Ok(cmd) = self.cmd_rx.recv().await else {
             return;
         };
@@ -45,13 +64,24 @@ impl Session {
                     self.render(on_render);
                 }
             }
+            Command::SourceReady(source) => {
+                self.source = Some(source);
+                // The source is ready, so the first render is possible now.
+                self.render(on_render);
+            }
         }
     }
-    pub fn render(&self, renderer: impl Fn(RenderList, Arc<DecodedImage>)) {
+
+    pub fn render(&self, renderer: impl Fn(RenderList, BackendFrame)) {
+        // Wait for the source to be prepared; `Command::SourceReady` re-triggers
+        // a render once it is available.
+        let Some(source) = &self.source else {
+            return;
+        };
         // TODO: Determine whether enable optimize by outer context
         match self.workflow.compile(true) {
             Ok(render_list) => {
-                renderer(render_list, self.decoded.clone());
+                renderer(render_list, source.clone());
             }
             Err(e) => {
                 warn!("Compile error: {e}, stop render it")
@@ -94,5 +124,10 @@ impl SessionClient {
 }
 
 enum Command {
-    Update { diff: WorkflowDiff },
+    Update {
+        diff: WorkflowDiff,
+    },
+    /// Sent by the background preparation task once the working-space frame is
+    /// available.
+    SourceReady(BackendFrame),
 }
