@@ -16,7 +16,8 @@ pub struct ScopeGraph {
 
 pub trait RenderBackend: Send + Sync {
     /// Run the input (source -> working space) transform once for a decoded image.
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame;
+    /// Returns a trace of the prepare pipeline for latency reporting.
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent);
 
     /// Render a full size picture for monitor using passed RenderList,
     /// and returns a BackendFrame for scopes to request scope,

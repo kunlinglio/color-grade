@@ -157,10 +157,13 @@ fn write_slot(
 }
 
 impl RenderBackend for ScalarBackend {
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent) {
+        let mut event = TraceEvent::new("Prepare");
         let mut source = CPUFrame::from_frame(&from);
+        event.mark("Convert");
         self.color_pipe.apply_input(&mut source.rgba, &from.icc);
-        BackendFrame::new(source)
+        event.mark("Input transform");
+        (BackendFrame::new(source), event)
     }
 
     fn handle_render(

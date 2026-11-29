@@ -38,8 +38,8 @@ impl Session {
         thread_pool.spawn({
             let cmd_tx = cmd_tx.clone();
             move || {
-                let source = render_backend.prepare_source(decoded);
-                trace.mark("Prepare Source");
+                let (source, event) = render_backend.prepare_source(decoded);
+                trace.mark_with_event("Prepare Source", event);
                 let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace));
             }
         });

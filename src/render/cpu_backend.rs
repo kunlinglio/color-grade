@@ -269,24 +269,31 @@ impl CPUBackend {
 }
 
 impl RenderBackend for CPUBackend {
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame {
+    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent) {
         let (width, height) = from.size();
         let chunk_rows = self.rows_per_tile(width, height);
         let tile_len = chunk_rows * width * 4;
         let color_pipe = &self.color_pipe;
         let icc = &from.icc;
 
-        let source = match self.source_compression_level {
+        let (source, event) = match self.source_compression_level {
             Some(level) => {
-                let chunks = self.thread_pool.install(|| {
-                    from.rgba
+                let prepare_begin = Instant::now();
+                let (chunks, event) = self.thread_pool.install(|| {
+                    let prepared = from
+                        .rgba
                         .par_chunks(tile_len)
                         .map(|src| {
+                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
+                            event.mark("Pool wait");
                             let mut tile = vec![0.0f32; src.len()];
                             for (dst, &value) in tile.iter_mut().zip(src) {
                                 *dst = value as f32 / u16::MAX as f32;
                             }
+                            event.mark("Data Convert");
+
                             color_pipe.apply_input(&mut tile, icc);
+                            event.mark("Input transform");
 
                             let mut compressor =
                                 Compressor::new(level).expect("create zstd compressor");
@@ -294,40 +301,64 @@ impl RenderBackend for CPUBackend {
                                 .compress(cast_slice(&tile))
                                 .expect("compress source chunk");
                             data.shrink_to_fit();
-                            SourceChunk {
-                                len: tile.len(),
-                                data,
-                            }
+                            event.mark("Compress");
+
+                            (
+                                SourceChunk {
+                                    len: tile.len(),
+                                    data,
+                                },
+                                event,
+                            )
                         })
-                        .collect::<Vec<_>>()
+                        .collect::<Vec<_>>();
+
+                    let event = prepared
+                        .iter()
+                        .max_by_key(|(_, event)| event.total())
+                        .map(|(_, event)| event.clone())
+                        .expect("at least one source chunk");
+                    let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
+                    (chunks, event)
                 });
-                PreparedSource::Compressed(CompressedSource {
-                    width,
-                    height,
-                    chunk_rows,
-                    chunks,
-                })
+                (
+                    PreparedSource::Compressed(CompressedSource {
+                        width,
+                        height,
+                        chunk_rows,
+                        chunks,
+                    }),
+                    event,
+                )
             }
             // Keep the whole working-space frame in memory.
             None => {
                 let mut frame = CPUFrame::new(width, height);
-                self.thread_pool.install(|| {
+                let prepare_begin = Instant::now();
+                let event = self.thread_pool.install(|| {
                     frame
                         .rgba
                         .par_chunks_mut(tile_len)
                         .zip(from.rgba.par_chunks(tile_len))
-                        .for_each(move |(dst, src)| {
+                        .map(|(dst, src)| {
+                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
+                            event.mark("Pool wait");
                             for (dst, &value) in dst.iter_mut().zip(src) {
                                 *dst = value as f32 / u16::MAX as f32;
                             }
+                            event.mark("Convert");
                             color_pipe.apply_input(dst, icc);
-                        });
+                            event.mark("Input transform");
+                            event
+                        })
+                        .max_by_key(|event| event.total())
+                        .expect("at least one source chunk")
                 });
-                PreparedSource::Plain(frame)
+                (PreparedSource::Plain(frame), event)
             }
         };
 
-        BackendFrame::new(source)
+        (BackendFrame::new(source), event)
     }
 
     fn handle_render(
