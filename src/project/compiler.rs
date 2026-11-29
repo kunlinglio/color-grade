@@ -5,7 +5,7 @@ use anyhow::Context;
 
 use super::{NodeKind, Source, Workflow};
 use crate::project::workflow::MergeNodeKind;
-use crate::render::{BlendMode, Op, PointwiseOp, RenderList, Slot, white_balance_matrix};
+use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot, white_balance_matrix};
 
 pub(super) struct Compiler {
     optimize: bool,
@@ -552,7 +552,9 @@ impl<'workflow> Lowerer<'workflow> {
                 tint,
             } => {
                 let mut current = self.value_of(source.expect("Normal source must be reachable"));
-                if *temperature != 0.0 || *tint != 0.0 {
+                if *temperature != render::ACES_WHITE_POINT.0 as f32
+                    || *tint != render::ACES_WHITE_POINT.1 as f32
+                {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::WhiteBalance {

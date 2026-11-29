@@ -1,6 +1,8 @@
 use xxhash_rust::xxh3::xxh3_64;
 
 use super::DecodedImage;
+use super::aces_cct;
+use super::display_p3;
 use super::la;
 use super::{BlendMode, PointwiseOp, RenderedFrame};
 
@@ -40,253 +42,6 @@ impl CPUFrame {
     }
 }
 
-pub(super) mod acescct {
-    const LOG_SLOPE: f32 = 1.0 / 17.52;
-    const LOG_OFFSET: f32 = 9.72 / 17.52;
-    const LINEAR_BREAK: f32 = 0.007_812_5; // 2^-7
-    const LN_2: f32 = 0.693_147_180_559_945_3;
-
-    const TOE_SLOPE: f32 = LOG_SLOPE / (LINEAR_BREAK * LN_2); // (log2(x))' when x = 2^-7
-    const TOE_OFFSET: f32 = LOG_BREAK - TOE_SLOPE * LINEAR_BREAK;
-    const LOG_BREAK: f32 = LOG_SLOPE * -7.0 + LOG_OFFSET; // ACEScct(2^-7), -7 = log2(2^-7)
-
-    #[inline(always)]
-    pub(super) fn to_linear(y: f32) -> f32 {
-        if y <= LOG_BREAK {
-            (y - TOE_OFFSET) / TOE_SLOPE
-        } else {
-            ((y - LOG_OFFSET) / LOG_SLOPE).exp2()
-        }
-    }
-
-    #[inline(always)]
-    pub(super) fn from_linear(x: f32) -> f32 {
-        if x <= LINEAR_BREAK {
-            TOE_SLOPE * x + TOE_OFFSET
-        } else {
-            LOG_SLOPE * x.log2() + LOG_OFFSET
-        }
-    }
-
-    const LUMA: [f32; 3] = [0.27222872, 0.67408177, 0.05368952];
-
-    #[inline(always)]
-    pub(super) fn luma(r: f32, g: f32, b: f32) -> f32 {
-        LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
-    }
-
-    /// CIE xy chromaticity of the ACES white point D60.
-    pub const ACES_WHITE_XY: (f64, f64) = (0.32168, 0.33767);
-
-    /// AP1 primaries used by ACEScg, as CIE xy chromaticities.
-    const AP1_RED_XY: (f64, f64) = (0.713, 0.293);
-    const AP1_GREEN_XY: (f64, f64) = (0.165, 0.830);
-    const AP1_BLUE_XY: (f64, f64) = (0.128, 0.044);
-
-    /// Compile a white balance matrix in linear AP1.
-    pub fn white_balance_matrix(temperature: f32, tint: f32) -> super::la::Mat3F {
-        const AP1_TO_XYZ: super::la::Mat3 =
-            cie::rgb_to_xyz(AP1_RED_XY, AP1_GREEN_XY, AP1_BLUE_XY, ACES_WHITE_XY);
-        const XYZ_TO_AP1: super::la::Mat3 = super::la::inverse3(AP1_TO_XYZ);
-        /// ACES white point D60 in XYZ, Y = 1.
-        const ACES_WHITE_XYZ: [f64; 3] = cie::xy_to_xyz(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
-        /// (cct, duv)
-        const ACES_WHITE_POINT: (f64, f64) =
-            cie::xy_to_white_point(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
-
-        let target_xy = cie::white_point_to_xy(
-            ACES_WHITE_POINT.0 - temperature as f64,
-            ACES_WHITE_POINT.1 + tint as f64,
-        );
-        let target_xyz = cie::xy_to_xyz(target_xy.0, target_xy.1);
-        let adaptation = cie::adaption_under_bradford(ACES_WHITE_XYZ, target_xyz);
-        super::la::mat3_to_mat3f(super::la::mul3(
-            XYZ_TO_AP1,
-            super::la::mul3(adaptation, AP1_TO_XYZ),
-        ))
-    }
-
-    mod cie {
-        use crate::render::compile_time;
-
-        use super::super::la;
-
-        /// CIE xy -> XYZ
-        pub const fn xy_to_xyz(x: f64, y: f64) -> [f64; 3] {
-            [x / y, 1.0, (1.0 - x - y) / y]
-        }
-
-        /// Build the linear RGB -> XYZ matrix from primaries and a white point.
-        pub const fn rgb_to_xyz(
-            red: (f64, f64),
-            green: (f64, f64),
-            blue: (f64, f64),
-            white: (f64, f64),
-        ) -> la::Mat3 {
-            let r = xy_to_xyz(red.0, red.1);
-            let g = xy_to_xyz(green.0, green.1);
-            let b = xy_to_xyz(blue.0, blue.1);
-            // Columns are the primaries' XYZ coordinates.
-            let primaries = [[r[0], g[0], b[0]], [r[1], g[1], b[1]], [r[2], g[2], b[2]]];
-            let scale = la::mul3_vec(la::inverse3(primaries), xy_to_xyz(white.0, white.1));
-            let mut m = primaries;
-            let mut i = 0;
-            while i < 3 {
-                let mut j = 0;
-                while j < 3 {
-                    m[i][j] *= scale[j];
-                    j += 1;
-                }
-                i += 1;
-            }
-            m
-        }
-
-        const fn xy_to_uv(x: f64, y: f64) -> (f64, f64) {
-            let den = -2.0 * x + 12.0 * y + 3.0;
-            (4.0 * x / den, 6.0 * y / den)
-        }
-
-        const fn uv_to_xy(u: f64, v: f64) -> (f64, f64) {
-            let den = 2.0 * u - 8.0 * v + 4.0;
-            (3.0 * u / den, 2.0 * v / den)
-        }
-
-        /// Valid range of the Planckian locus approximation below (Kelvin).
-        const PLANCKIAN_MIN_CCT: f64 = 1667.0;
-        const PLANCKIAN_MAX_CCT: f64 = 25000.0;
-
-        /// White point projection under Bradford space
-        pub fn adaption_under_bradford(source: [f64; 3], target: [f64; 3]) -> la::Mat3 {
-            /// Bradford cone response matrix
-            const BRADFORD: la::Mat3 = [
-                [0.8951, 0.2664, -0.1614],
-                [-0.7502, 1.7135, 0.0367],
-                [0.0389, -0.0685, 1.0296],
-            ];
-            const BRADFORD_INV: la::Mat3 = la::inverse3(BRADFORD);
-
-            let source_cone = la::mul3_vec(BRADFORD, source);
-            let target_cone = la::mul3_vec(BRADFORD, target);
-            let scale = [
-                [target_cone[0] / source_cone[0], 0.0, 0.0],
-                [0.0, target_cone[1] / source_cone[1], 0.0],
-                [0.0, 0.0, target_cone[2] / source_cone[2]],
-            ];
-            la::mul3(BRADFORD_INV, la::mul3(scale, BRADFORD))
-        }
-
-        const fn planckian_uv(cct: f64) -> (f64, f64) {
-            /// Coefficients of the Planckian locus approximation in CIE 1960 UCS.
-            const PLANCKIAN_U_NUM: [f64; 3] = [0.860117757, 1.54118254e-4, 1.28641212e-7];
-            const PLANCKIAN_U_DEN: [f64; 3] = [1.0, 8.42420235e-4, 7.08145163e-7];
-            const PLANCKIAN_V_NUM: [f64; 3] = [0.317398726, 4.22806245e-5, 4.20481691e-8];
-            const PLANCKIAN_V_DEN: [f64; 3] = [1.0, -2.89741816e-5, 1.61456053e-7];
-            (
-                compile_time::poly2(PLANCKIAN_U_NUM, cct)
-                    / compile_time::poly2(PLANCKIAN_U_DEN, cct),
-                compile_time::poly2(PLANCKIAN_V_NUM, cct)
-                    / compile_time::poly2(PLANCKIAN_V_DEN, cct),
-            )
-        }
-
-        /// Unit normal of the Planckian locus, oriented towards green (+v).
-        const fn green_normal(cct: f64) -> (f64, f64) {
-            const STEP: f64 = 0.5;
-            let (u1, v1) = planckian_uv(cct - STEP);
-            let (u2, v2) = planckian_uv(cct + STEP);
-            let (du, dv) = (u2 - u1, v2 - v1);
-            let len = compile_time::sqrt(du * du + dv * dv);
-            let (nu, nv) = (-dv / len, du / len);
-            if nv < 0.0 { (-nu, -nv) } else { (nu, nv) }
-        }
-
-        pub fn white_point_to_xy(cct: f64, duv: f64) -> (f64, f64) {
-            let cct = cct.clamp(PLANCKIAN_MIN_CCT, PLANCKIAN_MAX_CCT);
-            let (u, v) = planckian_uv(cct);
-            let (nu, nv) = green_normal(cct);
-            uv_to_xy(u + nu * duv, v + nv * duv)
-        }
-
-        // Return (cct, duv)
-        pub const fn xy_to_white_point(x: f64, y: f64) -> (f64, f64) {
-            const STEP: f64 = 10.0;
-
-            let (u0, v0) = xy_to_uv(x, y);
-
-            // Scan whole Planckian curve to found nearest point
-            let mut best_cct = PLANCKIAN_MIN_CCT;
-            let mut best_dist = f64::INFINITY;
-            let mut cct = PLANCKIAN_MIN_CCT;
-            while cct <= PLANCKIAN_MAX_CCT {
-                let (u, v) = planckian_uv(cct);
-                let dist = (u - u0) * (u - u0) + (v - v0) * (v - v0);
-                if dist < best_dist {
-                    best_dist = dist;
-                    best_cct = cct;
-                }
-                cct += STEP;
-            }
-
-            // Ternary Search to find the accurate answer
-            let mut lo = best_cct - STEP;
-            if lo < PLANCKIAN_MIN_CCT {
-                lo = PLANCKIAN_MIN_CCT;
-            }
-            let mut hi = best_cct + STEP;
-            if hi > PLANCKIAN_MAX_CCT {
-                hi = PLANCKIAN_MAX_CCT;
-            }
-            while hi - lo > 1e-4 {
-                let m1 = lo + (hi - lo) / 3.0;
-                let m2 = hi - (hi - lo) / 3.0;
-                let (u1, v1) = planckian_uv(m1);
-                let (u2, v2) = planckian_uv(m2);
-                let d1 = (u1 - u0) * (u1 - u0) + (v1 - v0) * (v1 - v0);
-                let d2 = (u2 - u0) * (u2 - u0) + (v2 - v0) * (v2 - v0);
-                if d1 < d2 {
-                    hi = m2;
-                } else {
-                    lo = m1;
-                }
-            }
-            let cct = (lo + hi) / 2.0;
-
-            let (u, v) = planckian_uv(cct);
-            let (nu, nv) = green_normal(cct);
-            (cct, nu * (u0 - u) + nv * (v0 - v))
-        }
-    }
-}
-
-mod display_p3 {
-    const LUMA: [f32; 3] = [0.2289745641, 0.6917385218, 0.0792869141];
-
-    #[inline(always)]
-    pub(super) fn luma(r: f32, g: f32, b: f32) -> f32 {
-        LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
-    }
-
-    const CB_SCALE: f32 = 2.0 * (1.0 - LUMA[2]);
-    const CR_SCALE: f32 = 2.0 * (1.0 - LUMA[0]);
-
-    #[inline(always)]
-    pub(super) fn to_cb_cr(r: f32, g: f32, b: f32) -> (f32, f32) {
-        let y = luma(r, g, b);
-        let cb = (b - y) / CB_SCALE;
-        let cr = (r - y) / CR_SCALE;
-        (cb, cr)
-    }
-
-    #[inline(always)]
-    pub(super) fn from_cb_cr(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
-        let r = y + cr * CR_SCALE;
-        let b = y + cb * CB_SCALE;
-        let g = (y - LUMA[0] * r - LUMA[2] * b) / LUMA[1];
-        (r, g, b)
-    }
-}
-
 pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
     for px in buffer.chunks_exact_mut(4) {
         for operation in operations {
@@ -294,30 +49,30 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                 PointwiseOp::Brightness(brightness) => {
                     let factor = brightness.exp2();
                     for c in &mut px[0..3] {
-                        *c = acescct::from_linear(acescct::to_linear(*c) * factor);
+                        *c = aces_cct::from_linear(aces_cct::to_linear(*c) * factor);
                     }
                 }
                 PointwiseOp::Saturation(saturation) => {
                     let lin = [
-                        acescct::to_linear(px[0]),
-                        acescct::to_linear(px[1]),
-                        acescct::to_linear(px[2]),
+                        aces_cct::to_linear(px[0]),
+                        aces_cct::to_linear(px[1]),
+                        aces_cct::to_linear(px[2]),
                     ];
-                    let y = acescct::luma(lin[0], lin[1], lin[2]);
+                    let y = aces_cct::luma(lin[0], lin[1], lin[2]);
                     for i in 0..3 {
-                        px[i] = acescct::from_linear(y + saturation * (lin[i] - y));
+                        px[i] = aces_cct::from_linear(y + saturation * (lin[i] - y));
                     }
                 }
                 PointwiseOp::WhiteBalance { matrix, .. } => {
                     let lin = [
-                        acescct::to_linear(px[0]),
-                        acescct::to_linear(px[1]),
-                        acescct::to_linear(px[2]),
+                        aces_cct::to_linear(px[0]),
+                        aces_cct::to_linear(px[1]),
+                        aces_cct::to_linear(px[2]),
                     ];
                     let out = la::apply_mat3f(matrix, lin);
-                    px[0] = acescct::from_linear(out[0]);
-                    px[1] = acescct::from_linear(out[1]);
-                    px[2] = acescct::from_linear(out[2]);
+                    px[0] = aces_cct::from_linear(out[0]);
+                    px[1] = aces_cct::from_linear(out[1]);
+                    px[2] = aces_cct::from_linear(out[2]);
                 }
             }
         }

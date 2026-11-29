@@ -7,7 +7,7 @@ use gpui_kit::*;
 use crate::project::{
     MergeNodeKind, NodeAttrDiff, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload,
 };
-use crate::render::BlendMode;
+use crate::render::{self, BlendMode};
 use crate::ui::components::{
     CheckBox, PopupButton, SelectOption, SliderRange, SliderWithField, Text, Warn,
 };
@@ -166,8 +166,8 @@ impl InspectorMode {
                         "Temperature",
                         new_temperature,
                         SliderRange {
-                            min: -6000.0,
-                            max: 6000.0,
+                            min: render::PLANCKIAN_MIN_CCT as f32,
+                            max: render::PLANCKIAN_MAX_CCT as f32,
                             step: 1.0,
                         },
                         Some("K"),
@@ -179,8 +179,8 @@ impl InspectorMode {
                         "Tint",
                         new_tint,
                         SliderRange {
-                            min: -0.2,
-                            max: 0.2,
+                            min: -0.1,
+                            max: 0.1,
                             step: 0.0001,
                         },
                         Some("Δuv"),

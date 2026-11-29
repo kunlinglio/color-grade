@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Context;
 
 use crate::project::compiler::Compiler;
-use crate::render::{BlendMode, RenderList};
+use crate::render::{self, BlendMode, RenderList};
 
 pub type NodeId = u64;
 
@@ -99,8 +99,8 @@ impl NodeKind {
             source,
             brightness: 0.0,
             saturation: 1.0,
-            temperature: 0.0,
-            tint: 0.0,
+            temperature: render::ACES_WHITE_POINT.0 as f32,
+            tint: render::ACES_WHITE_POINT.1 as f32,
         }
     }
     fn default_merge(sources: Vec<Option<Source>>) -> Self {

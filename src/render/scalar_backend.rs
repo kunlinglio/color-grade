@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 
-use super::cpu_color::CPUColorPipeline;
+use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;

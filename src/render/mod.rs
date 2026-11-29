@@ -1,23 +1,28 @@
-mod scheduler;
-use rayon::ThreadPool;
-pub use scheduler::{FrameStream, Scheduler};
-mod render_list;
-pub use render_list::{BlendMode, Op, PointwiseOp, RenderList, Slot};
-mod render_backend;
-pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
+mod aces_cct;
+mod cie;
 mod compile_time;
 mod cpu_backend;
-mod cpu_color;
+mod cpu_color_pipe;
 mod cpu_kernel;
+mod display_p3;
 mod la;
-pub use cpu_kernel::acescct::white_balance_matrix;
+mod render_backend;
+mod render_list;
 mod scalar_backend;
+mod scheduler;
+
+pub use aces_cct::{ACES_WHITE_POINT, white_balance_matrix};
+pub use cie::{PLANCKIAN_MAX_CCT, PLANCKIAN_MIN_CCT};
+pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
+pub use render_list::{BlendMode, Op, PointwiseOp, RenderList, Slot};
+pub use scheduler::{FrameStream, Scheduler};
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
 use image::{DynamicImage, ImageDecoder, RgbaImage};
+use rayon::ThreadPool;
 
 pub fn new_backend(thread_pool: Arc<ThreadPool>) -> Arc<dyn RenderBackend> {
     if cfg!(feature = "backend-cpu") {

@@ -20,6 +20,7 @@ pub const fn mul3(a: Mat3, b: Mat3) -> Mat3 {
     out
 }
 
+#[inline(always)]
 pub const fn mul3_vec(m: Mat3, v: [f64; 3]) -> [f64; 3] {
     [
         m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
@@ -28,6 +29,7 @@ pub const fn mul3_vec(m: Mat3, v: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+#[inline(always)]
 pub const fn inverse3(m: Mat3) -> Mat3 {
     let c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1];
     let c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2];
