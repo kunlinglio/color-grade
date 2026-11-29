@@ -1,5 +1,5 @@
 #![allow(unused)]
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -24,10 +24,21 @@ impl LogLevel {
             LogLevel::Error => "ERROR",
         }
     }
+
+    fn color(self) -> &'static str {
+        match self {
+            LogLevel::Debug => "\x1b[36m",   // cyan
+            LogLevel::Trace => "\x1b[35m",   // magenta
+            LogLevel::Info => "\x1b[32m",    // green
+            LogLevel::Warn => "\x1b[33m",    // yellow
+            LogLevel::Error => "\x1b[1;31m", // bold red
+        }
+    }
 }
 
 struct Logger {
     level: LogLevel,
+    color: bool,
     sinks: Mutex<Vec<Box<dyn Write + Send>>>,
 }
 
@@ -36,20 +47,40 @@ impl Logger {
         if level < self.level {
             return;
         }
-        let line = format!("[{}] {}", level.as_str(), message);
 
-        eprintln!("{line}");
+        let now = chrono::Local::now();
+        let timestamp = now.format("%H:%M:%S%.3f");
+        let plain = format!("{timestamp} [{}] {message}", level.as_str());
+
+        if self.color {
+            eprintln!(
+                "\x1b[90m[{}]\x1b[0m {}{}\x1b[0m {}",
+                timestamp,
+                level.color(),
+                level.as_str(),
+                message
+            );
+        } else {
+            eprintln!("{plain}");
+        }
 
         let mut sinks = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
         for sink in sinks.iter_mut() {
-            let _ = writeln!(sink, "{line}");
+            let _ = writeln!(sink, "{plain}");
         }
     }
+}
+
+/// Colors are enabled only for an interactive stderr and unless `NO_COLOR` is
+/// set (https://no-color.org).
+fn color_enabled() -> bool {
+    std::env::var_os("NO_COLOR").is_none() && std::io::stderr().is_terminal()
 }
 
 pub fn init(level: LogLevel) {
     let _ = LOGGER.set(Logger {
         level,
+        color: color_enabled(),
         sinks: Mutex::new(Vec::new()),
     });
 }
@@ -73,7 +104,14 @@ pub fn add_file_sink(path: impl AsRef<Path>) -> std::io::Result<()> {
 fn log(level: LogLevel, message: String) {
     match LOGGER.get() {
         Some(logger) => logger.write(level, &message),
-        None => eprintln!("[{}] {}", level.as_str(), message),
+        None => {
+            let now = chrono::Local::now();
+            eprintln!(
+                "{} [{}] {message}",
+                now.format("%H:%M:%S%.3f"),
+                level.as_str()
+            );
+        }
     }
 }
 
