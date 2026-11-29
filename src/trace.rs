@@ -1,13 +1,88 @@
 //! A small timing-trace infrastructure.
 
 use std::borrow::Cow;
+use std::fmt;
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+pub enum Param {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Str(Cow<'static, str>),
+}
+
+impl fmt::Display for Param {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Param::Int(value) => write!(f, "{value}"),
+            Param::Float(value) => write!(f, "{value}"),
+            Param::Bool(value) => write!(f, "{value}"),
+            Param::Str(value) => write!(f, "{value}"),
+        }
+    }
+}
+
+impl From<i64> for Param {
+    fn from(value: i64) -> Self {
+        Param::Int(value)
+    }
+}
+
+impl From<i32> for Param {
+    fn from(value: i32) -> Self {
+        Param::Int(value.into())
+    }
+}
+
+impl From<u32> for Param {
+    fn from(value: u32) -> Self {
+        Param::Int(value.into())
+    }
+}
+
+impl From<usize> for Param {
+    fn from(value: usize) -> Self {
+        Param::Int(value as i64)
+    }
+}
+
+impl From<f64> for Param {
+    fn from(value: f64) -> Self {
+        Param::Float(value)
+    }
+}
+
+impl From<f32> for Param {
+    fn from(value: f32) -> Self {
+        Param::Float(value.into())
+    }
+}
+
+impl From<bool> for Param {
+    fn from(value: bool) -> Self {
+        Param::Bool(value)
+    }
+}
+
+impl From<&'static str> for Param {
+    fn from(value: &'static str) -> Self {
+        Param::Str(Cow::Borrowed(value))
+    }
+}
+
+impl From<String> for Param {
+    fn from(value: String) -> Self {
+        Param::Str(Cow::Owned(value))
+    }
+}
 
 /// A trace made of ordered marks. A mark may carry a nested trace, which is
 /// printed beneath it.
 #[derive(Clone)]
 pub struct TraceEvent {
     label: Cow<'static, str>,
+    params: Vec<(&'static str, Param)>,
     begin: Instant,
     cursor: Instant,
     marks: Vec<TraceMark>,
@@ -28,9 +103,23 @@ impl TraceEvent {
     pub fn begin_at(label: impl Into<Cow<'static, str>>, at: Instant) -> Self {
         Self {
             label: label.into(),
+            params: Vec::new(),
             begin: at,
             cursor: at,
             marks: Vec::new(),
+        }
+    }
+
+    pub fn set_param(&mut self, key: &'static str, value: impl Into<Param>) {
+        let value = value.into();
+        if let Some(slot) = self
+            .params
+            .iter_mut()
+            .find(|(existing, _)| *existing == key)
+        {
+            slot.1 = value;
+        } else {
+            self.params.push((key, value));
         }
     }
 
@@ -63,10 +152,29 @@ impl TraceEvent {
         self.write_event(&mut out, 0, self.total());
         trace!(
             "<TraceEvent: {}> Total: {:.3}ms \n{}",
-            self.label,
+            self.display_label(),
             ms(self.total()),
             out.trim_end(),
         );
+    }
+
+    fn display_label(&self) -> String {
+        if self.params.is_empty() {
+            return self.label.to_string();
+        }
+        let mut out = String::new();
+        out.push_str(&self.label);
+        out.push_str(" (");
+        for (index, (key, value)) in self.params.iter().enumerate() {
+            if index > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(key);
+            out.push_str(": ");
+            out.push_str(&value.to_string());
+        }
+        out.push(')');
+        out
     }
 
     /// Recursive function to write the whole event tree
@@ -77,7 +185,7 @@ impl TraceEvent {
             write_line(mark.label.as_ref(), mark.duration, depth, parent, out);
             if let Some(child) = &mark.child {
                 write_line(
-                    child.label.as_ref(),
+                    &child.display_label(),
                     child.total(),
                     depth + 1,
                     mark.duration,

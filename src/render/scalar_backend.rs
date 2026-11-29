@@ -159,6 +159,10 @@ fn write_slot(
 impl RenderBackend for ScalarBackend {
     fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent) {
         let mut event = TraceEvent::new("Prepare");
+        event.set_param("backend", "scalar");
+        event.set_param("threads", 1);
+        event.set_param("image_w", from.size().0);
+        event.set_param("image_h", from.size().1);
         let mut source = CPUFrame::from_frame(&from);
         event.mark("Convert");
         self.color_pipe.apply_input(&mut source.rgba, &from.icc);
@@ -172,7 +176,10 @@ impl RenderBackend for ScalarBackend {
         source: BackendFrame,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let source = source.downcast::<CPUFrame>();
-        let mut detail = TraceEvent::new("Critical tile (plain)");
+        let mut detail = TraceEvent::new("Critical tile");
+        detail.set_param("backend", "scalar");
+        detail.set_param("ops", list.ops.len());
+        detail.set_param("slots", list.slot_count);
         detail.mark("Pool wait");
 
         let mut buffer = self
@@ -187,6 +194,8 @@ impl RenderBackend for ScalarBackend {
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
         detail.mark("Encode");
 
+        detail.set_param("image_w", buffer.width);
+        detail.set_param("image_h", buffer.height);
         (BackendFrame::new(buffer), Arc::new(rendered), detail)
     }
 

@@ -95,13 +95,11 @@ impl CPUColorPipeline {
             return Ok(self.fallback_input_processor.clone());
         };
         let key = icc.hash();
-        if let Some(processor) = self
+        let mut cache_guard = self
             .input_processor_cache
             .lock()
-            .expect("Input processor cache mutex poisoned")
-            .get(&key)
-            .cloned()
-        {
+            .expect("Input processor cache mutex poisoned");
+        if let Some(processor) = cache_guard.get(&key).cloned() {
             return Ok(processor);
         }
 
@@ -174,10 +172,7 @@ impl CPUColorPipeline {
                 .try_into_static()
                 .expect("CPU processor should not contain dynamic properties"),
         );
-        self.input_processor_cache
-            .lock()
-            .expect("Input processor cache mutex poisoned")
-            .insert(key, cpu.clone());
+        cache_guard.insert(key, cpu.clone());
         Ok(cpu)
     }
 

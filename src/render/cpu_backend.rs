@@ -84,6 +84,7 @@ impl CPUBackend {
         // TODO: Use sequent arena.
         let mut slots: Vec<Vec<f32>> = vec![vec![0.0; tile_len]; *slot_count];
         detail.mark("Alloc");
+        detail.set_param("slots", *slot_count);
 
         // Prepare input: the source is already in working space.
         let input_index = input.id() as usize;
@@ -130,6 +131,7 @@ impl CPUBackend {
             }
         }
         detail.mark("Ops");
+        detail.set_param("ops", ops.len());
 
         // Take output
         let output = &mut slots[output.id() as usize];
@@ -183,6 +185,8 @@ impl CPUBackend {
         let tile_rows = self.rows_per_tile(width, height);
         let tile_pixels = tile_rows * width;
         let tile_len = tile_pixels * 4;
+        let tile_count = source.rgba.len().div_ceil(tile_len);
+        let threads = self.thread_pool.current_num_threads();
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         let render_begin = Instant::now();
@@ -194,8 +198,14 @@ impl CPUBackend {
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
                 .map(move |(i, ((from, cpu_frame), rendered))| {
-                    let mut detail =
-                        TraceEvent::begin_at(format!("Critical tile #{i} (plain)"), render_begin);
+                    let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
+                    detail.set_param("index", i);
+                    detail.set_param("backend", "cpu");
+                    detail.set_param("variant", "plain");
+                    detail.set_param("tile_count", tile_count);
+                    detail.set_param("threads", threads);
+                    detail.set_param("image_w", width);
+                    detail.set_param("image_h", height);
                     detail.mark("Pool wait");
                     let pixel_offset = i * tile_pixels;
                     self.execute_tile(&list, from, cpu_frame, rendered, pixel_offset, &mut detail)
@@ -224,6 +234,9 @@ impl CPUBackend {
         let (width, height) = (source.width, source.height);
         let tile_pixels = source.chunk_rows * width;
         let tile_len = tile_pixels * 4;
+        let tile_count = source.chunks.len();
+        let threads = self.thread_pool.current_num_threads();
+        let compression = self.source_compression_level.unwrap();
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         let render_begin = Instant::now();
@@ -235,10 +248,15 @@ impl CPUBackend {
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
                 .map(move |(i, ((chunk, cpu_frame), rendered))| {
-                    let mut detail = TraceEvent::begin_at(
-                        format!("Critical tile #{i} (compressed)"),
-                        render_begin,
-                    );
+                    let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
+                    detail.set_param("index", i);
+                    detail.set_param("backend", "cpu");
+                    detail.set_param("variant", "compressed");
+                    detail.set_param("compression", compression);
+                    detail.set_param("tile_count", tile_count);
+                    detail.set_param("threads", threads);
+                    detail.set_param("image_w", width);
+                    detail.set_param("image_h", height);
                     detail.mark("Pool wait");
 
                     let mut tile = vec![0.0f32; chunk.len];
@@ -279,7 +297,7 @@ impl RenderBackend for CPUBackend {
         let (source, event) = match self.source_compression_level {
             Some(level) => {
                 let prepare_begin = Instant::now();
-                let (chunks, event) = self.thread_pool.install(|| {
+                let (chunks, mut event) = self.thread_pool.install(|| {
                     let prepared = from
                         .rgba
                         .par_chunks(tile_len)
@@ -313,14 +331,18 @@ impl RenderBackend for CPUBackend {
                         })
                         .collect::<Vec<_>>();
 
-                    let event = prepared
+                    let mut event = prepared
                         .iter()
                         .max_by_key(|(_, event)| event.total())
                         .map(|(_, event)| event.clone())
                         .expect("at least one source chunk");
+                    event.set_param("chunk_count", prepared.len());
                     let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
                     (chunks, event)
                 });
+                event.set_param("backend", "cpu");
+                event.set_param("variant", "compressed");
+                event.set_param("compression", level);
                 (
                     PreparedSource::Compressed(CompressedSource {
                         width,
@@ -335,7 +357,7 @@ impl RenderBackend for CPUBackend {
             None => {
                 let mut frame = CPUFrame::new(width, height);
                 let prepare_begin = Instant::now();
-                let event = self.thread_pool.install(|| {
+                let mut event = self.thread_pool.install(|| {
                     frame
                         .rgba
                         .par_chunks_mut(tile_len)
@@ -354,10 +376,17 @@ impl RenderBackend for CPUBackend {
                         .max_by_key(|event| event.total())
                         .expect("at least one source chunk")
                 });
+                event.set_param("backend", "cpu");
+                event.set_param("variant", "plain");
+                event.set_param("chunk_count", from.rgba.len().div_ceil(tile_len));
                 (PreparedSource::Plain(frame), event)
             }
         };
 
+        let mut event = event;
+        event.set_param("threads", self.thread_pool.current_num_threads());
+        event.set_param("image_w", width);
+        event.set_param("image_h", height);
         (BackendFrame::new(source), event)
     }
 

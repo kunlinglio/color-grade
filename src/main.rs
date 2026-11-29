@@ -12,6 +12,7 @@ fn main() {
         set_env_variable("RUST_BACKTRACE", "1").unwrap();
     }
     logger::init(logger::LogLevel::Debug);
+    logger::add_file_sink("log.txt").unwrap();
     let cg_app = ColorGradeApp::new();
     cg_app.run();
 }

@@ -32,6 +32,9 @@ impl Session {
             DecodedImage::decode_from(&path)
                 .with_context(|| format!("Failed to create Session from {}", path.display()))?,
         );
+        let (width, height) = decoded.size();
+        trace.set_param("image_w", width);
+        trace.set_param("image_h", height);
         trace.mark("Decode Image");
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
