@@ -8,8 +8,8 @@ static LOGGER: OnceLock<Logger> = OnceLock::new();
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LogLevel {
     Debug,
-    Info,
     Trace,
+    Info,
     Warn,
     Error,
 }

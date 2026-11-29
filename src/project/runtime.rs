@@ -17,7 +17,7 @@ use crate::render::{
 };
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
-use crate::trace::RenderLatTrace;
+use crate::trace::TraceEvent;
 
 use super::session::Session;
 
@@ -32,8 +32,8 @@ pub struct ProjectRuntime {
     thumbnail_manager: ThumbnailManager,
     /// Scheduler to handle frame render requests
     render_service: Scheduler<
-        (RenderList, BackendFrame, RenderLatTrace),
-        (BackendFrame, Arc<RenderedFrame>, RenderLatTrace),
+        (RenderList, BackendFrame, TraceEvent),
+        (BackendFrame, Arc<RenderedFrame>, TraceEvent),
     >,
     /// Scheduler to handle scope render requests
     scope_service: Scheduler<(BackendFrame, usize, usize), ScopeGraph>,
@@ -46,10 +46,10 @@ impl ProjectRuntime {
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
         let render_service = Scheduler::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(list, source, mut trace): (RenderList, BackendFrame, RenderLatTrace)| {
-                trace.mark_render_start();
-                let (frame, rendered) = render_backend.handle_render(list, source);
-                trace.mark_render_end();
+            move |(list, source, mut trace): (RenderList, BackendFrame, TraceEvent)| {
+                trace.mark("Queue in Scheduler");
+                let (frame, rendered, tile_event) = render_backend.handle_render(list, source);
+                trace.mark_with_event("Render", tile_event);
                 (frame, rendered, trace)
             }
         });
@@ -146,7 +146,7 @@ impl ProjectRuntime {
                 tx,
                 mut trace,
             } => {
-                trace.mark_runtime_recv();
+                trace.mark("Queue in Runtime command channel");
                 let Ok((session, session_client)) = Session::new(
                     from.clone(),
                     self.render_backend.clone(),
@@ -186,7 +186,7 @@ pub struct ProjectRuntimeHandler {
 impl ProjectRuntimeHandler {
     pub async fn subscribe_frame_stream(
         &self,
-    ) -> FrameStream<(BackendFrame, Arc<RenderedFrame>, RenderLatTrace)> {
+    ) -> FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::SubscribeFrameStream(tx))
@@ -221,7 +221,7 @@ impl ProjectRuntimeHandler {
             .expect("Project Runtime thread should not quit");
         rx.await.expect("Project Runtime thread should not quit")
     }
-    pub async fn open_media(&self, path: &Path, trace: RenderLatTrace) -> SessionClient {
+    pub async fn open_media(&self, path: &Path, trace: TraceEvent) -> SessionClient {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::OpenMedia {
@@ -238,7 +238,7 @@ enum Command {
     // Subscribe commands: Bringing a Sender
     // TODO: Many subscribe only called once, may be we can delete these commands.
     SubscribeFrameStream(
-        oneshot::Sender<FrameStream<(BackendFrame, Arc<RenderedFrame>, RenderLatTrace)>>,
+        oneshot::Sender<FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>>,
     ),
     SubscribeScope(oneshot::Sender<FrameStream<ScopeGraph>>),
     SubscribeMedia(oneshot::Sender<MediaSubscription>),
@@ -250,6 +250,6 @@ enum Command {
     OpenMedia {
         from: PathBuf,
         tx: oneshot::Sender<SessionClient>,
-        trace: RenderLatTrace,
+        trace: TraceEvent,
     },
 }

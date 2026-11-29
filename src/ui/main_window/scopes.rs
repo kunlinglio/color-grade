@@ -8,7 +8,7 @@ use strum::EnumIter;
 
 use crate::project::ProjectRuntimeHandler;
 use crate::render::{BackendFrame, FrameStream, RenderedFrame, ScopeGraph};
-use crate::trace::RenderLatTrace;
+use crate::trace::TraceEvent;
 use crate::ui::components::{ResizeSensitive, SegmentedSelect, SelectOption, Text};
 use crate::ui::get_theme;
 
@@ -93,7 +93,7 @@ impl Scopes {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        mut frame_stream: FrameStream<(BackendFrame, Arc<RenderedFrame>, RenderLatTrace)>,
+        mut frame_stream: FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>,
         mut scope_stream: FrameStream<ScopeGraph>,
     ) {
         // Feed the scope pipeline with the latest backend frame.

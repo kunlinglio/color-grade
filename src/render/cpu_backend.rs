@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::Context;
 use bytemuck::{cast_slice, cast_slice_mut};
@@ -11,6 +12,7 @@ use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
 use crate::settings::get_settings;
+use crate::trace::TraceEvent;
 
 struct SourceChunk {
     /// Uncompressed length, in f32 values.
@@ -70,6 +72,7 @@ impl CPUBackend {
         cpu_frame: &mut [f32],
         rendered: &mut [u8],
         pixel_offset: usize,
+        detail: &mut TraceEvent,
     ) -> anyhow::Result<()> {
         let tile_len = from.len();
         let RenderList {
@@ -80,6 +83,7 @@ impl CPUBackend {
         } = &*list;
         // TODO: Use sequent arena.
         let mut slots: Vec<Vec<f32>> = vec![vec![0.0; tile_len]; *slot_count];
+        detail.mark("Alloc");
 
         // Prepare input: the source is already in working space.
         let input_index = input.id() as usize;
@@ -87,6 +91,7 @@ impl CPUBackend {
             format!("input slot {input_index} out of range (slot_count = {slot_count})")
         })?;
         seed.copy_from_slice(from);
+        detail.mark("Seed");
 
         // Execute body
         for op in ops {
@@ -124,12 +129,16 @@ impl CPUBackend {
                 }
             }
         }
+        detail.mark("Ops");
 
         // Take output
         let output = &mut slots[output.id() as usize];
         self.color_pipe.apply_output(output);
+        detail.mark("Output");
+
         cpu_frame.copy_from_slice(output);
         cpu_kernel::render_frame(output, true, rendered, pixel_offset);
+        detail.mark("Encode");
         Ok(())
     }
 }
@@ -169,65 +178,93 @@ impl CPUBackend {
         &self,
         list: RenderList,
         source: &CPUFrame,
-    ) -> (BackendFrame, Arc<RenderedFrame>) {
+    ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let (width, height) = (source.width, source.height);
         let tile_rows = self.rows_per_tile(width, height);
         let tile_pixels = tile_rows * width;
         let tile_len = tile_pixels * 4;
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
-        self.thread_pool.install(|| {
+        let render_begin = Instant::now();
+        let critical = self.thread_pool.install(|| {
             source
                 .rgba
                 .par_chunks(tile_len)
                 .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
-                .for_each(move |(i, ((from, cpu_frame), rendered))| {
+                .map(move |(i, ((from, cpu_frame), rendered))| {
+                    let mut detail =
+                        TraceEvent::begin_at(format!("Critical tile #{i} (plain)"), render_begin);
+                    detail.mark("Pool wait");
                     let pixel_offset = i * tile_pixels;
-                    self.execute_tile(&list, from, cpu_frame, rendered, pixel_offset)
+                    self.execute_tile(&list, from, cpu_frame, rendered, pixel_offset, &mut detail)
                         .with_context(|| {
                             format!("Failed to render render list on CPUBackend: {list}")
                         })
-                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"))
-                });
+                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    detail
+                })
+                // Returns the last finished one
+                .max_by_key(|detail| detail.total())
+                .expect("render produced no tiles")
         });
-        (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))
+        (
+            BackendFrame::new(cpu_frame),
+            Arc::new(rendered_frame),
+            critical,
+        )
     }
 
     fn render_compressed(
         &self,
         list: RenderList,
         source: &CompressedSource,
-    ) -> (BackendFrame, Arc<RenderedFrame>) {
+    ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let (width, height) = (source.width, source.height);
         let tile_pixels = source.chunk_rows * width;
         let tile_len = tile_pixels * 4;
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
-        self.thread_pool.install(|| {
+        let render_begin = Instant::now();
+        let critical = self.thread_pool.install(|| {
             source
                 .chunks
                 .par_iter()
                 .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
-                .for_each(move |(i, ((chunk, cpu_frame), rendered))| {
+                .map(move |(i, ((chunk, cpu_frame), rendered))| {
+                    let mut detail = TraceEvent::begin_at(
+                        format!("Critical tile #{i} (compressed)"),
+                        render_begin,
+                    );
+                    detail.mark("Pool wait");
+
                     let mut tile = vec![0.0f32; chunk.len];
                     let mut decompressor = Decompressor::new().expect("create zstd decompressor");
                     decompressor
                         .decompress_to_buffer(&chunk.data, cast_slice_mut(&mut tile))
                         .unwrap_or_else(|e| panic!("decompress source chunk failed: {e}"));
+                    detail.mark("Decompress");
 
                     let pixel_offset = i * tile_pixels;
-                    self.execute_tile(&list, &tile, cpu_frame, rendered, pixel_offset)
+                    self.execute_tile(&list, &tile, cpu_frame, rendered, pixel_offset, &mut detail)
                         .with_context(|| {
                             format!("Failed to render render list on CPUBackend: {list}")
                         })
-                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"))
-                });
+                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    detail
+                })
+                // Returns the last finished one
+                .max_by_key(|detail| detail.total())
+                .expect("render produced no tiles")
         });
-        (BackendFrame::new(cpu_frame), Arc::new(rendered_frame))
+        (
+            BackendFrame::new(cpu_frame),
+            Arc::new(rendered_frame),
+            critical,
+        )
     }
 }
 
@@ -297,7 +334,7 @@ impl RenderBackend for CPUBackend {
         &self,
         list: RenderList,
         source: BackendFrame,
-    ) -> (BackendFrame, Arc<RenderedFrame>) {
+    ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         list.verify().expect("invalid render list");
         let source = source.downcast::<PreparedSource>();
         match source.as_ref() {

@@ -6,7 +6,7 @@ use futures::channel::mpsc;
 use rayon::ThreadPool;
 
 use crate::render::{BackendFrame, DecodedImage, RenderBackend, RenderList};
-use crate::trace::RenderLatTrace;
+use crate::trace::TraceEvent;
 
 use super::{Workflow, WorkflowDiff};
 
@@ -26,20 +26,20 @@ impl Session {
         path: PathBuf,
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
-        mut trace: RenderLatTrace,
+        mut trace: TraceEvent,
     ) -> anyhow::Result<(Self, SessionClient)> {
         let decoded = Arc::new(
             DecodedImage::decode_from(&path)
                 .with_context(|| format!("Failed to create Session from {}", path.display()))?,
         );
-        trace.mark_decoded();
+        trace.mark("Decode Image");
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
         thread_pool.spawn({
             let cmd_tx = cmd_tx.clone();
             move || {
                 let source = render_backend.prepare_source(decoded);
-                trace.mark_prepared();
+                trace.mark("Prepare Source");
                 let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace));
             }
         });
@@ -56,14 +56,14 @@ impl Session {
 
     pub async fn handle_event(
         &mut self,
-        on_render: impl Fn(RenderList, BackendFrame, RenderLatTrace),
+        on_render: impl Fn(RenderList, BackendFrame, TraceEvent),
     ) {
         let Ok(cmd) = self.cmd_rx.recv().await else {
             return;
         };
         match cmd {
             Command::Update { diff, mut trace } => {
-                trace.mark_session_recv();
+                trace.mark("Queue in Session channel");
                 let need_render = self
                     .workflow
                     .apply_diff(&diff)
@@ -73,7 +73,7 @@ impl Session {
                 }
             }
             Command::SourceReady(source, mut trace) => {
-                trace.mark_session_recv();
+                trace.mark("Queue in Session channel");
                 self.source = Some(source);
                 // The source is ready, so the first render is possible now.
                 self.render(trace, on_render);
@@ -83,8 +83,8 @@ impl Session {
 
     fn render(
         &self,
-        mut trace: RenderLatTrace,
-        renderer: impl Fn(RenderList, BackendFrame, RenderLatTrace),
+        mut trace: TraceEvent,
+        renderer: impl Fn(RenderList, BackendFrame, TraceEvent),
     ) {
         // Wait for the source to be prepared; `Command::SourceReady` re-triggers
         // a render once it is available.
@@ -94,7 +94,7 @@ impl Session {
         // TODO: Determine whether enable optimize by outer context
         match self.workflow.compile(true) {
             Ok(render_list) => {
-                trace.mark_compiled();
+                trace.mark("Compile workflow");
                 renderer(render_list, source.clone(), trace);
             }
             Err(e) => {
@@ -124,10 +124,10 @@ impl SessionClient {
     pub fn update_workflow(
         &mut self,
         diff: WorkflowDiff,
-        mut trace: RenderLatTrace,
+        mut trace: TraceEvent,
     ) -> anyhow::Result<()> {
         self.workflow.verify_diff(&diff)?;
-        trace.send_to_session();
+        trace.mark("Verify Workflow Diff");
         let Ok(_) = self.cmd_tx.unbounded_send(Command::Update { diff, trace }) else {
             anyhow::bail!("Failed to update workflow, because the Session has quit");
         };
@@ -145,9 +145,9 @@ impl SessionClient {
 enum Command {
     Update {
         diff: WorkflowDiff,
-        trace: RenderLatTrace,
+        trace: TraceEvent,
     },
     /// Sent by the background preparation task once the working-space frame is
     /// available.
-    SourceReady(BackendFrame, RenderLatTrace),
+    SourceReady(BackendFrame, TraceEvent),
 }

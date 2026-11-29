@@ -8,6 +8,7 @@ use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
 use super::{BackendFrame, DecodedImage, RenderedFrame};
+use crate::trace::TraceEvent;
 
 /// The most basic render backend. It deliberately favors prioritize over
 /// performance and serves as the reference implementation for regression tests
@@ -100,10 +101,6 @@ impl ScalarBackend {
             })?
             .take()
             .with_context(|| format!("output slot {output_index} was never written"))
-            .map(|mut frame| {
-                self.color_pipe.apply_output(&mut frame.rgba);
-                frame
-            })
     }
 }
 
@@ -170,14 +167,24 @@ impl RenderBackend for ScalarBackend {
         &self,
         list: RenderList,
         source: BackendFrame,
-    ) -> (BackendFrame, Arc<RenderedFrame>) {
+    ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let source = source.downcast::<CPUFrame>();
-        let buffer = self
+        let mut detail = TraceEvent::new("Critical tile (plain)");
+        detail.mark("Pool wait");
+
+        let mut buffer = self
             .execute(list, &source)
             .unwrap_or_else(|err| panic!("scalar backend failed to render: {err:#}"));
+        detail.mark("Execute");
+
+        self.color_pipe.apply_output(&mut buffer.rgba);
+        detail.mark("Output");
+
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
-        (BackendFrame::new(buffer), Arc::new(rendered))
+        detail.mark("Encode");
+
+        (BackendFrame::new(buffer), Arc::new(rendered), detail)
     }
 
     fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph {

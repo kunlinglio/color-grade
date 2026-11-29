@@ -65,11 +65,11 @@ impl Monitor {
             // Subscribe to the render stream.
             let mut frame_stream = runtime.subscribe_frame_stream().await;
             while let Some((_, frame, mut trace)) = frame_stream.next_frame().await {
-                trace.mark_ui_recv();
+                trace.mark("Queue in Scheduler publish channel and UI task queue");
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
                         monitor.apply_buffer(window, frame);
-                        trace.mark_applied();
+                        trace.mark("Install buffer to GPU");
                         trace.print();
                         cx.notify();
                     })

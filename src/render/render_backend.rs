@@ -1,6 +1,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::trace::TraceEvent;
+
 use super::render_list::RenderList;
 use super::{DecodedImage, RenderedFrame};
 
@@ -16,12 +18,14 @@ pub trait RenderBackend: Send + Sync {
     /// Run the input (source -> working space) transform once for a decoded image.
     fn prepare_source(&self, from: Arc<DecodedImage>) -> BackendFrame;
 
-    /// Render a full size picture for monitor using passed RenderList.
+    /// Render a full size picture for monitor using passed RenderList,
+    /// and returns a BackendFrame for scopes to request scope,
+    /// and returns a trace event for whole render pipeline.
     fn handle_render(
         &self,
         list: RenderList,
         source: BackendFrame,
-    ) -> (BackendFrame, Arc<RenderedFrame>);
+    ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent);
 
     /// Render all scopes from passed BackendFrame.
     fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph;
