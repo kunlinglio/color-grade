@@ -6,6 +6,7 @@ use futures::channel::mpsc;
 use rayon::ThreadPool;
 
 use crate::render::{BackendFrame, DecodedImage, RenderBackend, RenderList};
+use crate::trace::RenderLatTrace;
 
 use super::{Workflow, WorkflowDiff};
 
@@ -25,18 +26,21 @@ impl Session {
         path: PathBuf,
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
+        mut trace: RenderLatTrace,
     ) -> anyhow::Result<(Self, SessionClient)> {
         let decoded = Arc::new(
             DecodedImage::decode_from(&path)
                 .with_context(|| format!("Failed to create Session from {}", path.display()))?,
         );
+        trace.mark_decoded();
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
         thread_pool.spawn({
             let cmd_tx = cmd_tx.clone();
             move || {
                 let source = render_backend.prepare_source(decoded);
-                let _ = cmd_tx.unbounded_send(Command::SourceReady(source));
+                trace.mark_prepared();
+                let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace));
             }
         });
 
@@ -50,29 +54,38 @@ impl Session {
         Ok((session, client))
     }
 
-    pub async fn handle_event(&mut self, on_render: impl Fn(RenderList, BackendFrame)) {
+    pub async fn handle_event(
+        &mut self,
+        on_render: impl Fn(RenderList, BackendFrame, RenderLatTrace),
+    ) {
         let Ok(cmd) = self.cmd_rx.recv().await else {
             return;
         };
         match cmd {
-            Command::Update { diff } => {
+            Command::Update { diff, mut trace } => {
+                trace.mark_session_recv();
                 let need_render = self
                     .workflow
                     .apply_diff(&diff)
                     .expect("The client has checked diff, here should not failed");
                 if need_render {
-                    self.render(on_render);
+                    self.render(trace, on_render);
                 }
             }
-            Command::SourceReady(source) => {
+            Command::SourceReady(source, mut trace) => {
+                trace.mark_session_recv();
                 self.source = Some(source);
                 // The source is ready, so the first render is possible now.
-                self.render(on_render);
+                self.render(trace, on_render);
             }
         }
     }
 
-    pub fn render(&self, renderer: impl Fn(RenderList, BackendFrame)) {
+    fn render(
+        &self,
+        mut trace: RenderLatTrace,
+        renderer: impl Fn(RenderList, BackendFrame, RenderLatTrace),
+    ) {
         // Wait for the source to be prepared; `Command::SourceReady` re-triggers
         // a render once it is available.
         let Some(source) = &self.source else {
@@ -81,7 +94,8 @@ impl Session {
         // TODO: Determine whether enable optimize by outer context
         match self.workflow.compile(true) {
             Ok(render_list) => {
-                renderer(render_list, source.clone());
+                trace.mark_compiled();
+                renderer(render_list, source.clone(), trace);
             }
             Err(e) => {
                 warn!("Compile error: {e}, stop render it")
@@ -107,9 +121,14 @@ impl SessionClient {
         &self.workflow
     }
 
-    pub fn update_workflow(&mut self, diff: WorkflowDiff) -> anyhow::Result<()> {
+    pub fn update_workflow(
+        &mut self,
+        diff: WorkflowDiff,
+        mut trace: RenderLatTrace,
+    ) -> anyhow::Result<()> {
         self.workflow.verify_diff(&diff)?;
-        let Ok(_) = self.cmd_tx.unbounded_send(Command::Update { diff }) else {
+        trace.send_to_session();
+        let Ok(_) = self.cmd_tx.unbounded_send(Command::Update { diff, trace }) else {
             anyhow::bail!("Failed to update workflow, because the Session has quit");
         };
         // Apply to workflow copy.
@@ -126,8 +145,9 @@ impl SessionClient {
 enum Command {
     Update {
         diff: WorkflowDiff,
+        trace: RenderLatTrace,
     },
     /// Sent by the background preparation task once the working-space frame is
     /// available.
-    SourceReady(BackendFrame),
+    SourceReady(BackendFrame, RenderLatTrace),
 }

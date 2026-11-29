@@ -13,6 +13,7 @@ use crate::media;
 use crate::media::Media;
 use crate::project::ProjectRuntimeHandler;
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
+use crate::trace::RenderLatTrace;
 use crate::ui::components::{Icon, Loading, ResizeSensitive, SegmentedSelect, SelectOption, Text};
 use crate::ui::main_window::{EditState, state};
 use crate::ui::{Theme, get_theme};
@@ -290,7 +291,8 @@ impl Library {
         let this = cx.entity();
         window
             .spawn(cx, async move |app| {
-                let client = runtime.open_media(&new.path).await;
+                let trace = RenderLatTrace::begin(true);
+                let client = runtime.open_media(&new.path, trace).await;
                 this.update(app, |library, cx| {
                     let id = cx.entity_id();
                     library.edit_state.update(cx, |editor, cx| {

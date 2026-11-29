@@ -4,6 +4,7 @@ use gpui_kit::{Context, EntityId, EventEmitter};
 
 use crate::media::Media;
 use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff, WorkflowDiffPayload};
+use crate::trace::RenderLatTrace;
 
 /// A edit state shared by multiple panel inside mainwindow.
 /// Since they all need to edit on same data structure, so a unified
@@ -74,7 +75,8 @@ impl EditState {
         match self {
             EditState::Empty => anyhow::bail!("No media opened"),
             EditState::Opened { client, .. } => {
-                client.update_workflow(diff)?;
+                let trace = RenderLatTrace::begin(false);
+                client.update_workflow(diff, trace)?;
                 match diff.payload {
                     WorkflowDiffPayload::NodeAttr(..) => {
                         cx.emit(NodeAttrChanged { origin });

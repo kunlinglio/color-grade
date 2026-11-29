@@ -2,11 +2,15 @@ use color_grade::app::ColorGradeApp;
 use color_grade::logger;
 
 use mimalloc_safe::MiMalloc;
+use ocio_rs::set_env_variable;
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
 fn main() {
+    unsafe {
+        set_env_variable("RUST_BACKTRACE", "1").unwrap();
+    }
     logger::init(logger::LogLevel::Debug);
     let cg_app = ColorGradeApp::new();
     cg_app.run();

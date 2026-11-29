@@ -7,4 +7,5 @@ mod project_manager;
 mod render;
 mod settings;
 mod thumbnail;
+mod trace;
 mod ui;

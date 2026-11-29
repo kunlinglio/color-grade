@@ -64,10 +64,13 @@ impl Monitor {
         let _listen_frame_task = cx.spawn(async move |this, cx| {
             // Subscribe to the render stream.
             let mut frame_stream = runtime.subscribe_frame_stream().await;
-            while let Some((_, frame)) = frame_stream.next_frame().await {
+            while let Some((_, frame, mut trace)) = frame_stream.next_frame().await {
+                trace.mark_ui_recv();
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
                         monitor.apply_buffer(window, frame);
+                        trace.mark_applied();
+                        trace.print();
                         cx.notify();
                     })
                     .context("Failed to apply rendered frame to Monitor")

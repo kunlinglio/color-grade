@@ -9,6 +9,7 @@ static LOGGER: OnceLock<Logger> = OnceLock::new();
 pub enum LogLevel {
     Debug,
     Info,
+    Trace,
     Warn,
     Error,
 }
@@ -17,6 +18,7 @@ impl LogLevel {
     fn as_str(self) -> &'static str {
         match self {
             LogLevel::Debug => "DEBUG",
+            LogLevel::Trace => "TRACE",
             LogLevel::Info => "INFO",
             LogLevel::Warn => "WARN",
             LogLevel::Error => "ERROR",
@@ -80,6 +82,10 @@ pub fn __debug(message: String) {
     log(LogLevel::Debug, message);
 }
 #[doc(hidden)]
+pub fn __trace(message: String) {
+    log(LogLevel::Trace, message);
+}
+#[doc(hidden)]
 pub fn __info(message: String) {
     log(LogLevel::Info, message);
 }
@@ -123,6 +129,13 @@ macro_rules! debug {
             ));
         }
     }};
+}
+
+#[doc(hidden)]
+macro_rules! trace{
+    ($($arg:tt)*) => {
+        $crate::logger::__trace(format!($($arg)*))
+    };
 }
 
 #[doc(hidden)]
