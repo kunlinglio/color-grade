@@ -55,6 +55,8 @@ enum InspectorMode {
     Normal {
         brightness: Entity<SliderWithField>,
         saturation: Entity<SliderWithField>,
+        temperature: Entity<SliderWithField>,
+        tint: Entity<SliderWithField>,
     },
     Merge {
         mode: MergeMode,
@@ -143,24 +145,58 @@ impl InspectorMode {
             NodeKind::Normal {
                 brightness: new_brightness,
                 saturation: new_saturation,
+                temperature: new_temperature,
+                tint: new_tint,
                 ..
             } => {
                 if let InspectorMode::Normal {
                     brightness,
                     saturation,
+                    temperature,
+                    tint,
                 } = self
                 {
                     brightness.update(cx, |field, cx| field.set_value(new_brightness, window, cx));
                     saturation.update(cx, |field, cx| field.set_value(new_saturation, window, cx));
+                    temperature
+                        .update(cx, |field, cx| field.set_value(new_temperature, window, cx));
+                    tint.update(cx, |field, cx| field.set_value(new_tint, window, cx));
                 } else {
+                    let temperature = new_slider_field(
+                        "Temperature",
+                        new_temperature,
+                        SliderRange {
+                            min: -6000.0,
+                            max: 6000.0,
+                            step: 1.0,
+                        },
+                        Some("K"),
+                        NodeAttrDiff::Temperature,
+                        window,
+                        cx,
+                    );
+                    let tint = new_slider_field(
+                        "Tint",
+                        new_tint,
+                        SliderRange {
+                            min: -0.2,
+                            max: 0.2,
+                            step: 0.0001,
+                        },
+                        Some("Δuv"),
+                        NodeAttrDiff::Tint,
+                        window,
+                        cx,
+                    );
                     let brightness = new_slider_field(
                         "Brightness",
                         new_brightness,
                         SliderRange {
-                            min: 0.0,
-                            max: 2.0,
+                            min: -5.0,
+                            max: 5.0,
                             step: 0.01,
                         },
+                        Some("ev"),
                         NodeAttrDiff::Brightness,
                         window,
                         cx,
@@ -173,6 +209,7 @@ impl InspectorMode {
                             max: 2.0,
                             step: 0.01,
                         },
+                        None,
                         NodeAttrDiff::Saturation,
                         window,
                         cx,
@@ -180,6 +217,8 @@ impl InspectorMode {
                     *self = InspectorMode::Normal {
                         brightness,
                         saturation,
+                        temperature,
+                        tint,
                     };
                 }
             }
@@ -287,9 +326,13 @@ impl Render for Inspector {
                         InspectorMode::Normal {
                             brightness,
                             saturation,
+                            temperature,
+                            tint,
                         } => container
                             .child(brightness.clone())
                             .child(saturation.clone())
+                            .child(temperature.clone())
+                            .child(tint.clone())
                             .into_any_element(),
                         InspectorMode::Merge { mode } => {
                             let container = container.child(single_line_item(
@@ -363,6 +406,7 @@ fn new_slider_field(
     label: &'static str,
     value: f32,
     range: SliderRange,
+    unit: Option<&'static str>,
     on_diff: fn(f32) -> NodeAttrDiff,
     window: &mut Window,
     cx: &mut Context<Inspector>,
@@ -399,5 +443,9 @@ fn new_slider_field(
             window,
             cx,
         )
+        .map(|slider| match unit {
+            Some(unit) => slider.unit(unit),
+            None => slider,
+        })
     })
 }

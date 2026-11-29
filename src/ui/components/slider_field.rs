@@ -3,6 +3,7 @@ use std::rc::Rc;
 use gpui_kit::base::StyledExt;
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::ui::components::{Slider, Text, TextInput};
@@ -15,9 +16,11 @@ pub struct SliderRange {
 
 pub struct SliderWithField {
     label: SharedString,
+    unit: Option<SharedString>,
     value: f32,
     min: f32,
     max: f32,
+    contains_neg: bool,
     precision: usize,
     slider: Entity<SliderState>,
     input: Entity<InputState>,
@@ -38,6 +41,7 @@ impl SliderWithField {
         let precision = precision_for_step(step);
         let on_change: Rc<dyn Fn(f32, &mut Window, &mut App)> = Rc::new(on_change);
 
+        let contains_neg = min < 0.0;
         let slider = cx.new(|_| {
             SliderState::new()
                 .min(min)
@@ -45,8 +49,9 @@ impl SliderWithField {
                 .step(step)
                 .default_value(value)
         });
-        let input =
-            cx.new(|cx| InputState::new(window, cx).default_value(format_value(value, precision)));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).default_value(format_value(value, precision, contains_neg))
+        });
 
         let _slider_sub = cx.subscribe_in(&slider, window, {
             let input = input.clone();
@@ -56,7 +61,7 @@ impl SliderWithField {
                     return;
                 };
                 this.value = *value;
-                let text = format_value(*value, this.precision);
+                let text = format_value(*value, this.precision, this.contains_neg);
                 input.update(cx, |input, cx| input.set_value(text, window, cx));
                 on_change(*value, window, cx);
             }
@@ -81,7 +86,7 @@ impl SliderWithField {
                     window.blur(cx);
                 }
                 InputEvent::Blur => {
-                    let text = format_value(this.value, this.precision);
+                    let text = format_value(this.value, this.precision, this.contains_neg);
                     let input = this.input.clone();
                     input.update(cx, |input, cx| input.set_value(text, window, cx));
                 }
@@ -91,15 +96,23 @@ impl SliderWithField {
 
         Self {
             label: label.into(),
+            unit: None,
             value,
             min,
             max,
             precision,
+            contains_neg,
             slider,
             input,
             _slider_sub,
             _input_sub,
         }
+    }
+
+    /// Display an optional unit after the input box.
+    pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
+        self.unit = Some(unit.into());
+        self
     }
 
     pub fn set_value(&mut self, value: f32, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,7 +121,7 @@ impl SliderWithField {
             return;
         }
         self.value = value;
-        let text = format_value(value, self.precision);
+        let text = format_value(value, self.precision, self.contains_neg);
         self.slider
             .update(cx, |slider, cx| slider.set_value(value, window, cx));
         self.input
@@ -130,15 +143,32 @@ impl Render for SliderWithField {
                     .items_center()
                     .justify_between()
                     .child(Text::new(self.label.clone()).content())
-                    .child(
-                        TextInput::new(&self.input)
-                            .width(px(56.))
-                            .align(TextAlign::Right),
-                    ),
+                    .child({
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            // text input
+                            .child(
+                                TextInput::new(&self.input)
+                                    .width(px(72.))
+                                    .align(TextAlign::Right),
+                            )
+                            // unit or placeholder
+                            .child(div().h_full().w(px(32.)).map(|div| {
+                                if let Some(unit) = &self.unit {
+                                    div.child(Text::new(unit.clone()).muted())
+                                } else {
+                                    div
+                                }
+                            }))
+                    }),
             )
             .child(Slider::new(&self.slider))
     }
 }
+
+impl FluentBuilder for SliderWithField {}
 
 fn precision_for_step(step: f32) -> usize {
     if step >= 1. {
@@ -147,11 +177,14 @@ fn precision_for_step(step: f32) -> usize {
         1
     } else if step >= 0.01 {
         2
-    } else {
+    } else if step >= 0.001 {
         3
+    } else {
+        4
     }
 }
 
-fn format_value(value: f32, precision: usize) -> String {
-    format!("{:.*}", precision, value)
+fn format_value(value: f32, precision: usize, contains_neg: bool) -> String {
+    let sign = if contains_neg && value > 0.0 { "+" } else { "" };
+    format!("{sign}{value:.*}", precision)
 }

@@ -91,6 +91,14 @@ impl fmt::Display for BlendMode {
 pub enum PointwiseOp {
     Brightness(f32),
     Saturation(f32),
+    WhiteBalance {
+        // For print
+        temperature: f32,
+        tint: f32,
+        /// White balance matrix in *linear* AP1.
+        /// The real used payload
+        matrix: [[f32; 3]; 3],
+    },
 }
 
 #[derive(Debug)]
@@ -205,6 +213,9 @@ impl fmt::Display for RenderList {
                         match operation {
                             PointwiseOp::Brightness(value) => write!(f, "brightness({value:?})")?,
                             PointwiseOp::Saturation(value) => write!(f, "saturation({value:?})")?,
+                            PointwiseOp::WhiteBalance {
+                                temperature, tint, ..
+                            } => write!(f, "white_balance(temp={temperature:?}, tint={tint:?})")?,
                         }
                     }
                     writeln!(f, "] {from}")?;

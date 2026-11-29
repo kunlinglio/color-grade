@@ -62,6 +62,10 @@ pub enum NodeKind {
         source: Option<Source>,
         brightness: f32,
         saturation: f32,
+        /// Relative temperature in K
+        temperature: f32,
+        /// Offset from the Planckian locus in CIE 1960 UCS (Duv)
+        tint: f32,
     },
     /// A layer merge node with n input and 1 output
     Merge {
@@ -93,8 +97,10 @@ impl NodeKind {
     fn default_normal(source: Option<Source>) -> Self {
         Self::Normal {
             source,
-            brightness: 1.0,
+            brightness: 0.0,
             saturation: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
         }
     }
     fn default_merge(sources: Vec<Option<Source>>) -> Self {
@@ -112,6 +118,12 @@ impl NodeKind {
             (NodeKind::Normal { saturation, .. }, NodeAttrDiff::Saturation(new)) => {
                 *saturation = *new;
             }
+            (NodeKind::Normal { temperature, .. }, NodeAttrDiff::Temperature(new)) => {
+                *temperature = *new;
+            }
+            (NodeKind::Normal { tint, .. }, NodeAttrDiff::Tint(new)) => {
+                *tint = *new;
+            }
             (NodeKind::Merge { kind, .. }, NodeAttrDiff::MergeMode(new)) => {
                 *kind = *new;
             }
@@ -124,6 +136,8 @@ impl NodeKind {
         match (self, diff) {
             (NodeKind::Normal { .. }, NodeAttrDiff::Brightness(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Saturation(..)) => {}
+            (NodeKind::Normal { .. }, NodeAttrDiff::Temperature(..)) => {}
+            (NodeKind::Normal { .. }, NodeAttrDiff::Tint(..)) => {}
             (NodeKind::Merge { .. }, NodeAttrDiff::MergeMode(..)) => {}
             _ => anyhow::bail!("Unmatch NodeKindDiff"),
         }
@@ -149,11 +163,7 @@ impl Default for Workflow {
         let node_id = allocator.alloc();
         let nodes = vec![Node {
             node_id,
-            kind: NodeKind::Normal {
-                source: Some(Source::Input),
-                brightness: 1.0,
-                saturation: 1.0,
-            },
+            kind: NodeKind::default_normal(Some(Source::Input)),
             pos: (40., 40.),
         }];
         let graph = WorkflowGraph::build(&nodes).expect("default workflow must be a DAG");
@@ -773,6 +783,8 @@ pub enum WorkflowDiffPayload {
 pub enum NodeAttrDiff {
     Brightness(f32),
     Saturation(f32),
+    Temperature(f32),
+    Tint(f32),
     MergeMode(MergeNodeKind),
 }
 

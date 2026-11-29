@@ -5,7 +5,7 @@ use anyhow::Context;
 
 use super::{NodeKind, Source, Workflow};
 use crate::project::workflow::MergeNodeKind;
-use crate::render::{BlendMode, Op, PointwiseOp, RenderList, Slot};
+use crate::render::{BlendMode, Op, PointwiseOp, RenderList, Slot, white_balance_matrix};
 
 pub(super) struct Compiler {
     optimize: bool,
@@ -459,6 +459,11 @@ impl fmt::Display for IR {
                             PointwiseOp::Saturation(value) => {
                                 write!(f, "saturation({value:?})")?;
                             }
+                            PointwiseOp::WhiteBalance {
+                                temperature, tint, ..
+                            } => {
+                                write!(f, "white_balance(temp={temperature:?}, tint={tint:?})")?;
+                            }
                         }
                     }
                     write!(f, "]")?;
@@ -543,9 +548,24 @@ impl<'workflow> Lowerer<'workflow> {
                 source,
                 brightness,
                 saturation,
+                temperature,
+                tint,
             } => {
                 let mut current = self.value_of(source.expect("Normal source must be reachable"));
-                if *brightness != 1.0 {
+                if *temperature != 0.0 || *tint != 0.0 {
+                    let output = self.ir.new_value();
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::WhiteBalance {
+                            temperature: *temperature,
+                            tint: *tint,
+                            matrix: white_balance_matrix(*temperature, *tint),
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                if *brightness != 0.0 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Brightness(*brightness)],

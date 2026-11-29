@@ -5,9 +5,12 @@ mod render_list;
 pub use render_list::{BlendMode, Op, PointwiseOp, RenderList, Slot};
 mod render_backend;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
+mod compile_time;
 mod cpu_backend;
 mod cpu_color;
 mod cpu_kernel;
+mod la;
+pub use cpu_kernel::acescct::white_balance_matrix;
 mod scalar_backend;
 
 use std::path::PathBuf;
