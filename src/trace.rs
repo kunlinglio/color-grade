@@ -1,12 +1,13 @@
 //! A small timing-trace infrastructure.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 /// A trace made of ordered marks. A mark may carry a nested trace, which is
 /// printed beneath it.
 #[derive(Clone)]
 pub struct TraceEvent {
-    label: String,
+    label: Cow<'static, str>,
     begin: Instant,
     cursor: Instant,
     marks: Vec<TraceMark>,
@@ -14,17 +15,17 @@ pub struct TraceEvent {
 
 #[derive(Clone)]
 struct TraceMark {
-    label: String,
+    label: Cow<'static, str>,
     duration: Duration,
     child: Option<TraceEvent>,
 }
 
 impl TraceEvent {
-    pub fn new(label: impl Into<String>) -> Self {
+    pub fn new(label: impl Into<Cow<'static, str>>) -> Self {
         Self::begin_at(label, Instant::now())
     }
 
-    pub fn begin_at(label: impl Into<String>, at: Instant) -> Self {
+    pub fn begin_at(label: impl Into<Cow<'static, str>>, at: Instant) -> Self {
         Self {
             label: label.into(),
             begin: at,
@@ -33,7 +34,7 @@ impl TraceEvent {
         }
     }
 
-    pub fn mark(&mut self, label: impl Into<String>) {
+    pub fn mark(&mut self, label: impl Into<Cow<'static, str>>) {
         let now = Instant::now();
         self.marks.push(TraceMark {
             label: label.into(),
@@ -43,7 +44,7 @@ impl TraceEvent {
         self.cursor = now;
     }
 
-    pub fn mark_with_event(&mut self, label: impl Into<String>, event: TraceEvent) {
+    pub fn mark_with_event(&mut self, label: impl Into<Cow<'static, str>>, event: TraceEvent) {
         let now = Instant::now();
         self.marks.push(TraceMark {
             label: label.into(),
@@ -61,7 +62,7 @@ impl TraceEvent {
         let mut out = String::new();
         self.write_event(&mut out, 0, self.total());
         trace!(
-            "<TraceEvent> {} Total: {:.3}ms \n{}",
+            "<TraceEvent: {}> Total: {:.3}ms \n{}",
             self.label,
             ms(self.total()),
             out.trim_end(),
@@ -73,9 +74,15 @@ impl TraceEvent {
         let mut accounted = Duration::ZERO;
         for mark in &self.marks {
             accounted += mark.duration;
-            write_line(&mark.label, mark.duration, depth, parent, out);
+            write_line(mark.label.as_ref(), mark.duration, depth, parent, out);
             if let Some(child) = &mark.child {
-                write_line(&child.label, child.total(), depth + 1, mark.duration, out);
+                write_line(
+                    child.label.as_ref(),
+                    child.total(),
+                    depth + 1,
+                    mark.duration,
+                    out,
+                );
                 child.write_event(out, depth + 2, child.total());
                 if mark.duration > child.total() {
                     write_line(
