@@ -117,7 +117,7 @@ impl Render for MainWindow {
                     .flex()
                     .gap_4()
                     .child(Text::new(self.title.clone()).content())
-                    .child(Text::new(self.path.to_string_lossy()).muted()),
+                    .child(Text::new(self.path.to_string_lossy()).hint()),
             )
             .child(
                 // Toggle button

@@ -196,7 +196,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
                     .child(
                         Icon::new(IconName::ChevronsUpDown)
                             .flex_none()
-                            .text_color(theme.colors.text.muted)
+                            .text_color(theme.colors.text.hint)
                             .size(theme.typography.content + px(2.)),
                     )
                     .child(

@@ -54,7 +54,7 @@ pub struct BackgroundColors {
 pub struct TextColors {
     pub primary: Rgba,
     pub secondary: Rgba,
-    pub muted: Rgba,
+    pub hint: Rgba,
     pub inverse: Rgba,
 }
 
@@ -98,7 +98,7 @@ impl ColorTheme {
             text: TextColors {
                 primary: rgb(0xfafafa),
                 secondary: rgb(0xd4d4d8),
-                muted: rgb(0xa1a1aa),
+                hint: rgb(0x959595),
                 inverse: rgb(0x000000),
             },
             border: BorderColors {
@@ -127,7 +127,7 @@ impl ColorTheme {
             text: TextColors {
                 primary: rgb(0x181818),
                 secondary: rgb(0x3f3f3f),
-                muted: rgb(0x717171),
+                hint: rgb(0x717171),
                 inverse: rgb(0xffffff),
             },
             border: BorderColors {
@@ -150,6 +150,7 @@ impl ColorTheme {
 pub struct Typography {
     pub title: Pixels,
     pub content: Pixels,
+    pub hint: Pixels,
 }
 
 impl Default for Theme {
@@ -159,6 +160,7 @@ impl Default for Theme {
             typography: Typography {
                 title: px(18.),
                 content: px(14.),
+                hint: px(12.),
             },
             radii: Radii {
                 small: px(4.),

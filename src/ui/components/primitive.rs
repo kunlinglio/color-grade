@@ -19,7 +19,7 @@ pub struct Text {
 enum TextPreset {
     Content,
     Title,
-    Muted,
+    Hint,
 }
 
 impl Text {
@@ -39,8 +39,8 @@ impl Text {
         self.preset = Some(TextPreset::Content);
         self
     }
-    pub fn muted(mut self) -> Self {
-        self.preset = Some(TextPreset::Muted);
+    pub fn hint(mut self) -> Self {
+        self.preset = Some(TextPreset::Hint);
         self
     }
 }
@@ -65,9 +65,9 @@ impl RenderOnce for Text {
                     .text_color(theme.colors.text.primary)
                     .text_size(theme.typography.title)
                     .font_bold(),
-                Some(TextPreset::Muted) => div
-                    .text_color(theme.colors.text.muted)
-                    .text_size(theme.typography.content),
+                Some(TextPreset::Hint) => div
+                    .text_color(theme.colors.text.hint)
+                    .text_size(theme.typography.hint),
             })
             .refine_style(&self.style)
     }

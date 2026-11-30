@@ -109,7 +109,7 @@ impl SliderWithField {
         }
     }
 
-    /// Display an optional unit after the input box.
+    /// Display an optional unit next to the field name.
     pub fn unit(mut self, unit: impl Into<SharedString>) -> Self {
         self.unit = Some(unit.into());
         self
@@ -142,27 +142,21 @@ impl Render for SliderWithField {
                     .w_full()
                     .items_center()
                     .justify_between()
-                    .child(Text::new(self.label.clone()).content())
-                    .child({
+                    .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_1()
-                            // text input
-                            .child(
-                                TextInput::new(&self.input)
-                                    .width(px(72.))
-                                    .align(TextAlign::Right),
-                            )
-                            // unit or placeholder
-                            .child(div().h_full().w(px(32.)).map(|div| {
-                                if let Some(unit) = &self.unit {
-                                    div.child(Text::new(unit.clone()).muted())
-                                } else {
-                                    div
-                                }
-                            }))
-                    }),
+                            .gap_2()
+                            .child(Text::new(self.label.clone()).content())
+                            .when_some(self.unit.clone(), |this, unit| {
+                                this.child(Text::new(unit).hint())
+                            }),
+                    )
+                    .child(
+                        TextInput::new(&self.input)
+                            .width(px(72.))
+                            .align(TextAlign::Right),
+                    ),
             )
             .child(Slider::new(&self.slider))
     }
@@ -185,6 +179,10 @@ fn precision_for_step(step: f32) -> usize {
 }
 
 fn format_value(value: f32, precision: usize, contains_neg: bool) -> String {
-    let sign = if contains_neg && value > 0.0 { "+" } else { "" };
+    let sign = if contains_neg && value >= 0.0 {
+        "+"
+    } else {
+        ""
+    };
     format!("{sign}{value:.*}", precision)
 }

@@ -179,7 +179,7 @@ impl InspectorMode {
                                 - render::ACES_WHITE_POINT.0 as f32,
                             step: 1.0,
                         },
-                        Some("ΔK"),
+                        Some("K"),
                         |relative| {
                             NodeAttrDiff::Temperature(relative + render::ACES_WHITE_POINT.0 as f32)
                         },
