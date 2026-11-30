@@ -369,6 +369,11 @@ pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> Rende
 /// Rendered a internal ScalarFrame into a RenderedFrame for screen.
 /// Since RenderedFrame uses 8 bit, we need to add some noise.
 pub(super) fn render_frame(frame: &[f32], add_noise: bool, to: &mut [u8], index_offset: usize) {
+    assert_eq!(
+        to.len(),
+        frame.len(),
+        "render destination length must match the source RGBA length"
+    );
     #[inline(always)]
     fn convert(point: f32, noise: f32) -> u8 {
         (point.clamp(0.0, 1.0) * 255.0 + noise)

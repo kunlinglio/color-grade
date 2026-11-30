@@ -903,7 +903,7 @@ dependencies = [
  "image",
  "lcms2",
  "lru",
- "mimalloc-safe",
+ "mimalloc",
  "ocio-rs",
  "ocio-sys",
  "rayon",
@@ -3817,17 +3817,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
-name = "libmimalloc-sys2"
-version = "0.1.67"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5f8772c54b32a4cdea52a5a1ceb389452909a2f8b3fc25a9639dc111a5f8750"
-dependencies = [
- "cc",
- "cmake",
- "libc",
-]
-
-[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4095,12 +4084,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "mimalloc-safe"
-version = "0.1.71"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "915a7731eae8d29959b7e97d15a430e556339966d5430b586bddfced749e4a23"
+name = "mimalloc"
+version = "3.7.1"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.1#1c842769cd1ef35f044f659804806505b58f0b48"
 dependencies = [
- "libmimalloc-sys2",
+ "mimalloc-sys",
+ "rustversion",
+]
+
+[[package]]
+name = "mimalloc-sys"
+version = "3.7.1"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.1#1c842769cd1ef35f044f659804806505b58f0b48"
+dependencies = [
+ "cc",
+ "rustversion",
 ]
 
 [[package]]

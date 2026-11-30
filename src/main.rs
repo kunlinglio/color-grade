@@ -1,7 +1,7 @@
 use color_grade::app::ColorGradeApp;
 use color_grade::logger;
 
-use mimalloc_safe::MiMalloc;
+use mimalloc::MiMalloc;
 use ocio_rs::set_env_variable;
 
 #[global_allocator]
