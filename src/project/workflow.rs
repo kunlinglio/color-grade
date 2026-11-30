@@ -88,9 +88,18 @@ pub enum MergeNodeKind {
     Mixer,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GeneratorMode {
-    RGBA8 { color: [u8; 4] },
+    /// A flat color. The color is display-referred sRGB with straight alpha.
+    Solid { color: [u8; 4] },
+}
+
+impl Default for GeneratorMode {
+    fn default() -> Self {
+        Self::Solid {
+            color: [142, 12, 197, 255],
+        }
+    }
 }
 
 impl NodeKind {
@@ -127,6 +136,10 @@ impl NodeKind {
             (NodeKind::Merge { kind, .. }, NodeAttrDiff::MergeMode(new)) => {
                 *kind = *new;
             }
+            (NodeKind::Generator { mode }, NodeAttrDiff::GeneratorColor { new_color }) => {
+                let GeneratorMode::Solid { color } = mode;
+                *color = *new_color;
+            }
             _ => anyhow::bail!("Unmatch NodeKindDiff"),
         }
         Ok(())
@@ -139,6 +152,7 @@ impl NodeKind {
             (NodeKind::Normal { .. }, NodeAttrDiff::Temperature(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Tint(..)) => {}
             (NodeKind::Merge { .. }, NodeAttrDiff::MergeMode(..)) => {}
+            (NodeKind::Generator { .. }, NodeAttrDiff::GeneratorColor { .. }) => {}
             _ => anyhow::bail!("Unmatch NodeKindDiff"),
         }
         Ok(())
@@ -271,6 +285,7 @@ impl Workflow {
                 node_width,
             } => self.add_parallel_node(from, pos, node_width),
             WorkflowTopoChange::DeleteNode { id } => self.delete_node(id),
+            WorkflowTopoChange::AddGenerator { pos, mode } => self.add_generator(pos, mode),
             WorkflowTopoChange::AddEdge { from, to } => self.add_edge(from, to),
             WorkflowTopoChange::DeleteEdge { from, to } => self.delete_edge(from, to),
             WorkflowTopoChange::ReconnectEdge {
@@ -404,6 +419,17 @@ impl Workflow {
         }
 
         self.nodes.remove(index);
+        Ok(())
+    }
+
+    fn add_generator(&mut self, pos: (f32, f32), mode: GeneratorMode) -> anyhow::Result<()> {
+        let node_id = self.allocator.alloc();
+        self.nodes.push(Node {
+            node_id,
+            kind: NodeKind::Generator { mode },
+            pos,
+        });
+        self.output = Some(Source::Node(node_id));
         Ok(())
     }
 
@@ -786,6 +812,7 @@ pub enum NodeAttrDiff {
     Temperature(f32),
     Tint(f32),
     MergeMode(MergeNodeKind),
+    GeneratorColor { new_color: [u8; 4] },
 }
 
 #[derive(Clone, Copy)]
@@ -813,6 +840,11 @@ pub enum WorkflowTopoChange {
     },
     DeleteNode {
         id: NodeId,
+    },
+    /// Add a generator node and make it the workflow output.
+    AddGenerator {
+        pos: (f32, f32),
+        mode: GeneratorMode,
     },
     /// Connect `from` to the input port `to.1` of node `to.0`.
     /// A port is `(node, index)`: the same source may occupy several merge ports.

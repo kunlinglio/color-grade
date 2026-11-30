@@ -4,7 +4,7 @@ use super::DecodedImage;
 use super::aces_cct;
 use super::display_p3;
 use super::la;
-use super::{BlendMode, PointwiseOp, RenderedFrame};
+use super::{BlendMode, Generator, PointwiseOp, RenderedFrame};
 
 /// Intermediate frame representation used between processing steps.
 #[derive(Clone, Debug)]
@@ -74,6 +74,17 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     px[1] = aces_cct::from_linear(out[1]);
                     px[2] = aces_cct::from_linear(out[2]);
                 }
+            }
+        }
+    }
+}
+
+pub(super) fn generate(generator: &Generator, buffer: &mut [f32]) {
+    assert!(buffer.len().is_multiple_of(4));
+    match generator {
+        Generator::Solid { color } => {
+            for px in buffer.chunks_exact_mut(4) {
+                px.copy_from_slice(color);
             }
         }
     }

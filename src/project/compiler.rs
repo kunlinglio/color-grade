@@ -3,7 +3,7 @@ use std::fmt;
 
 use anyhow::Context;
 
-use super::{NodeKind, Source, Workflow};
+use super::{GeneratorMode, NodeKind, Source, Workflow};
 use crate::project::workflow::MergeNodeKind;
 use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot, white_balance_matrix};
 
@@ -173,6 +173,10 @@ enum IRInstruction {
         base: ValueId,
         to: ValueId,
     },
+    Generate {
+        generator: render::Generator,
+        to: ValueId,
+    },
 }
 
 impl IRInstruction {
@@ -187,6 +191,7 @@ impl IRInstruction {
             IRInstruction::Pointwise { from, .. } => {
                 vec![*from]
             }
+            IRInstruction::Generate { .. } => Vec::new(),
         }
     }
     fn outputs(&self) -> Vec<ValueId> {
@@ -198,6 +203,7 @@ impl IRInstruction {
             IRInstruction::Pointwise { to, .. } => {
                 vec![*to]
             }
+            IRInstruction::Generate { to, .. } => vec![*to],
         }
     }
 }
@@ -360,6 +366,9 @@ impl IR {
                 IRInstruction::Mix { branches, .. } => {
                     anyhow::ensure!(branches.len() >= 2, "mix # {index} has less than 2 layers");
                 }
+                IRInstruction::Generate { .. } => {
+                    // Pass: Nothing to verify
+                }
             }
         }
         // Verify the active instruction graph is acyclic.
@@ -492,6 +501,14 @@ impl fmt::Display for IR {
                         write!(f, "%{}", branch.0)?;
                     }
                     write!(f, "]")?;
+                    false
+                }
+                IRInstruction::Generate { generator, .. } => {
+                    match generator {
+                        render::Generator::Solid { color } => {
+                            write!(f, "generate.solid({color:?})")?;
+                        }
+                    }
                     false
                 }
             };
@@ -632,8 +649,18 @@ impl<'workflow> Lowerer<'workflow> {
                     output
                 }
             },
-            NodeKind::Generator { .. } => {
-                todo!("Implement generator's lower")
+            NodeKind::Generator { mode } => {
+                let color = match *mode {
+                    GeneratorMode::Solid { color } => color,
+                };
+                let mut color = color.map(|channel| channel as f32 / u8::MAX as f32);
+                render::CompilerColorPipe::new().srgb_to_acescct(&mut color);
+                let output = self.ir.new_value();
+                self.ir.push(IRInstruction::Generate {
+                    generator: render::Generator::Solid { color },
+                    to: output,
+                });
+                output
             }
         };
 
@@ -741,7 +768,10 @@ impl<'ir> Materializer<'ir> {
 
     fn materialize(mut self) -> anyhow::Result<RenderList> {
         let input_slot = self.allocator.alloc();
-        self.bind_value(&self.ir.input, input_slot)?;
+        // A workflow that never reads the input has no use for the input value
+        if self.use_counts[self.ir.input.0] > 0 {
+            self.bind_value(&self.ir.input, input_slot)?;
+        }
 
         for instruction_id in self.sequence.clone() {
             let instruction = self.ir.instructions[instruction_id.0]
@@ -799,6 +829,14 @@ impl<'ir> Materializer<'ir> {
                         to: output,
                     });
                     self.allocator.free(base);
+                    self.bind_value(to, output)?;
+                }
+                IRInstruction::Generate { generator, to } => {
+                    let output = self.allocator.alloc();
+                    self.ops.push(Op::Generate {
+                        to: output,
+                        generator: *generator,
+                    });
                     self.bind_value(to, output)?;
                 }
             };

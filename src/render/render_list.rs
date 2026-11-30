@@ -101,6 +101,12 @@ pub enum PointwiseOp {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Generator {
+    /// A flat color already converted into the working space (ACEScct).
+    Solid { color: [f32; 4] },
+}
+
 #[derive(Debug)]
 pub enum Op {
     /// TODO: Make input and output convert a legal pointwise op.
@@ -120,6 +126,10 @@ pub enum Op {
         base: Slot,
         from: Vec<Slot>,
         to: Slot,
+    },
+    Generate {
+        to: Slot,
+        generator: Generator,
     },
 }
 
@@ -175,6 +185,9 @@ impl RenderList {
                     !from.contains(&to),
                     "Mix destination {to} must not be one of its branches"
                 );
+            }
+            Op::Generate { to, .. } => {
+                self.check_slot(to, "to")?;
             }
         }
         Ok(())
@@ -233,6 +246,11 @@ impl fmt::Display for RenderList {
                     }
                     writeln!(f, "]")?;
                 }
+                Op::Generate { to, generator } => match generator {
+                    Generator::Solid { color } => {
+                        writeln!(f, "  {to} = generate.solid({color:?})")?;
+                    }
+                },
             }
         }
         writeln!(f, "  ret {}", self.output)?;

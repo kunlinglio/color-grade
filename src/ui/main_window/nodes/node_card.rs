@@ -323,8 +323,11 @@ impl Render for NodeCard {
                 cx.listener(|this, _event, _window, cx| this.drag_finish(cx)),
             )
             .child(match self.kind {
-                NodeCardKind::Generator { .. } | NodeCardKind::Normal { .. } => {
-                    Text::new("Nodes").content().into_any_element()
+                NodeCardKind::Normal { .. } => {
+                    Text::new("Normal Node").content().into_any_element()
+                }
+                NodeCardKind::Generator { .. } => {
+                    Text::new("Generator").content().into_any_element()
                 }
                 NodeCardKind::Merge { .. } => div()
                     .size_full()

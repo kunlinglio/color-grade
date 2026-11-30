@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
 use ocio_rs::transform::{
@@ -187,5 +187,75 @@ impl CPUColorPipeline {
     pub(super) fn apply_output(&self, rgba: &mut [f32]) {
         self.output_transform
             .apply_rgba_pixels(rgba, (rgba.len() / 4) as i64, 4);
+    }
+}
+
+pub struct CompilerColorPipe {
+    srgb_to_acescct: Arc<StaticCPUProcessor>,
+}
+
+impl CompilerColorPipe {
+    pub fn new() -> Self {
+        static PIPE: OnceLock<Arc<StaticCPUProcessor>> = OnceLock::new();
+        Self {
+            srgb_to_acescct: PIPE
+                .get_or_init(|| {
+                    let cfg = Config::from_file("ocio://cg-config-latest")
+                        .expect("Load OCIO config should not fail");
+                    let srgb_to_accescct_processor = {
+                        let group = GroupTransform::create().expect("create display input group");
+
+                        let to_xyz =
+                            ColorSpaceTransform::create().expect("create display color transform");
+                        to_xyz
+                            .set_src("sRGB - Display")
+                            .expect("set display source");
+                        to_xyz
+                            .set_dst("CIE XYZ-D65 - Display-referred")
+                            .expect("set display-reference XYZ destination");
+                        group
+                            .append_transform(&to_xyz)
+                            .expect("append display color transform");
+
+                        let inverse_view =
+                            BuiltinTransform::create().expect("create inverse view transform");
+                        inverse_view
+                            .set_style(
+                                "ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - SDR-100nit-P3-D65_2.0",
+                            )
+                            .expect("set inverse view style");
+                        inverse_view
+                            .try_set_direction(TransformDirection::Inverse)
+                            .expect("set inverse view direction");
+                        group
+                            .append_transform(&inverse_view)
+                            .expect("append inverse view transform");
+
+                        let to_cct =
+                            ColorSpaceTransform::create().expect("create ACEScct transform");
+                        to_cct.set_src("ACES2065-1").expect("set ACES2065-1 source");
+                        to_cct.set_dst("ACEScct").expect("set ACEScct destination");
+                        group
+                            .append_transform(&to_cct)
+                            .expect("append ACEScct transform");
+
+                        cfg.processor_from_transform(
+                            &Transform::Group(group),
+                            TransformDirection::Forward,
+                        )
+                        .expect("create display-to-ACEScct processor")
+                        .default_cpu_processor()
+                        .expect("allocate display-to-ACEScct processor")
+                        .try_into_static()
+                        .expect("display-to-ACEScct processor must be static")
+                    };
+                    Arc::new(srgb_to_accescct_processor)
+                })
+                .clone(),
+        }
+    }
+
+    pub fn srgb_to_acescct(&self, colors: &mut [f32; 4]) {
+        self.srgb_to_acescct.apply_rgba(colors);
     }
 }

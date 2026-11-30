@@ -88,6 +88,11 @@ impl ScalarBackend {
 
                     write_slot(&mut slots, *to, to_frame, op_index)?;
                 }
+                Op::Generate { to, generator } => {
+                    let mut frame = CPUFrame::new(source.width, source.height);
+                    cpu_kernel::generate(generator, &mut frame.rgba);
+                    write_slot(&mut slots, *to, frame, op_index)?;
+                }
             }
         }
 

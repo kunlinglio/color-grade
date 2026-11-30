@@ -128,6 +128,9 @@ impl CPUBackend {
                         .collect();
                     cpu_kernel::mix(base, &branches, target)?;
                 }
+                Op::Generate { to, generator } => {
+                    cpu_kernel::generate(generator, &mut slots[to.to_index()]);
+                }
             }
         }
         detail.mark("Ops");

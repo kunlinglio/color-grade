@@ -1,12 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Context as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::project::{NodeId, NodeKind, Source};
-use crate::ui::components::{ResizeSensitive, Text};
+use crate::project::{
+    GeneratorMode, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
+};
+use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
 use crate::ui::get_theme;
 use crate::ui::main_window::panel_header;
 use crate::ui::main_window::state::{self, EditState};
@@ -250,6 +253,27 @@ impl Nodes {
         self.size
     }
 
+    fn add_generator(&mut self, cx: &mut Context<Self>) {
+        let pos = (
+            (self.size.0 / 2. - 60.).max(NODES_PADDING),
+            (self.size.1 / 2. - 30.).max(NODES_PADDING),
+        );
+        let diff = WorkflowDiff {
+            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::AddGenerator {
+                pos,
+                mode: GeneratorMode::default(),
+            }),
+        };
+        let origin = cx.entity_id();
+        if let Err(error) = self
+            .edit_state
+            .update(cx, |state, cx| state.update(diff, origin, cx))
+        {
+            warn!("Failed to add generator: {error:#}");
+            return;
+        }
+    }
+
     pub(super) fn input_anchor(&self) -> Point<Pixels> {
         point(px(NODES_PADDING), px(self.size.1 / 2.))
     }
@@ -267,7 +291,16 @@ impl Render for Nodes {
             .v_flex()
             .size_full()
             .p_1()
-            .child(panel_header().child(Text::new("Nodes").title()))
+            .child(
+                panel_header().child(Text::new("Nodes").title()).child(
+                    Button::new("add-generator")
+                        .normal()
+                        .child(Icon::new(IconName::Plus).text_color(theme.colors.text.secondary))
+                        .on_click(cx.listener(|this, _event, _window, cx| {
+                            this.add_generator(cx);
+                        })),
+                ),
+            )
             .child(
                 ResizeSensitive::new()
                     .flex_1()

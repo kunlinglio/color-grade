@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use anyhow::Context as _;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::*;
@@ -5,11 +8,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::project::{
-    MergeNodeKind, NodeAttrDiff, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload,
+    GeneratorMode, MergeNodeKind, NodeAttrDiff, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload,
 };
 use crate::render::{self, BlendMode};
 use crate::ui::components::{
-    CheckBox, PopupButton, SelectOption, SliderRange, SliderWithField, Text, Warn,
+    CheckBox, PopupButton, SelectOption, SliderRange, SliderWithField, Text,
 };
 use crate::ui::main_window::{EditState, state};
 
@@ -61,7 +64,13 @@ enum InspectorMode {
     Merge {
         mode: MergeMode,
     },
-    Generator {},
+    Generator {
+        /// To make slider call back get full color for sync
+        color: Rc<Cell<[u8; 4]>>,
+        red_slider: Entity<SliderWithField>,
+        green_slider: Entity<SliderWithField>,
+        blue_slider: Entity<SliderWithField>,
+    },
 }
 
 enum MergeMode {
@@ -243,8 +252,56 @@ impl InspectorMode {
                     },
                 }
             }
-            NodeKind::Generator { .. } => {
-                todo!()
+            NodeKind::Generator { mode } => {
+                let color = match mode {
+                    GeneratorMode::Solid { color } => color,
+                };
+                if let InspectorMode::Generator {
+                    color: shared,
+                    red_slider,
+                    green_slider,
+                    blue_slider,
+                } = self
+                {
+                    shared.set(color);
+                    red_slider.update(cx, |field, cx| field.set_value(color[0] as f32, window, cx));
+                    green_slider
+                        .update(cx, |field, cx| field.set_value(color[1] as f32, window, cx));
+                    blue_slider
+                        .update(cx, |field, cx| field.set_value(color[2] as f32, window, cx));
+                } else {
+                    let shared = Rc::new(Cell::new(color));
+                    let mut make = |channel: usize, label: &'static str, value: u8| {
+                        let shared = shared.clone();
+                        new_slider_field(
+                            label,
+                            value as f32,
+                            SliderRange {
+                                min: 0.0,
+                                max: 255.0,
+                                step: 1.0,
+                            },
+                            None,
+                            move |value| {
+                                let mut color = shared.get();
+                                color[channel] = value.round().clamp(0.0, 255.0) as u8;
+                                shared.set(color);
+                                NodeAttrDiff::GeneratorColor { new_color: color }
+                            },
+                            window,
+                            cx,
+                        )
+                    };
+                    let red_slider = make(0, "Red", color[0]);
+                    let green_slider = make(1, "Green", color[1]);
+                    let blue_slider = make(2, "Blue", color[2]);
+                    *self = InspectorMode::Generator {
+                        color: shared,
+                        red_slider,
+                        green_slider,
+                        blue_slider,
+                    };
+                }
             }
         }
     }
@@ -392,10 +449,16 @@ impl Render for Inspector {
                             }
                             .into_any_element()
                         }
-                        InspectorMode::Generator {} => {
-                            Warn::new("Generator node inspector is not implemented!")
-                                .into_any_element()
-                        }
+                        InspectorMode::Generator {
+                            color: _,
+                            red_slider,
+                            green_slider,
+                            blue_slider,
+                        } => container
+                            .child(red_slider.clone())
+                            .child(green_slider.clone())
+                            .child(blue_slider.clone())
+                            .into_any_element(),
                     }),
             )
     }

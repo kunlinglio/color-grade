@@ -13,8 +13,9 @@ mod scheduler;
 
 pub use aces_cct::{ACES_WHITE_POINT, white_balance_matrix};
 pub use cie::{PLANCKIAN_MAX_CCT, PLANCKIAN_MIN_CCT};
+pub use cpu_color_pipe::CompilerColorPipe;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
-pub use render_list::{BlendMode, Op, PointwiseOp, RenderList, Slot};
+pub use render_list::{BlendMode, Generator, Op, PointwiseOp, RenderList, Slot};
 pub use scheduler::{FrameStream, Scheduler};
 
 use std::path::PathBuf;
