@@ -62,9 +62,9 @@ pub enum NodeKind {
         source: Option<Source>,
         brightness: f32,
         saturation: f32,
-        /// Relative temperature in K
+        /// Absolute target correlated color temperature in K.
         temperature: f32,
-        /// Offset from the Planckian locus in CIE 1960 UCS (Duv)
+        /// Absolute offset from the Planckian locus in CIE 1960 UCS (Duv).
         tint: f32,
     },
     /// A layer merge node with n input and 1 output

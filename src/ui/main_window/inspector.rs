@@ -158,33 +158,44 @@ impl InspectorMode {
                 {
                     brightness.update(cx, |field, cx| field.set_value(new_brightness, window, cx));
                     saturation.update(cx, |field, cx| field.set_value(new_saturation, window, cx));
-                    temperature
-                        .update(cx, |field, cx| field.set_value(new_temperature, window, cx));
-                    tint.update(cx, |field, cx| field.set_value(new_tint, window, cx));
+                    temperature.update(cx, |field, cx| {
+                        field.set_value(
+                            new_temperature - render::ACES_WHITE_POINT.0 as f32,
+                            window,
+                            cx,
+                        )
+                    });
+                    tint.update(cx, |field, cx| {
+                        field.set_value(new_tint - render::ACES_WHITE_POINT.1 as f32, window, cx)
+                    });
                 } else {
                     let temperature = new_slider_field(
                         "Temperature",
-                        new_temperature,
+                        new_temperature - render::ACES_WHITE_POINT.0 as f32,
                         SliderRange {
-                            min: render::PLANCKIAN_MIN_CCT as f32,
-                            max: render::PLANCKIAN_MAX_CCT as f32,
+                            min: render::PLANCKIAN_MIN_CCT as f32
+                                - render::ACES_WHITE_POINT.0 as f32,
+                            max: render::PLANCKIAN_MAX_CCT as f32
+                                - render::ACES_WHITE_POINT.0 as f32,
                             step: 1.0,
                         },
-                        Some("K"),
-                        NodeAttrDiff::Temperature,
+                        Some("ΔK"),
+                        |relative| {
+                            NodeAttrDiff::Temperature(relative + render::ACES_WHITE_POINT.0 as f32)
+                        },
                         window,
                         cx,
                     );
                     let tint = new_slider_field(
                         "Tint",
-                        new_tint,
+                        new_tint - render::ACES_WHITE_POINT.1 as f32,
                         SliderRange {
                             min: -0.1,
                             max: 0.1,
                             step: 0.0001,
                         },
                         Some("Δuv"),
-                        NodeAttrDiff::Tint,
+                        |relative| NodeAttrDiff::Tint(relative + render::ACES_WHITE_POINT.1 as f32),
                         window,
                         cx,
                     );
@@ -407,7 +418,7 @@ fn new_slider_field(
     value: f32,
     range: SliderRange,
     unit: Option<&'static str>,
-    on_diff: fn(f32) -> NodeAttrDiff,
+    on_diff: impl Fn(f32) -> NodeAttrDiff + 'static,
     window: &mut Window,
     cx: &mut Context<Inspector>,
 ) -> Entity<SliderWithField> {
