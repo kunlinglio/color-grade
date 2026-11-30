@@ -126,12 +126,19 @@ fn blend_channel(background: f32, foreground: f32, mode: BlendMode) -> f32 {
 }
 
 /// Composite straight-alpha `foreground` over `background` using `mode`.
+/// RGB inputs and output are encoded as ACEScct, but blending and alpha
+/// compositing are evaluated in linear AP1.
 pub(super) fn merge(
     foreground: &[f32],
     background: &[f32],
     mode: BlendMode,
     to: &mut [f32],
 ) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        to.len().is_multiple_of(4) && foreground.len() == to.len() && background.len() == to.len(),
+        "merge buffers must have the same RGBA length"
+    );
+
     for ((output_px, background_px), foreground_px) in to
         .chunks_exact_mut(4)
         .zip(background.chunks_exact(4))
@@ -142,17 +149,17 @@ pub(super) fn merge(
         let output_alpha = foreground_alpha + background_alpha * (1.0 - foreground_alpha);
 
         for channel in 0..3 {
-            let background_color = background_px[channel];
-            let foreground_color = foreground_px[channel];
+            let background_color = aces_cct::to_linear(background_px[channel]);
+            let foreground_color = aces_cct::to_linear(foreground_px[channel]);
             let blended = blend_channel(background_color, foreground_color, mode);
             let premultiplied = background_color * background_alpha * (1.0 - foreground_alpha)
                 + foreground_color * foreground_alpha * (1.0 - background_alpha)
                 + blended * foreground_alpha * background_alpha;
 
             output_px[channel] = if output_alpha > f32::EPSILON {
-                premultiplied / output_alpha
+                aces_cct::from_linear(premultiplied / output_alpha)
             } else {
-                0.0
+                aces_cct::from_linear(0.0)
             };
         }
         output_px[3] = output_alpha;

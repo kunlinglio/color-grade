@@ -69,7 +69,7 @@ impl Monitor {
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
                         monitor.apply_buffer(window, frame);
-                        trace.mark("Install buffer to GPU");
+                        trace.mark("Apply frame to monitor state");
                         trace.print();
                         cx.notify();
                     })
