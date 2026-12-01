@@ -142,20 +142,15 @@ impl Render for SliderWithField {
                     .w_full()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(Text::new(self.label.clone()).content())
-                            .when_some(self.unit.clone(), |this, unit| {
-                                this.child(Text::new(unit).hint())
-                            }),
-                    )
+                    .child(Text::new(self.label.clone()).content())
                     .child(
                         TextInput::new(&self.input)
-                            .width(px(72.))
-                            .align(TextAlign::Right),
+                            .width(px(108.))
+                            .align(TextAlign::Left)
+                            .map(|input| match &self.unit {
+                                Some(unit) => input.suffix(Text::new(unit.clone()).hint()),
+                                None => input,
+                            }),
                     ),
             )
             .child(Slider::new(&self.slider))

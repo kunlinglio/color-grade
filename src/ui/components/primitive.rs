@@ -259,6 +259,7 @@ pub struct TextInput {
     state: Entity<InputState>,
     width: Option<Pixels>,
     align: TextAlign,
+    suffix: Option<AnyElement>,
     style: StyleRefinement,
 }
 
@@ -268,6 +269,7 @@ impl TextInput {
             state: state.clone(),
             width: None,
             align: TextAlign::Left,
+            suffix: None,
             style: StyleRefinement::default(),
         }
     }
@@ -279,6 +281,12 @@ impl TextInput {
 
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
+        self
+    }
+
+    /// Render an element at the end of the box, inside the elevated frame.
+    pub fn suffix(mut self, suffix: impl IntoElement) -> Self {
+        self.suffix = Some(suffix.into_any_element());
         self
     }
 }
@@ -310,6 +318,7 @@ impl RenderOnce for TextInput {
         div()
             .flex()
             .items_center()
+            .gap_1()
             .w(self.width.unwrap_or(px(64.)))
             .h(px(24.))
             .px_2()
@@ -332,6 +341,9 @@ impl RenderOnce for TextInput {
             })
             .on_mouse_down_out(|_, window, cx| window.blur(cx))
             .child(Input::new(&state))
+            .when_some(self.suffix, |this, suffix| {
+                this.child(div().cursor_default().child(suffix))
+            })
             .refine_style(&self.style)
     }
 }
