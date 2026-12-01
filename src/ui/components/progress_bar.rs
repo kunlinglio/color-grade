@@ -76,14 +76,19 @@ impl Render for ProgressBar {
             .bottom_0()
             .w_full()
             .h(px(2.))
-            .child(
-                div()
+            .child(match self.fraction() {
+                Some(fraction) => div()
                     .h_full()
                     .bg(theme.colors.accent)
-                    .w(match self.fraction() {
-                        Some(f) => relative(f),
-                        None => relative(0.),
-                    }),
-            )
+                    .with_spring(
+                        "open-progress-fill",
+                        SpringAnimation::new(SpringConfig::new(500., 45., 1.))
+                            .to(fraction.clamp(0.0, 1.0))
+                            .from(0.0),
+                        |this, value| this.w(relative(value.clamp(0.0, 1.0))),
+                    )
+                    .into_any_element(),
+                None => div().into_any_element(),
+            })
     }
 }

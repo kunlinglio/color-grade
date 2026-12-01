@@ -30,8 +30,8 @@ impl OpenStage {
     fn weight(&self) -> f32 {
         match self {
             OpenStage::Pending => 0.0,
-            OpenStage::Decoding => 0.2,
-            OpenStage::Preparing => 0.4,
+            OpenStage::Decoding => 0.1,
+            OpenStage::Preparing => 0.5,
             OpenStage::Rendering => 0.4,
             OpenStage::Finished => 0.0,
         }
@@ -75,7 +75,7 @@ impl Progress for OpenProgress {
         }
     }
     fn display_delay(&self) -> Option<Duration> {
-        Some(Duration::from_millis(200))
+        Some(Duration::from_millis(150))
     }
     fn fraction(&self) -> Option<f32> {
         let stage = self.stage.load(Ordering::Relaxed);
