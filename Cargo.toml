@@ -12,6 +12,7 @@ backend-cpu = []
 [dependencies]
 anyhow = "1.0.104"
 async-channel = "2.5.0"
+atomic_enum = "0.3.0"
 bytemuck = "1"
 chrono = "0.4.45"
 futures = "0.3.34"

@@ -17,6 +17,7 @@ const WINDOW_CONTROL_WIDTH: Pixels = px(46.);
 pub struct TitleBar {
     style: StyleRefinement,
     children: Vec<AnyElement>,
+    overlay: Option<AnyElement>,
 }
 
 impl TitleBar {
@@ -24,7 +25,12 @@ impl TitleBar {
         Self {
             style: StyleRefinement::default(),
             children: Vec::new(),
+            overlay: None,
         }
+    }
+    pub fn overlay(mut self, element: AnyElement) -> Self {
+        self.overlay = Some(element);
+        self
     }
 }
 
@@ -114,6 +120,7 @@ impl RenderOnce for TitleBar {
         } else {
             unreachable!("Target os is not supported")
         }
+        .children(self.overlay)
     }
 }
 

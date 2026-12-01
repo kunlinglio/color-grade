@@ -19,6 +19,7 @@ use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
 use crate::trace::TraceEvent;
 
+use super::OpenProgress;
 use super::session::Session;
 
 /// The super heavy struct, saving all the source needed for a opening project.
@@ -145,6 +146,7 @@ impl ProjectRuntime {
                 from,
                 tx,
                 mut trace,
+                progress,
             } => {
                 trace.mark("Queue in Runtime command channel");
                 let Ok((session, session_client)) = Session::new(
@@ -152,6 +154,7 @@ impl ProjectRuntime {
                     self.render_backend.clone(),
                     self.thread_pool.clone(),
                     trace,
+                    progress,
                 ) else {
                     error!("Failed to open media at {}", from.display());
                     todo!("Handle media open failed");
@@ -221,13 +224,19 @@ impl ProjectRuntimeHandler {
             .expect("Project Runtime thread should not quit");
         rx.await.expect("Project Runtime thread should not quit")
     }
-    pub async fn open_media(&self, path: &Path, trace: TraceEvent) -> SessionClient {
+    pub async fn open_media(
+        &self,
+        path: &Path,
+        trace: TraceEvent,
+        progress: Arc<OpenProgress>,
+    ) -> SessionClient {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::OpenMedia {
                 from: path.to_path_buf(),
                 tx,
                 trace,
+                progress,
             })
             .expect("Project Runtime thread should not quit");
         rx.await.expect("Project Runtime thread should not quit")
@@ -251,5 +260,6 @@ enum Command {
         from: PathBuf,
         tx: oneshot::Sender<SessionClient>,
         trace: TraceEvent,
+        progress: Arc<OpenProgress>,
     },
 }

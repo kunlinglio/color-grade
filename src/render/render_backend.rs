@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::project::OpenProgress;
 use crate::trace::TraceEvent;
 
 use super::render_list::RenderList;
@@ -17,7 +18,11 @@ pub struct ScopeGraph {
 pub trait RenderBackend: Send + Sync {
     /// Run the input (source -> working space) transform once for a decoded image.
     /// Returns a trace of the prepare pipeline for latency reporting.
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent);
+    fn prepare_source(
+        &self,
+        from: Arc<DecodedImage>,
+        progress: Arc<OpenProgress>,
+    ) -> (BackendFrame, TraceEvent);
 
     /// Render a full size picture for monitor using passed RenderList,
     /// and returns a BackendFrame for scopes to request scope,

@@ -11,7 +11,8 @@ use strum::EnumIter;
 
 use crate::media;
 use crate::media::Media;
-use crate::project::ProjectRuntimeHandler;
+use crate::progress::ProgressFactory;
+use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::trace::TraceEvent;
 use crate::ui::components::{Icon, Loading, ResizeSensitive, SegmentedSelect, SelectOption, Text};
@@ -114,6 +115,9 @@ pub struct Library {
     list_scroll_handle: UniformListScrollHandle,
     thumbnail_size: ThumbnailSize,
     width: Pixels,
+
+    progress_factory: ProgressFactory<OpenProgress>,
+
     _listen_media_task: Task<()>,
     _listen_edit_sub: Subscription,
 }
@@ -123,6 +127,7 @@ impl Library {
         cx: &mut Context<Self>,
         runtime: ProjectRuntimeHandler,
         edit_state: Entity<EditState>,
+        progress_factory: ProgressFactory<OpenProgress>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
             let runtime = this
@@ -180,6 +185,7 @@ impl Library {
             client: None,
             list_scroll_handle: UniformListScrollHandle::new(),
             thumbnail_size: ThumbnailSize::Px256,
+            progress_factory,
             width: px(200.),
             _listen_media_task,
             _listen_edit_sub,
@@ -289,10 +295,11 @@ impl Library {
         }
         let runtime = self.runtime.clone();
         let this = cx.entity();
+        let progress = self.progress_factory.create(cx);
         window
             .spawn(cx, async move |app| {
                 let trace = TraceEvent::new("First Render");
-                let client = runtime.open_media(&new.path, trace).await;
+                let client = runtime.open_media(&new.path, trace, progress).await;
                 this.update(app, |library, cx| {
                     let id = cx.entity_id();
                     library.edit_state.update(cx, |editor, cx| {

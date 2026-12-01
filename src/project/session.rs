@@ -8,7 +8,8 @@ use rayon::ThreadPool;
 use crate::render::{BackendFrame, DecodedImage, RenderBackend, RenderList};
 use crate::trace::TraceEvent;
 
-use super::{Workflow, WorkflowDiff};
+use super::open_progress::OpenStage;
+use super::{OpenProgress, Workflow, WorkflowDiff};
 
 /// A opened or edited media inside a project.
 pub(super) struct Session {
@@ -27,11 +28,14 @@ impl Session {
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
+        progress: Arc<OpenProgress>,
     ) -> anyhow::Result<(Self, SessionClient)> {
+        progress.begin(OpenStage::Decoding, 1);
         let decoded = Arc::new(
             DecodedImage::decode_from(&path)
                 .with_context(|| format!("Failed to create Session from {}", path.display()))?,
         );
+        progress.tick();
         let (width, height) = decoded.size();
         trace.set_param("image_w", width);
         trace.set_param("image_h", height);
@@ -41,7 +45,7 @@ impl Session {
         thread_pool.spawn({
             let cmd_tx = cmd_tx.clone();
             move || {
-                let (source, event) = render_backend.prepare_source(decoded);
+                let (source, event) = render_backend.prepare_source(decoded, progress);
                 trace.mark_with_event("Prepare Source", event);
                 let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace));
             }
@@ -57,10 +61,7 @@ impl Session {
         Ok((session, client))
     }
 
-    pub async fn handle_event(
-        &mut self,
-        on_render: impl Fn(RenderList, BackendFrame, TraceEvent),
-    ) {
+    pub async fn handle_event(&mut self, on_render: impl Fn(RenderList, BackendFrame, TraceEvent)) {
         let Ok(cmd) = self.cmd_rx.recv().await else {
             return;
         };

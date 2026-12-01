@@ -11,6 +11,7 @@ use zstd::bulk::{Compressor, Decompressor};
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use crate::project::{OpenProgress, OpenStage};
 use crate::settings::get_settings;
 use crate::trace::TraceEvent;
 
@@ -290,15 +291,22 @@ impl CPUBackend {
 }
 
 impl RenderBackend for CPUBackend {
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent) {
+    fn prepare_source(
+        &self,
+        from: Arc<DecodedImage>,
+        progress: Arc<OpenProgress>,
+    ) -> (BackendFrame, TraceEvent) {
         let (width, height) = from.size();
         let chunk_rows = self.rows_per_tile(width, height);
         let tile_len = chunk_rows * width * 4;
         let color_pipe = &self.color_pipe;
         let icc = &from.icc;
+        let tile_count = width * height * 4 / tile_len;
 
         let (source, event) = match self.source_compression_level {
             Some(level) => {
+                progress.begin(OpenStage::Preparing, tile_count as u32 * 2);
+
                 let prepare_begin = Instant::now();
                 let (chunks, mut event) = self.thread_pool.install(|| {
                     let prepared = from
@@ -315,6 +323,7 @@ impl RenderBackend for CPUBackend {
 
                             color_pipe.apply_input(&mut tile, icc);
                             event.mark("Input transform");
+                            progress.tick();
 
                             let mut compressor =
                                 Compressor::new(level).expect("create zstd compressor");
@@ -323,6 +332,7 @@ impl RenderBackend for CPUBackend {
                                 .expect("compress source chunk");
                             data.shrink_to_fit();
                             event.mark("Compress");
+                            progress.tick();
 
                             (
                                 SourceChunk {
@@ -339,7 +349,7 @@ impl RenderBackend for CPUBackend {
                         .max_by_key(|(_, event)| event.total())
                         .map(|(_, event)| event.clone())
                         .expect("at least one source chunk");
-                    event.set_param("chunk_count", prepared.len());
+                    event.set_param("chunk_count", tile_count);
                     let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
                     (chunks, event)
                 });
@@ -358,6 +368,8 @@ impl RenderBackend for CPUBackend {
             }
             // Keep the whole working-space frame in memory.
             None => {
+                progress.begin(OpenStage::Preparing, tile_count as u32);
+
                 let mut frame = CPUFrame::new(width, height);
                 let prepare_begin = Instant::now();
                 let mut event = self.thread_pool.install(|| {
@@ -374,6 +386,7 @@ impl RenderBackend for CPUBackend {
                             event.mark("Convert");
                             color_pipe.apply_input(dst, icc);
                             event.mark("Input transform");
+                            progress.tick();
                             event
                         })
                         .max_by_key(|event| event.total())

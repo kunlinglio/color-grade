@@ -6,16 +6,20 @@ mod scopes;
 mod state;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use anyhow::Context as _;
+use futures::channel::mpsc;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
 use crate::app::ColorGradeApp;
-use crate::project::ProjectRuntimeHandler;
+use crate::progress::{Progress, ProgressFactory};
+use crate::project::{OpenProgress, ProjectRuntimeHandler};
 
 use super::components::{
-    Button, Icon, Text, TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable,
-    v_resizable,
+    Button, Icon, ProgressBar, Text, TitleBar, h_floating_resizable, resizable_panel,
+    v_floating_resizable, v_resizable,
 };
 use super::main_window::state::EditState;
 use super::theme::ColorTheme;
@@ -30,6 +34,7 @@ pub struct MainWindow {
     nodes: Entity<nodes::Nodes>,
     inspector: Entity<inspector::Inspector>,
     scopes: Entity<scopes::Scopes>,
+    progress_bar: Entity<ProgressBar>,
     /// Handler for communicating with ProjectRuntime
     _runtime: ProjectRuntimeHandler,
 }
@@ -50,6 +55,26 @@ impl MainWindow {
         })
         .detach();
 
+        let (progress_tx, progress_rx) = mpsc::unbounded();
+        let progress_bar = cx.new(|cx| ProgressBar::new(progress_rx, cx));
+        let open_progress_factory = ProgressFactory::new({
+            let progress_bar = progress_bar.clone();
+            move |cx| {
+                let tx = progress_tx.clone();
+                let progress = Arc::new(OpenProgress::new(Box::new(move || {
+                    log_if_err!(
+                        tx.unbounded_send(())
+                            .context("Failed to send change to ProgressBar")
+                    );
+                })));
+                progress_bar.update(cx, {
+                    let progress = progress.clone();
+                    move |this, cx| this.push(progress, cx)
+                });
+                progress
+            }
+        });
+
         let title = path
             .clone()
             .file_name()
@@ -60,13 +85,21 @@ impl MainWindow {
 
         let monitor =
             cx.new(|cx| monitor::Monitor::new(cx, runtime.clone(), edit_state.clone(), window));
-        let library = cx.new(|cx| library::Library::new(cx, runtime.clone(), edit_state.clone()));
+        let library = cx.new(|cx| {
+            library::Library::new(
+                cx,
+                runtime.clone(),
+                edit_state.clone(),
+                open_progress_factory,
+            )
+        });
         let nodes = cx.new(|cx| nodes::Nodes::new(cx, edit_state.clone()));
         let inspector = cx.new(|cx| inspector::Inspector::new(window, cx, edit_state.clone()));
         let scopes = cx.new(|cx| scopes::Scopes::new(cx, runtime.clone()));
         MainWindow {
             path,
             title,
+            progress_bar,
             monitor,
             library,
             nodes,
@@ -143,7 +176,8 @@ impl Render for MainWindow {
                             cx,
                         );
                     }),
-            );
+            )
+            .overlay(self.progress_bar.clone().into_any_element());
 
         div()
             .v_flex()

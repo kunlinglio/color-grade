@@ -8,6 +8,7 @@ use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
 use super::{BackendFrame, DecodedImage, RenderedFrame};
+use crate::project::{OpenProgress, OpenStage};
 use crate::trace::TraceEvent;
 
 /// The most basic render backend. It deliberately favors prioritize over
@@ -162,16 +163,23 @@ fn write_slot(
 }
 
 impl RenderBackend for ScalarBackend {
-    fn prepare_source(&self, from: Arc<DecodedImage>) -> (BackendFrame, TraceEvent) {
+    fn prepare_source(
+        &self,
+        from: Arc<DecodedImage>,
+        progress: Arc<OpenProgress>,
+    ) -> (BackendFrame, TraceEvent) {
         let mut event = TraceEvent::new("Prepare");
+        progress.begin(OpenStage::Preparing, 3);
         event.set_param("backend", "scalar");
-        event.set_param("threads", 1);
         event.set_param("image_w", from.size().0);
         event.set_param("image_h", from.size().1);
         let mut source = CPUFrame::from_frame(&from);
+        progress.tick();
         event.mark("Convert");
         self.color_pipe.apply_input(&mut source.rgba, &from.icc);
+        progress.tick();
         event.mark("Input transform");
+        progress.tick();
         (BackendFrame::new(source), event)
     }
 
