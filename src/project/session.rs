@@ -45,9 +45,9 @@ impl Session {
         thread_pool.spawn({
             let cmd_tx = cmd_tx.clone();
             move || {
-                let (source, event) = render_backend.prepare_source(decoded, progress);
+                let (source, event) = render_backend.prepare_source(decoded, &progress);
                 trace.mark_with_event("Prepare Source", event);
-                let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace));
+                let _ = cmd_tx.unbounded_send(Command::SourceReady(source, trace, progress));
             }
         });
 
@@ -61,7 +61,10 @@ impl Session {
         Ok((session, client))
     }
 
-    pub async fn handle_event(&mut self, on_render: impl Fn(RenderList, BackendFrame, TraceEvent)) {
+    pub async fn handle_event(
+        &mut self,
+        on_render: impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
+    ) {
         let Ok(cmd) = self.cmd_rx.recv().await else {
             return;
         };
@@ -73,14 +76,14 @@ impl Session {
                     .apply_diff(&diff)
                     .expect("The client has checked diff, here should not failed");
                 if need_render {
-                    self.render(trace, on_render);
+                    self.render(trace, on_render, None);
                 }
             }
-            Command::SourceReady(source, mut trace) => {
+            Command::SourceReady(source, mut trace, progress) => {
                 trace.mark("Queue in Session channel");
                 self.source = Some(source);
                 // The source is ready, so the first render is possible now.
-                self.render(trace, on_render);
+                self.render(trace, on_render, Some(progress));
             }
         }
     }
@@ -88,7 +91,8 @@ impl Session {
     fn render(
         &self,
         mut trace: TraceEvent,
-        renderer: impl Fn(RenderList, BackendFrame, TraceEvent),
+        renderer: impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
+        progress: Option<Arc<OpenProgress>>,
     ) {
         // Wait for the source to be prepared; `Command::SourceReady` re-triggers
         // a render once it is available.
@@ -99,10 +103,13 @@ impl Session {
         match self.workflow.compile(true) {
             Ok(render_list) => {
                 trace.mark("Compile workflow");
-                renderer(render_list, source.clone(), trace);
+                renderer(render_list, source.clone(), trace, progress);
             }
             Err(e) => {
-                warn!("Compile error: {e}, stop render it")
+                warn!("Compile error: {e}, stop render it");
+                if let Some(progress) = progress {
+                    progress.finish();
+                }
             }
         }
     }
@@ -153,5 +160,5 @@ enum Command {
     },
     /// Sent by the background preparation task once the working-space frame is
     /// available.
-    SourceReady(BackendFrame, TraceEvent),
+    SourceReady(BackendFrame, TraceEvent, Arc<OpenProgress>),
 }

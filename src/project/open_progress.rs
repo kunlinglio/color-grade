@@ -14,6 +14,9 @@ pub enum OpenStage {
     Decoding,
     /// Color space transforming and compressing
     Preparing,
+    /// First full render, producing the initial frame for the UI
+    Rendering,
+    Finished,
 }
 
 impl OpenStage {
@@ -28,7 +31,9 @@ impl OpenStage {
         match self {
             OpenStage::Pending => 0.0,
             OpenStage::Decoding => 0.2,
-            OpenStage::Preparing => 0.8,
+            OpenStage::Preparing => 0.4,
+            OpenStage::Rendering => 0.4,
+            OpenStage::Finished => 0.0,
         }
     }
 }
@@ -53,6 +58,11 @@ impl OpenProgress {
         self.count.fetch_add(1, Ordering::Relaxed);
         (self.cb)();
     }
+
+    pub fn finish(&self) {
+        self.stage.store(OpenStage::Finished, Ordering::Relaxed);
+        (self.cb)();
+    }
 }
 
 impl Progress for OpenProgress {
@@ -73,7 +83,7 @@ impl Progress for OpenProgress {
         let weight = stage.weight();
         let count = self.count.load(Ordering::Relaxed);
         let total_count = self.total_count.load(Ordering::Relaxed);
-        if stage == OpenStage::Preparing && count == total_count {
+        if stage == OpenStage::Finished {
             None
         } else if total_count == 0 {
             Some(init_fraction + weight)

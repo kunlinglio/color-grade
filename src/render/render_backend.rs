@@ -21,7 +21,7 @@ pub trait RenderBackend: Send + Sync {
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: Arc<OpenProgress>,
+        progress: &OpenProgress,
     ) -> (BackendFrame, TraceEvent);
 
     /// Render a full size picture for monitor using passed RenderList,
@@ -31,6 +31,7 @@ pub trait RenderBackend: Send + Sync {
         &self,
         list: RenderList,
         source: BackendFrame,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent);
 
     /// Render all scopes from passed BackendFrame.

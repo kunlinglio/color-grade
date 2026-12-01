@@ -33,8 +33,18 @@ pub struct ProjectRuntime {
     thumbnail_manager: ThumbnailManager,
     /// Scheduler to handle frame render requests
     render_service: Scheduler<
-        (RenderList, BackendFrame, TraceEvent),
-        (BackendFrame, Arc<RenderedFrame>, TraceEvent),
+        (
+            RenderList,
+            BackendFrame,
+            TraceEvent,
+            Option<Arc<OpenProgress>>,
+        ),
+        (
+            BackendFrame,
+            Arc<RenderedFrame>,
+            TraceEvent,
+            Option<Arc<OpenProgress>>,
+        ),
     >,
     /// Scheduler to handle scope render requests
     scope_service: Scheduler<(BackendFrame, usize, usize), ScopeGraph>,
@@ -47,11 +57,17 @@ impl ProjectRuntime {
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
         let render_service = Scheduler::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(list, source, mut trace): (RenderList, BackendFrame, TraceEvent)| {
+            move |(list, source, mut trace, progress): (
+                RenderList,
+                BackendFrame,
+                TraceEvent,
+                Option<Arc<OpenProgress>>,
+            )| {
                 trace.mark("Queue in Scheduler");
-                let (frame, rendered, tile_event) = render_backend.handle_render(list, source);
+                let (frame, rendered, tile_event) =
+                    render_backend.handle_render(list, source, progress.as_deref());
                 trace.mark_with_event("Render", tile_event);
-                (frame, rendered, trace)
+                (frame, rendered, trace, progress)
             }
         });
         let scope_service = Scheduler::new(thread_pool.clone(), {
@@ -108,8 +124,13 @@ impl ProjectRuntime {
                     _ = async {
                         match &mut self.opened {
                             Some(session) => session.handle_event(
-                                |render_list, source, trace| {
-                                    self.render_service.submit((render_list, source, trace));
+                                |render_list, source, trace, progress| {
+                                    self.render_service.submit((
+                                        render_list,
+                                        source,
+                                        trace,
+                                        progress,
+                                    ));
                                 }
                             ).await,
                             None => std::future::pending::<()>().await,
@@ -189,7 +210,12 @@ pub struct ProjectRuntimeHandler {
 impl ProjectRuntimeHandler {
     pub async fn subscribe_frame_stream(
         &self,
-    ) -> FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)> {
+    ) -> FrameStream<(
+        BackendFrame,
+        Arc<RenderedFrame>,
+        TraceEvent,
+        Option<Arc<OpenProgress>>,
+    )> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::SubscribeFrameStream(tx))
@@ -247,7 +273,14 @@ enum Command {
     // Subscribe commands: Bringing a Sender
     // TODO: Many subscribe only called once, may be we can delete these commands.
     SubscribeFrameStream(
-        oneshot::Sender<FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>>,
+        oneshot::Sender<
+            FrameStream<(
+                BackendFrame,
+                Arc<RenderedFrame>,
+                TraceEvent,
+                Option<Arc<OpenProgress>>,
+            )>,
+        >,
     ),
     SubscribeScope(oneshot::Sender<FrameStream<ScopeGraph>>),
     SubscribeMedia(oneshot::Sender<MediaSubscription>),

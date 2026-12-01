@@ -166,7 +166,7 @@ impl RenderBackend for ScalarBackend {
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: Arc<OpenProgress>,
+        progress: &OpenProgress,
     ) -> (BackendFrame, TraceEvent) {
         let mut event = TraceEvent::new("Prepare");
         progress.begin(OpenStage::Preparing, 3);
@@ -187,6 +187,7 @@ impl RenderBackend for ScalarBackend {
         &self,
         list: RenderList,
         source: BackendFrame,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let source = source.downcast::<CPUFrame>();
         let mut detail = TraceEvent::new("Critical tile");
@@ -195,17 +196,30 @@ impl RenderBackend for ScalarBackend {
         detail.set_param("slots", list.slot_count);
         detail.mark("Pool wait");
 
+        if let Some(progress) = progress {
+            progress.begin(OpenStage::Rendering, 3);
+        }
+
         let mut buffer = self
             .execute(list, &source)
             .unwrap_or_else(|err| panic!("scalar backend failed to render: {err:#}"));
         detail.mark("Execute");
+        if let Some(progress) = progress {
+            progress.tick();
+        }
 
         self.color_pipe.apply_output(&mut buffer.rgba);
         detail.mark("Output");
+        if let Some(progress) = progress {
+            progress.tick();
+        }
 
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
         detail.mark("Encode");
+        if let Some(progress) = progress {
+            progress.tick();
+        }
 
         detail.set_param("image_w", buffer.width);
         detail.set_param("image_h", buffer.height);

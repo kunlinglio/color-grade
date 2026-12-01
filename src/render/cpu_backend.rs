@@ -184,17 +184,22 @@ impl CPUBackend {
         &self,
         list: RenderList,
         source: &CPUFrame,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let (width, height) = (source.width, source.height);
         let tile_rows = self.rows_per_tile(width, height);
         let tile_pixels = tile_rows * width;
         let tile_len = tile_pixels * 4;
         let tile_count = source.rgba.len().div_ceil(tile_len);
+        if let Some(progress) = progress {
+            progress.begin(OpenStage::Rendering, tile_count as u32);
+        }
         let threads = self.thread_pool.current_num_threads();
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         let render_begin = Instant::now();
         let critical = self.thread_pool.install(|| {
+            let tile_progress = progress;
             source
                 .rgba
                 .par_chunks(tile_len)
@@ -217,6 +222,9 @@ impl CPUBackend {
                             format!("Failed to render render list on CPUBackend: {list}")
                         })
                         .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    if let Some(progress) = tile_progress {
+                        progress.tick();
+                    }
                     detail
                 })
                 // Returns the last finished one
@@ -234,17 +242,22 @@ impl CPUBackend {
         &self,
         list: RenderList,
         source: &CompressedSource,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let (width, height) = (source.width, source.height);
         let tile_pixels = source.chunk_rows * width;
         let tile_len = tile_pixels * 4;
         let tile_count = source.chunks.len();
+        if let Some(progress) = progress {
+            progress.begin(OpenStage::Rendering, tile_count as u32);
+        }
         let threads = self.thread_pool.current_num_threads();
         let compression = self.source_compression_level.unwrap();
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         let render_begin = Instant::now();
         let critical = self.thread_pool.install(|| {
+            let tile_progress = progress;
             source
                 .chunks
                 .par_iter()
@@ -276,6 +289,9 @@ impl CPUBackend {
                             format!("Failed to render render list on CPUBackend: {list}")
                         })
                         .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    if let Some(progress) = tile_progress {
+                        progress.tick();
+                    }
                     detail
                 })
                 // Returns the last finished one
@@ -294,7 +310,7 @@ impl RenderBackend for CPUBackend {
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: Arc<OpenProgress>,
+        progress: &OpenProgress,
     ) -> (BackendFrame, TraceEvent) {
         let (width, height) = from.size();
         let chunk_rows = self.rows_per_tile(width, height);
@@ -410,12 +426,15 @@ impl RenderBackend for CPUBackend {
         &self,
         list: RenderList,
         source: BackendFrame,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         list.verify().expect("invalid render list");
         let source = source.downcast::<PreparedSource>();
         match source.as_ref() {
-            PreparedSource::Plain(frame) => self.render_plain(list, frame),
-            PreparedSource::Compressed(compressed) => self.render_compressed(list, compressed),
+            PreparedSource::Plain(frame) => self.render_plain(list, frame, progress),
+            PreparedSource::Compressed(compressed) => {
+                self.render_compressed(list, compressed, progress)
+            }
         }
     }
 
