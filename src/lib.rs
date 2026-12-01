@@ -2,6 +2,7 @@
 pub mod logger;
 pub mod app;
 mod media;
+mod progress;
 mod project;
 mod project_manager;
 mod render;

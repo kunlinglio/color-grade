@@ -26,11 +26,11 @@ use image::{DynamicImage, ImageDecoder, RgbaImage};
 use rayon::ThreadPool;
 
 pub fn new_backend(thread_pool: Arc<ThreadPool>) -> Arc<dyn RenderBackend> {
-    if cfg!(feature = "backend-cpu") {
-        Arc::new(cpu_backend::CPUBackend::new(thread_pool))
-    } else {
+    if cfg!(feature = "backend-scalar") {
         let _ = thread_pool;
         Arc::new(scalar_backend::ScalarBackend::new())
+    } else {
+        Arc::new(cpu_backend::CPUBackend::new(thread_pool))
     }
 }
 
