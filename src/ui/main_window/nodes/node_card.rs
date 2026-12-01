@@ -5,7 +5,7 @@ use gpui_kit::*;
 use crate::project::{
     Node, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
 };
-use crate::ui::components::{Icon, Outline, Text};
+use crate::ui::components::{Button, Icon, Outline, Text};
 use crate::ui::main_window::state::EditState;
 use crate::ui::{Theme, get_theme};
 
@@ -13,7 +13,6 @@ use super::hud::{NodePosHud, PosInfo};
 use super::{NODES_PADDING, Nodes, PORT_SIZE};
 
 const NODE_ADD_GAP: f32 = 32.;
-const NODE_ACTIONS_GROUP: &str = "node-actions";
 
 pub(super) type PortId = usize;
 
@@ -29,6 +28,11 @@ pub(super) struct NodeCard {
     drag: DragState,
     /// Weak ref to Hud for update
     pos_hud: WeakEntity<NodePosHud>,
+    /// The add-node buttons sit outside the card, so a group hover on the card
+    /// cannot keep them visible. Track the card and each button separately.
+    card_hovered: bool,
+    serial_hovered: bool,
+    parallel_hovered: bool,
 }
 
 enum DragState {
@@ -69,6 +73,9 @@ impl NodeCard {
             drag: DragState::Empty,
             pos_hud,
             father,
+            card_hovered: false,
+            serial_hovered: false,
+            parallel_hovered: false,
         }
     }
     pub(super) fn sync(&mut self, node: &Node, selected: bool) {
@@ -257,33 +264,14 @@ impl NodeCard {
 impl Render for NodeCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
-        let add_button = |id: SharedString| {
-            div()
-                .id(id)
-                .absolute()
-                .size(px(20.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(theme.colors.background.elevated)
-                .border_1()
-                .border_color(theme.colors.border.subtle)
-                .invisible()
-                .group_hover(NODE_ACTIONS_GROUP, |style| style.visible())
-                .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
-                    cx.stop_propagation();
-                })
-                .child(
-                    Icon::new(IconName::Plus)
-                        .size(px(16.0))
-                        .text_color(theme.colors.text.primary),
-                )
-        };
+        let this = cx.weak_entity();
+        let add_button_visible =
+            self.selected || self.card_hovered || self.serial_hovered || self.parallel_hovered;
+        /// Hit box of an add-node button.
+        const ADD_BUTTON_HIT_SIZE: f32 = 28.;
+
         div()
             .id(format!("node-card-{}", self.id))
-            .group(NODE_ACTIONS_GROUP)
             .absolute()
             .left(px(self.pos.0))
             .top(px(self.pos.1))
@@ -322,6 +310,12 @@ impl Render for NodeCard {
                 MouseButton::Left,
                 cx.listener(|this, _event, _window, cx| this.drag_finish(cx)),
             )
+            .on_hover(move |hovered, _window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.card_hovered = *hovered;
+                    cx.notify();
+                });
+            })
             .child(match self.kind {
                 NodeCardKind::Normal { .. } => {
                     Text::new("Normal Node").content().into_any_element()
@@ -357,27 +351,73 @@ impl Render for NodeCard {
                         .radius(theme.radii.medium),
                 )
             })
-            .child(
-                add_button(format!("add-serial-{}", self.id).into())
-                    .right(px(-10.0))
-                    .top(px(self.height() / 2.0 - 10.0))
-                    .on_click(cx.listener(|this, _event, _window, cx| {
-                        cx.stop_propagation();
-                        this.add_serial_node(cx);
-                    })),
-            )
-            .when(matches!(&self.kind, NodeCardKind::Normal {}), |card| {
+            .when(add_button_visible, |card| {
+                // Add serial node button
                 card.child(
-                    add_button(format!("add-parallel-{}", self.id).into())
-                        .bottom(px(-10.0))
-                        .left(px(self.width() / 2.0 - 10.0))
-                        .on_click(cx.listener(|this, _event, _window, cx| {
-                            cx.stop_propagation();
-                            this.add_parallel_node(cx);
+                    // A hit box to avoid hover state lose when mouse goes between button
+                    // and node card.
+                    div()
+                        .id(format!("add-serial-{}", self.id))
+                        .absolute()
+                        .left(px(self.width()))
+                        .top(px(self.height() / 2.0 - ADD_BUTTON_HIT_SIZE / 2.0))
+                        .size(px(ADD_BUTTON_HIT_SIZE))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                            this.serial_hovered = *hovered;
+                            cx.notify();
                         }))
-                        .into_any_element(),
+                        .child(
+                            Button::new(format!("add-serial-button-{}", self.id))
+                                .normal()
+                                .bg(theme.colors.background.elevated)
+                                .size(px(16.))
+                                .p_0()
+                                .rounded_full()
+                                .child(Icon::new(IconName::Plus).size(px(12.)))
+                                .on_click(cx.listener(|this, _event, _window, cx| {
+                                    this.add_serial_node(cx);
+                                })),
+                        ),
                 )
             })
+            .when(
+                add_button_visible && matches!(&self.kind, NodeCardKind::Normal {}),
+                |card| {
+                    // Add parallel node button
+                    card.child(
+                        // A hit box to avoid hover state lose when mouse goes between button
+                        // and node card.
+                        div()
+                            .id(format!("add-parallel-{}", self.id))
+                            .absolute()
+                            .left(px(self.width() / 2.0 - ADD_BUTTON_HIT_SIZE / 2.0))
+                            .top(px(self.height()))
+                            .size(px(ADD_BUTTON_HIT_SIZE))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                                this.parallel_hovered = *hovered;
+                                cx.notify();
+                            }))
+                            .child(
+                                Button::new(format!("add-parallel-button-{}", self.id))
+                                    .normal()
+                                    .bg(theme.colors.background.elevated)
+                                    .size(px(16.))
+                                    .p_0()
+                                    .rounded_full()
+                                    .child(Icon::new(IconName::Plus).size(px(12.)))
+                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                        this.add_parallel_node(cx);
+                                    })),
+                            ),
+                    )
+                },
+            )
     }
 }
 
