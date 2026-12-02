@@ -317,7 +317,7 @@ impl RenderBackend for CPUBackend {
         let tile_len = chunk_rows * width * 4;
         let color_pipe = &self.color_pipe;
         let icc = &from.icc;
-        let tile_count = width * height * 4 / tile_len;
+        let tile_count = from.rgba.len().div_ceil(tile_len);
 
         let (source, event) = match self.source_compression_level {
             Some(level) => {

@@ -68,8 +68,8 @@ impl MainWindow {
                     );
                 })));
                 progress_bar.update(cx, {
-                    let progress = progress.clone();
-                    move |this, cx| this.push(progress, cx)
+                    let weak = progress.weak();
+                    move |this, cx| this.push(weak, cx)
                 });
                 progress
             }

@@ -106,10 +106,7 @@ impl Session {
                 renderer(render_list, source.clone(), trace, progress);
             }
             Err(e) => {
-                warn!("Compile error: {e}, stop render it");
-                if let Some(progress) = progress {
-                    progress.finish();
-                }
+                warn!("Compile error: {e}, stop render it")
             }
         }
     }

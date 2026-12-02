@@ -39,12 +39,7 @@ pub struct ProjectRuntime {
             TraceEvent,
             Option<Arc<OpenProgress>>,
         ),
-        (
-            BackendFrame,
-            Arc<RenderedFrame>,
-            TraceEvent,
-            Option<Arc<OpenProgress>>,
-        ),
+        (BackendFrame, Arc<RenderedFrame>, TraceEvent),
     >,
     /// Scheduler to handle scope render requests
     scope_service: Scheduler<(BackendFrame, usize, usize), ScopeGraph>,
@@ -67,7 +62,7 @@ impl ProjectRuntime {
                 let (frame, rendered, tile_event) =
                     render_backend.handle_render(list, source, progress.as_deref());
                 trace.mark_with_event("Render", tile_event);
-                (frame, rendered, trace, progress)
+                (frame, rendered, trace)
             }
         });
         let scope_service = Scheduler::new(thread_pool.clone(), {
@@ -210,12 +205,7 @@ pub struct ProjectRuntimeHandler {
 impl ProjectRuntimeHandler {
     pub async fn subscribe_frame_stream(
         &self,
-    ) -> FrameStream<(
-        BackendFrame,
-        Arc<RenderedFrame>,
-        TraceEvent,
-        Option<Arc<OpenProgress>>,
-    )> {
+    ) -> FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::SubscribeFrameStream(tx))
@@ -273,14 +263,7 @@ enum Command {
     // Subscribe commands: Bringing a Sender
     // TODO: Many subscribe only called once, may be we can delete these commands.
     SubscribeFrameStream(
-        oneshot::Sender<
-            FrameStream<(
-                BackendFrame,
-                Arc<RenderedFrame>,
-                TraceEvent,
-                Option<Arc<OpenProgress>>,
-            )>,
-        >,
+        oneshot::Sender<FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>>,
     ),
     SubscribeScope(oneshot::Sender<FrameStream<ScopeGraph>>),
     SubscribeMedia(oneshot::Sender<MediaSubscription>),

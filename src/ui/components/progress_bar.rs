@@ -1,5 +1,4 @@
-use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::Weak;
 
 use anyhow::Context as _;
 use futures::channel::mpsc::UnboundedReceiver;
@@ -11,8 +10,7 @@ use crate::ui::get_theme;
 pub struct ProgressBar {
     /// The stack of a seris of progress.
     /// Only the top one will be displayed.
-    stack: Vec<Arc<dyn Progress>>,
-    delaying: VecDeque<(Arc<dyn Progress>, Task<()>)>,
+    stack: Vec<Weak<dyn Progress>>,
 
     _listen_change_task: Task<()>,
 }
@@ -23,7 +21,8 @@ impl ProgressBar {
             while let Ok(_) = change_rx.recv().await {
                 log_if_err!(
                     this.update(cx, |this, cx| {
-                        while this.stack.last().is_some_and(|p| p.fraction().is_none()) {
+                        // A task ends its progress by dropping its `Arc`, and the next change message pops it.
+                        while this.stack.last().is_some_and(|p| p.upgrade().is_none()) {
                             this.stack.pop();
                         }
                         cx.notify();
@@ -34,27 +33,26 @@ impl ProgressBar {
         });
         Self {
             stack: Vec::new(),
-            delaying: VecDeque::new(),
             _listen_change_task,
         }
     }
 
-    pub fn push(&mut self, progress: Arc<dyn Progress>, cx: &mut Context<Self>) {
-        if let Some(delay) = progress.display_delay() {
-            let task = cx.spawn(async move |this, cx| {
+    pub fn push(&mut self, progress: Weak<dyn Progress>, cx: &mut Context<Self>) {
+        if let Some(delay) = progress.upgrade().and_then(|p| p.display_delay()) {
+            cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(delay).await;
                 log_if_err!(
                     this.update(cx, |this, cx| {
-                        let progress = this.delaying.pop_front().unwrap();
-                        if let Some(_) = progress.0.fraction() {
-                            this.stack.push(progress.0.clone());
+                        // The task may have ended during the delay.
+                        if progress.upgrade().is_some() {
+                            this.stack.push(progress);
                             cx.notify();
                         }
                     })
                     .context("Failed to update ProgressBar when delay timeout")
                 );
-            });
-            self.delaying.push_back((progress, task));
+            })
+            .detach();
         } else {
             self.stack.push(progress);
             cx.notify();
@@ -62,8 +60,7 @@ impl ProgressBar {
     }
 
     fn fraction(&self) -> Option<f32> {
-        let progress = self.stack.last()?;
-        progress.fraction()
+        Some(self.stack.last()?.upgrade()?.fraction())
     }
 }
 
