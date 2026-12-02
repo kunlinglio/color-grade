@@ -1,11 +1,12 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::media::DecodedImage;
 use crate::project::OpenProgress;
 use crate::trace::TraceEvent;
 
+use super::RenderedFrame;
 use super::render_list::RenderList;
-use super::{DecodedImage, RenderedFrame};
 
 #[derive(Clone)]
 pub struct ScopeGraph {

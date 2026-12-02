@@ -7,7 +7,8 @@ use super::cpu_kernel::{self, CPUFrame};
 use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
-use super::{BackendFrame, DecodedImage, RenderedFrame};
+use super::{BackendFrame, RenderedFrame};
+use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
 use crate::trace::TraceEvent;
 
@@ -176,7 +177,7 @@ impl RenderBackend for ScalarBackend {
         let mut source = CPUFrame::from_frame(&from);
         progress.tick();
         event.mark("Convert");
-        self.color_pipe.apply_input(&mut source.rgba, &from.icc);
+        self.color_pipe.apply_input(&mut source.rgba, from.icc());
         progress.tick();
         event.mark("Input transform");
         progress.tick();
@@ -241,7 +242,7 @@ impl RenderBackend for ScalarBackend {
 
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
         let mut buffer = cpu_kernel::CPUFrame::from_frame(&from);
-        self.color_pipe.apply_input(&mut buffer.rgba, &from.icc);
+        self.color_pipe.apply_input(&mut buffer.rgba, from.icc());
         self.color_pipe.apply_output(&mut buffer.rgba);
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);

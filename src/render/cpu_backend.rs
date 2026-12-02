@@ -10,7 +10,8 @@ use zstd::bulk::{Compressor, Decompressor};
 
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
-use super::{BackendFrame, DecodedImage, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use super::{BackendFrame, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
 use crate::settings::get_settings;
 use crate::trace::TraceEvent;
@@ -316,8 +317,8 @@ impl RenderBackend for CPUBackend {
         let chunk_rows = self.rows_per_tile(width, height);
         let tile_len = chunk_rows * width * 4;
         let color_pipe = &self.color_pipe;
-        let icc = &from.icc;
-        let tile_count = from.rgba.len().div_ceil(tile_len);
+        let icc = from.icc();
+        let tile_count = from.rgba().len().div_ceil(tile_len);
 
         let (source, event) = match self.source_compression_level {
             Some(level) => {
@@ -326,7 +327,7 @@ impl RenderBackend for CPUBackend {
                 let prepare_begin = Instant::now();
                 let (chunks, mut event) = self.thread_pool.install(|| {
                     let prepared = from
-                        .rgba
+                        .rgba()
                         .par_chunks(tile_len)
                         .map(|src| {
                             let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
@@ -392,7 +393,7 @@ impl RenderBackend for CPUBackend {
                     frame
                         .rgba
                         .par_chunks_mut(tile_len)
-                        .zip(from.rgba.par_chunks(tile_len))
+                        .zip(from.rgba().par_chunks(tile_len))
                         .map(|(dst, src)| {
                             let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
                             event.mark("Pool wait");
@@ -410,7 +411,7 @@ impl RenderBackend for CPUBackend {
                 });
                 event.set_param("backend", "cpu");
                 event.set_param("variant", "plain");
-                event.set_param("chunk_count", from.rgba.len().div_ceil(tile_len));
+                event.set_param("chunk_count", from.rgba().len().div_ceil(tile_len));
                 (PreparedSource::Plain(frame), event)
             }
         };
@@ -455,7 +456,7 @@ impl RenderBackend for CPUBackend {
     /// NOTE: This is rendered in single thread.
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
         let mut buffer = CPUFrame::from_frame(&from);
-        self.color_pipe.apply_input(&mut buffer.rgba, &from.icc);
+        self.color_pipe.apply_input(&mut buffer.rgba, from.icc());
         self.color_pipe.apply_output(&mut buffer.rgba);
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);

@@ -7,7 +7,7 @@ use ocio_rs::transform::{
 };
 use ocio_rs::{Config, ConfigIOProxy, StaticCPUProcessor, TransformDirection};
 
-use super::MediaIcc;
+use crate::media::MediaIcc;
 
 pub(super) struct CPUColorPipeline {
     input_processor_cache: Mutex<HashMap<u128, Arc<StaticCPUProcessor>>>,
@@ -89,7 +89,7 @@ impl CPUColorPipeline {
 
     fn get_input_processor(
         &self,
-        icc: &Option<MediaIcc>,
+        icc: Option<&MediaIcc>,
     ) -> anyhow::Result<Arc<StaticCPUProcessor>> {
         let Some(icc) = icc else {
             return Ok(self.fallback_input_processor.clone());
@@ -108,7 +108,7 @@ impl CPUColorPipeline {
 
         let proxy = ConfigIOProxy::create().expect("Create Config Proxy should not fail");
         let success = proxy
-            .set_lut_data_with_hash_bytes(&path, &icc.raw, &key.to_le_bytes())
+            .set_lut_data_with_hash_bytes(&path, icc.raw(), &key.to_le_bytes())
             .expect("Insert lut data should not fail");
         assert!(success, "Proxy should accept lut data");
 
@@ -176,7 +176,7 @@ impl CPUColorPipeline {
         Ok(cpu)
     }
 
-    pub(super) fn apply_input(&self, rgba: &mut [f32], icc: &Option<MediaIcc>) {
+    pub(super) fn apply_input(&self, rgba: &mut [f32], icc: Option<&MediaIcc>) {
         let processor = self.get_input_processor(icc).unwrap_or_else(|e| {
             error!("{e:#}");
             self.fallback_input_processor.clone()

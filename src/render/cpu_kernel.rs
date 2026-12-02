@@ -1,10 +1,11 @@
 use xxhash_rust::xxh3::xxh3_64;
 
-use super::DecodedImage;
 use super::aces_cct;
 use super::display_p3;
 use super::la;
 use super::{BlendMode, Generator, PointwiseOp, RenderedFrame};
+
+use crate::media::DecodedImage;
 
 /// Intermediate frame representation used between processing steps.
 #[derive(Clone, Debug)]
@@ -30,14 +31,15 @@ impl CPUFrame {
     }
     /// Convert to f32 and normalize
     pub(super) fn from_frame(frame: &DecodedImage) -> Self {
+        let (width, height) = frame.size();
         CPUFrame {
             rgba: frame
-                .rgba
+                .rgba()
                 .iter()
                 .map(|&e| e as f32 / u16::MAX as f32)
                 .collect(),
-            width: frame.width,
-            height: frame.height,
+            width,
+            height,
         }
     }
 }

@@ -7,9 +7,10 @@ use futures::channel::{mpsc, oneshot};
 use lru::LruCache;
 use rayon::ThreadPool;
 
+use crate::media::DecodedImage;
 use crate::media::Media;
 use crate::media::MediaHash;
-use crate::render::{DecodedImage, RenderBackend, RenderedFrame};
+use crate::render::{RenderBackend, RenderedFrame};
 use crate::settings::get_settings;
 
 /// The max size of thumbnail image.

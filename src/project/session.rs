@@ -5,7 +5,8 @@ use anyhow::Context;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
 
-use crate::render::{BackendFrame, DecodedImage, RenderBackend, RenderList};
+use crate::media::DecodedImage;
+use crate::render::{BackendFrame, RenderBackend, RenderList};
 use crate::trace::TraceEvent;
 
 use super::open_progress::OpenStage;

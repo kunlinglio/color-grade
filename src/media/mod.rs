@@ -1,6 +1,6 @@
-mod comm;
-pub use comm::{Event, MediaSubscription};
+mod decoded;
+pub use decoded::{DecodedImage, MediaIcc};
 mod manager;
-pub use manager::MediaManager;
+pub use manager::{Event, MediaManager, MediaSubscription};
 mod media_type;
 pub use media_type::{Media, MediaHash};
