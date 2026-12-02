@@ -7,7 +7,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::project::{
-    GeneratorMode, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
+    EdgeTarget, GeneratorMode, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload,
+    WorkflowTopoChange,
 };
 use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
 use crate::ui::get_theme;
@@ -15,15 +16,19 @@ use crate::ui::main_window::panel_header;
 use crate::ui::main_window::state::{self, EditState};
 
 use super::NODES_PADDING;
-use super::edge::{Edge, EdgeTo};
+use super::edge::Edge;
 use super::hud::NodePosHud;
-use super::node_card::{NodeCard, PortId, render_port};
+use super::node_card::{NodeCard, PortId};
+use super::port::{DraggedEdge, InputAnchor, InputPort, OutputAnchor, OutputPort};
 
 pub struct Nodes {
     edit_state: Entity<EditState>,
     state: NodesState,
-    size: (f32, f32),
+    /// The graph's bounds in window coordinates
+    bounds: Bounds<Pixels>,
     pos_hud: Entity<NodePosHud>,
+    graph_input_port: Entity<OutputPort>,
+    graph_output_port: Entity<InputPort>,
     /// Keyboard shortcuts for the graph (delete, ...) arrive here.
     focus_handle: FocusHandle,
 }
@@ -108,11 +113,18 @@ impl Nodes {
         )
         .detach();
         let pos_hud = cx.new(|_cx| NodePosHud::new());
+        let weak_this = cx.weak_entity();
+        let graph_input_port =
+            cx.new(|cx| OutputPort::new(OutputAnchor::GraphInput, weak_this.clone(), cx));
+        let graph_output_port =
+            cx.new(|cx| InputPort::new(InputAnchor::GraphOutput, weak_this.clone(), cx));
         Nodes {
             edit_state,
             state: NodesState::Inactive,
-            size: (0., 0.),
+            bounds: Bounds::default(),
             pos_hud,
+            graph_input_port,
+            graph_output_port,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -120,6 +132,70 @@ impl Nodes {
     /// Move keyboard focus into the graph, so its shortcuts reach it.
     pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
         self.focus_handle.focus(window, cx)
+    }
+
+    pub(super) fn port_drag_drop(
+        &mut self,
+        dragged: &DraggedEdge,
+        to: EdgeTarget,
+        cx: &mut Context<Self>,
+    ) {
+        match dragged {
+            DraggedEdge::New(from) => {
+                self.apply_topology(
+                    "connect edge",
+                    WorkflowTopoChange::AddEdge { from: *from, to },
+                    cx,
+                );
+            }
+            DraggedEdge::Lifted { from, old_to } => {
+                self.apply_topology(
+                    "move edge",
+                    WorkflowTopoChange::ReconnectEdge {
+                        old_from: *from,
+                        old_to: *old_to,
+                        new_from: *from,
+                        new_to: to,
+                    },
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub(super) fn port_drag_drop_on_graph(
+        &mut self,
+        dragged: &DraggedEdge,
+        cx: &mut Context<Self>,
+    ) {
+        let DraggedEdge::Lifted { from, old_to } = dragged else {
+            return;
+        };
+        self.apply_topology(
+            "delete edge",
+            WorkflowTopoChange::DeleteEdge {
+                from: *from,
+                to: *old_to,
+            },
+            cx,
+        );
+    }
+
+    fn apply_topology(&mut self, what: &str, change: WorkflowTopoChange, cx: &mut Context<Self>) {
+        let diff = WorkflowDiff {
+            payload: WorkflowDiffPayload::Topology(change),
+        };
+        let origin = cx.entity_id();
+        if let Err(error) = self
+            .edit_state
+            .update(cx, |state, cx| state.update(diff, origin, cx))
+        {
+            warn!("Failed to {what}: {error:#}");
+        }
+    }
+
+    pub(super) fn bounds(&self) -> Bounds<Pixels> {
+        self.bounds
     }
 
     fn delete_selected(&mut self, cx: &mut Context<Self>) {
@@ -169,6 +245,8 @@ impl Nodes {
                 };
                 let mut outdated: HashSet<_> = node_cards.keys().copied().collect();
                 let weak_this = cx.weak_entity();
+                let graph_input = self.graph_input_port.clone();
+                let graph_output = self.graph_output_port.downgrade();
                 // update node cards
                 for node in &nodes {
                     let id = node.node_id;
@@ -176,20 +254,21 @@ impl Nodes {
                     match node_cards.get_mut(&id) {
                         Some(card) => {
                             card.update(cx, |this, cx| {
-                                this.sync(node, selected);
+                                this.sync(node, selected, cx);
                                 cx.notify();
                             });
                             outdated.remove(&id);
                         }
                         None => {
                             let hud = self.pos_hud.downgrade();
-                            let card = cx.new(|_cx| {
+                            let card = cx.new(|cx| {
                                 NodeCard::new(
-                                    &node,
+                                    node,
                                     self.edit_state.clone(),
                                     selected,
                                     hud,
                                     weak_this.clone(),
+                                    cx,
                                 )
                             });
                             node_cards.insert(id, card.clone());
@@ -203,6 +282,7 @@ impl Nodes {
                 let mut outdated: HashSet<_> = edge_cache.keys().copied().collect();
                 for node in &nodes {
                     let id = node.node_id;
+                    let card = node_cards.get(&id).expect("Node has update before");
                     let to_be_handled = match &node.kind {
                         NodeKind::Normal {
                             source: Some(source),
@@ -226,24 +306,26 @@ impl Nodes {
                         }
                     };
                     for (port, source) in to_be_handled {
-                        let to_node = node_cards
-                            .get(&id)
-                            .expect("Node has update before")
-                            .downgrade();
-                        let to = EdgeTo::Node(port, to_node);
+                        let from = match source {
+                            Source::Input => graph_input.downgrade(),
+                            Source::Node(id) => node_cards
+                                .get(id)
+                                .expect("Node has update before")
+                                .read(cx)
+                                .output()
+                                .downgrade(),
+                        };
+                        let to = card.read(cx).inputs()[port].downgrade();
                         match edge_cache.get_mut(&(*source, id, port)) {
                             Some(edge) => {
                                 edge.update(cx, |this, cx| {
-                                    *this =
-                                        Edge::new(cx, source, node_cards, to, weak_this.clone());
+                                    *this = Edge::new(cx, from, to);
                                     cx.notify();
                                 });
                                 outdated.remove(&(*source, id, port));
                             }
                             None => {
-                                let edge = cx.new(|cx| {
-                                    Edge::new(cx, source, node_cards, to, weak_this.clone())
-                                });
+                                let edge = cx.new(|cx| Edge::new(cx, from, to));
                                 edge_cache.insert((*source, id, port), edge);
                             }
                         }
@@ -254,37 +336,71 @@ impl Nodes {
                 }
                 // handle last edge
                 if let Some(output) = output {
-                    let to = EdgeTo::Output;
+                    let from = match &output {
+                        Source::Input => graph_input.downgrade(),
+                        Source::Node(id) => node_cards
+                            .get(id)
+                            .expect("Node has update before")
+                            .read(cx)
+                            .output()
+                            .downgrade(),
+                    };
+                    let to = graph_output.clone();
                     match last_edge {
                         Some(edge) => {
                             edge.update(cx, |this, cx| {
-                                *this = Edge::new(cx, &output, node_cards, to, weak_this.clone());
+                                *this = Edge::new(cx, from, to);
                                 cx.notify();
                             });
                         }
                         None => {
-                            let edge = cx.new(|cx| {
-                                Edge::new(cx, &output, node_cards, to, weak_this.clone())
-                            });
+                            let edge = cx.new(|cx| Edge::new(cx, from, to));
                             *last_edge = Some(edge)
                         }
                     }
                 } else {
                     *last_edge = None;
                 }
+                // Tell each input port which edge lands on it.
+                for node in &nodes {
+                    let Some(card) = node_cards.get(&node.node_id) else {
+                        continue;
+                    };
+                    let sources: Vec<Option<Source>> = match &node.kind {
+                        NodeKind::Normal { source, .. } => vec![*source],
+                        NodeKind::Merge { sources, .. } => sources.clone(),
+                        NodeKind::Generator { .. } => vec![],
+                    };
+                    for (port, source) in sources.into_iter().enumerate() {
+                        let edge = source.and_then(|source| {
+                            edge_cache
+                                .get(&(source, node.node_id, port))
+                                .map(|edge| (source, edge.downgrade()))
+                        });
+                        card.update(cx, |card, cx| card.set_input_edge(port, edge, cx));
+                    }
+                }
+                let output_edge =
+                    output.and_then(|from| last_edge.as_ref().map(|e| (from, e.downgrade())));
+                self.graph_output_port
+                    .update(cx, |port, cx| port.set_edge(output_edge, cx));
             }
         };
         cx.notify();
     }
 
     pub(super) fn size(&self) -> (f32, f32) {
-        self.size
+        (
+            f32::from(self.bounds.size.width),
+            f32::from(self.bounds.size.height),
+        )
     }
 
     fn add_generator(&mut self, cx: &mut Context<Self>) {
+        let (width, height) = self.size();
         let pos = (
-            (self.size.0 / 2. - 60.).max(NODES_PADDING),
-            (self.size.1 / 2. - 30.).max(NODES_PADDING),
+            (width / 2. - 60.).max(NODES_PADDING),
+            (height / 2. - 30.).max(NODES_PADDING),
         );
         let diff = WorkflowDiff {
             payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::AddGenerator {
@@ -303,11 +419,17 @@ impl Nodes {
     }
 
     pub(super) fn input_anchor(&self) -> Point<Pixels> {
-        point(px(NODES_PADDING), px(self.size.1 / 2.))
+        point(
+            px(NODES_PADDING),
+            px(f32::from(self.bounds.size.height) / 2.),
+        )
     }
 
     pub(super) fn output_anchor(&self) -> Point<Pixels> {
-        point(px(self.size.0 - NODES_PADDING), px(self.size.1 / 2.))
+        point(
+            px(f32::from(self.bounds.size.width) - NODES_PADDING),
+            px(f32::from(self.bounds.size.height) / 2.),
+        )
     }
 }
 
@@ -335,11 +457,9 @@ impl Render for Nodes {
                     .on_resize(move |bounds, _window, app| {
                         log_if_err!(
                             this.update(app, |this, _cx| {
-                                let width = f32::from(bounds.size.width);
-                                let height = f32::from(bounds.size.height);
-                                this.size = (width, height);
+                                this.bounds = bounds;
                             })
-                            .context("Failed to update Nodes panel size")
+                            .context("Failed to update Nodes panel bounds")
                         );
                     })
                     .child(match &self.state {
@@ -364,13 +484,26 @@ impl Render for Nodes {
                             .children(edge_cache.values().cloned())
                             .children(last_edge.iter().cloned())
                             .children(node_cards.values().cloned())
-                            .child(render_port(self.input_anchor(), &theme))
-                            .child(render_port(self.output_anchor(), &theme))
+                            .children(
+                                node_cards
+                                    .values()
+                                    .flat_map(|card| card.read(cx).inputs().to_vec()),
+                            )
+                            .children(
+                                node_cards
+                                    .values()
+                                    .map(|card| card.read(cx).output().clone()),
+                            )
+                            .child(self.graph_input_port.clone())
+                            .child(self.graph_output_port.clone())
                             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
                                 match event.keystroke.key.as_str() {
                                     "delete" | "backspace" => this.delete_selected(cx),
                                     _ => {}
                                 }
+                            }))
+                            .on_drop(cx.listener(|this, dragged: &DraggedEdge, _window, cx| {
+                                this.port_drag_drop_on_graph(dragged, cx)
                             }))
                             .on_mouse_down(
                                 MouseButton::Left,

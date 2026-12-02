@@ -3,14 +3,16 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::project::{
-    Node, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
+    Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
 };
 use crate::ui::components::{Button, Icon, Outline, Text};
+use crate::ui::get_theme;
 use crate::ui::main_window::state::EditState;
-use crate::ui::{Theme, get_theme};
 
+use super::edge::Edge;
 use super::hud::{NodePosHud, PosInfo};
-use super::{NODES_PADDING, Nodes, PORT_SIZE};
+use super::port::{InputAnchor, InputPort, OutputAnchor, OutputPort};
+use super::{NODES_PADDING, Nodes};
 
 const NODE_ADD_GAP: f32 = 32.;
 
@@ -28,6 +30,7 @@ pub(super) struct NodeCard {
     drag: DragState,
     /// Weak ref to Hud for update
     pos_hud: WeakEntity<NodePosHud>,
+    output_port: Entity<OutputPort>,
     /// The add-node buttons sit outside the card, so a group hover on the card
     /// cannot keep them visible. Track the card and each button separately.
     card_hovered: bool,
@@ -44,9 +47,67 @@ enum DragState {
 }
 
 enum NodeCardKind {
-    Normal {},
-    Merge { input_count: usize },
+    Normal { input: Entity<InputPort> },
+    Merge { inputs: Vec<Entity<InputPort>> },
     Generator {},
+}
+
+impl NodeCardKind {
+    fn of(
+        node: &Node,
+        this: WeakEntity<NodeCard>,
+        father: WeakEntity<Nodes>,
+        cx: &mut Context<NodeCard>,
+    ) -> Self {
+        let input = |port: PortId, cx: &mut Context<NodeCard>| {
+            cx.new(|cx| InputPort::new(InputAnchor::Card(this.clone(), port), father.clone(), cx))
+        };
+        match &node.kind {
+            NodeKind::Normal { .. } => NodeCardKind::Normal {
+                input: input(0, cx),
+            },
+            NodeKind::Merge { sources, .. } => NodeCardKind::Merge {
+                inputs: (0..sources.len()).map(|port| input(port, cx)).collect(),
+            },
+            NodeKind::Generator { .. } => NodeCardKind::Generator {},
+        }
+    }
+
+    fn sync(
+        &mut self,
+        node: &Node,
+        this: WeakEntity<NodeCard>,
+        father: WeakEntity<Nodes>,
+        cx: &mut Context<NodeCard>,
+    ) {
+        match (&mut *self, &node.kind) {
+            (NodeCardKind::Normal { .. }, NodeKind::Normal { .. })
+            | (NodeCardKind::Generator {}, NodeKind::Generator { .. }) => {}
+            (NodeCardKind::Merge { inputs }, NodeKind::Merge { sources, .. }) => {
+                *inputs = (0..(sources.len()))
+                    .map(|port| {
+                        cx.new(|cx| {
+                            InputPort::new(
+                                InputAnchor::Card(this.clone(), port),
+                                father.clone(),
+                                cx,
+                            )
+                        })
+                    })
+                    .collect()
+            }
+            // The node changed kind, so none of the old ports fit.
+            _ => *self = Self::of(node, this, father, cx),
+        }
+    }
+
+    fn inputs(&self) -> &[Entity<InputPort>] {
+        match self {
+            NodeCardKind::Normal { input } => std::slice::from_ref(input),
+            NodeCardKind::Merge { inputs } => inputs,
+            NodeCardKind::Generator {} => &[],
+        }
+    }
 }
 
 impl NodeCard {
@@ -56,14 +117,12 @@ impl NodeCard {
         selected: bool,
         pos_hud: WeakEntity<NodePosHud>,
         father: WeakEntity<Nodes>,
+        cx: &mut Context<Self>,
     ) -> Self {
-        let kind = match &node.kind {
-            NodeKind::Normal { .. } => NodeCardKind::Normal {},
-            NodeKind::Merge { sources, .. } => NodeCardKind::Merge {
-                input_count: sources.len(),
-            },
-            NodeKind::Generator { .. } => NodeCardKind::Generator {},
-        };
+        let this = cx.weak_entity();
+        let kind = NodeCardKind::of(node, this.clone(), father.clone(), cx);
+        let output_port =
+            cx.new(|cx| OutputPort::new(OutputAnchor::Card(this.clone()), father.clone(), cx));
         Self {
             id: node.node_id,
             selected: selected,
@@ -73,28 +132,48 @@ impl NodeCard {
             drag: DragState::Empty,
             pos_hud,
             father,
+            output_port,
             card_hovered: false,
             serial_hovered: false,
             parallel_hovered: false,
         }
     }
-    pub(super) fn sync(&mut self, node: &Node, selected: bool) {
+    pub(super) fn sync(&mut self, node: &Node, selected: bool, cx: &mut Context<Self>) {
         self.selected = selected;
         // To avoid sync interrupt dragging
         if !matches!(self.drag, DragState::Dragging { .. }) {
             self.pos = node.pos;
         }
-        self.kind = match &node.kind {
-            NodeKind::Normal { .. } => NodeCardKind::Normal {},
-            NodeKind::Merge { sources, .. } => NodeCardKind::Merge {
-                input_count: sources.len(),
-            },
-            NodeKind::Generator { .. } => NodeCardKind::Generator {},
-        };
+        let this = cx.weak_entity();
+        let father = self.father.clone();
+        self.kind.sync(node, this, father, cx);
+    }
+
+    pub(super) fn inputs(&self) -> &[Entity<InputPort>] {
+        self.kind.inputs()
+    }
+
+    pub(super) fn output(&self) -> &Entity<OutputPort> {
+        &self.output_port
+    }
+
+    pub(super) fn set_input_edge(
+        &self,
+        port: PortId,
+        edge: Option<(Source, WeakEntity<Edge>)>,
+        cx: &mut App,
+    ) {
+        if let Some(input) = self.kind.inputs().get(port) {
+            input.update(cx, |input, cx| input.set_edge(edge, cx));
+        }
     }
 
     pub(super) fn set_select(&mut self, select: bool) {
         self.selected = select;
+    }
+
+    pub(super) fn id(&self) -> NodeId {
+        self.id
     }
 
     #[inline]
@@ -225,13 +304,6 @@ impl NodeCard {
             .entity_id()
     }
 
-    fn input_count(&self) -> usize {
-        match self.kind {
-            NodeCardKind::Normal { .. } => 1,
-            NodeCardKind::Merge { input_count } => input_count,
-            NodeCardKind::Generator {} => 0,
-        }
-    }
     pub(super) fn output_anchor(&self, relative: bool) -> Point<Pixels> {
         let relative_pos = point(px(self.width()), px(self.height() / 2.0));
         if relative {
@@ -242,11 +314,7 @@ impl NodeCard {
     }
 
     pub(super) fn input_anchor(&self, port: PortId, relative: bool) -> Point<Pixels> {
-        let count = match self.kind {
-            NodeCardKind::Normal {} => 1,
-            NodeCardKind::Merge { input_count } => input_count,
-            NodeCardKind::Generator {} => 0,
-        };
+        let count = self.kind.inputs().len();
         let y = if count <= 1 {
             self.height() / 2.0
         } else {
@@ -340,15 +408,6 @@ impl Render for NodeCard {
                     )
                     .into_any_element(),
             })
-            .children((0..self.input_count()).map(|port_id| {
-                let mut center = self.input_anchor(port_id, true);
-                center.x = px(0.);
-                render_port(center, &theme)
-            }))
-            .child({
-                let center = self.output_anchor(true);
-                render_port(center, &theme)
-            })
             .when(self.selected, |card| {
                 card.child(
                     Outline::new(px(1.5), px(2.5))
@@ -389,7 +448,7 @@ impl Render for NodeCard {
                 )
             })
             .when(
-                add_button_visible && matches!(&self.kind, NodeCardKind::Normal {}),
+                add_button_visible && matches!(&self.kind, NodeCardKind::Normal { .. }),
                 |card| {
                     // Add parallel node button
                     card.child(
@@ -424,14 +483,4 @@ impl Render for NodeCard {
                 },
             )
     }
-}
-
-pub(super) fn render_port(center: Point<Pixels>, theme: &Theme) -> impl IntoElement {
-    div()
-        .absolute()
-        .left(center.x - px(PORT_SIZE / 2.0))
-        .top(center.y - px(PORT_SIZE / 2.0))
-        .size(px(PORT_SIZE))
-        .rounded_full()
-        .bg(theme.colors.background.inverse)
 }
