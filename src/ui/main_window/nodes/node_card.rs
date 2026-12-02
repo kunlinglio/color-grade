@@ -282,7 +282,7 @@ impl Render for NodeCard {
             .bg(theme.colors.background.elevated)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     this.drag = DragState::Dragging {
                         start_pos: this.pos,
                         start_cursor: event.position,
@@ -290,6 +290,11 @@ impl Render for NodeCard {
                     this.edit_state.update(cx, |state, cx| {
                         state.select_node(Some(this.id), this.father_id(), cx);
                     });
+                    // The card stops propagation, so the graph has to be
+                    // focused from here for its shortcuts to work.
+                    if let Some(father) = this.father.upgrade() {
+                        father.update(cx, |nodes, cx| nodes.focus(window, cx));
+                    }
                     cx.stop_propagation();
                 }),
             )

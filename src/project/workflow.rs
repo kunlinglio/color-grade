@@ -46,6 +46,13 @@ pub enum Source {
     Node(NodeId),
 }
 
+/// Where an edge lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EdgeTarget {
+    Node(NodeId, usize),
+    Output,
+}
+
 #[derive(Clone, Debug)]
 pub struct Node {
     pub node_id: NodeId,
@@ -458,27 +465,43 @@ impl Workflow {
         }
     }
 
-    fn add_edge(&mut self, from: NodeId, to: (NodeId, usize)) -> anyhow::Result<()> {
-        let (to_id, port) = to;
-        anyhow::ensure!(
-            self.graph.index_of(from).is_some(),
-            "Cannot connect edge: source node {from} does not exist"
-        );
-        let slot = self
-            .source_slot_mut(to_id, port, true)
-            .with_context(|| format!("Cannot connect edge to node {to_id} port {port}"))?;
-        *slot = Some(Source::Node(from));
+    fn edge_slot_mut(
+        &mut self,
+        to: EdgeTarget,
+        allow_append: bool,
+    ) -> anyhow::Result<&mut Option<Source>> {
+        match to {
+            EdgeTarget::Node(node, port) => self.source_slot_mut(node, port, allow_append),
+            EdgeTarget::Output => Ok(&mut self.output),
+        }
+    }
+
+    fn ensure_source_exists(&self, from: Source) -> anyhow::Result<()> {
+        if let Source::Node(id) = from {
+            anyhow::ensure!(
+                self.graph.index_of(id).is_some(),
+                "Cannot connect edge: source node {id} does not exist"
+            );
+        }
         Ok(())
     }
 
-    fn delete_edge(&mut self, from: NodeId, to: (NodeId, usize)) -> anyhow::Result<()> {
-        let (to_id, port) = to;
+    fn add_edge(&mut self, from: Source, to: EdgeTarget) -> anyhow::Result<()> {
+        self.ensure_source_exists(from)?;
         let slot = self
-            .source_slot_mut(to_id, port, false)
-            .with_context(|| format!("Cannot disconnect edge from node {to_id} port {port}"))?;
+            .edge_slot_mut(to, true)
+            .with_context(|| format!("Cannot connect edge to {to:?}"))?;
+        *slot = Some(from);
+        Ok(())
+    }
+
+    fn delete_edge(&mut self, from: Source, to: EdgeTarget) -> anyhow::Result<()> {
+        let slot = self
+            .edge_slot_mut(to, false)
+            .with_context(|| format!("Cannot disconnect edge at {to:?}"))?;
         anyhow::ensure!(
-            *slot == Some(Source::Node(from)),
-            "Cannot disconnect edge: edge from {from} to {to_id} port {port} does not exist"
+            *slot == Some(from),
+            "Cannot disconnect edge: edge from {from:?} to {to:?} does not exist"
         );
         *slot = None;
         Ok(())
@@ -486,50 +509,41 @@ impl Workflow {
 
     fn reconnect_edge(
         &mut self,
-        old_from: NodeId,
-        old_to: (NodeId, usize),
-        new_from: NodeId,
-        new_to: (NodeId, usize),
+        old_from: Source,
+        old_to: EdgeTarget,
+        new_from: Source,
+        new_to: EdgeTarget,
     ) -> anyhow::Result<()> {
         if (old_from, old_to) == (new_from, new_to) {
             return Ok(());
         }
-        let (old_to_id, old_port) = old_to;
-        let (new_to_id, new_port) = new_to;
 
         // Validate the whole diff before touching the graph.
         {
             let old_slot = self
-                .source_slot_mut(old_to_id, old_port, false)
-                .with_context(|| {
-                    format!("Cannot reconnect edge from node {old_to_id} port {old_port}")
-                })?;
+                .edge_slot_mut(old_to, false)
+                .with_context(|| format!("Cannot reconnect edge at {old_to:?}"))?;
             anyhow::ensure!(
-                *old_slot == Some(Source::Node(old_from)),
-                "Cannot reconnect edge: edge from {old_from} to {old_to_id} port {old_port} does not exist"
+                *old_slot == Some(old_from),
+                "Cannot reconnect edge: edge from {old_from:?} to {old_to:?} does not exist"
             );
         }
-        anyhow::ensure!(
-            self.graph.index_of(new_from).is_some(),
-            "Cannot reconnect edge: source node {new_from} does not exist"
-        );
+        self.ensure_source_exists(new_from)?;
 
         if old_to == new_to {
             // Same port, new source: overwrite in place.
-            let slot = self.source_slot_mut(new_to_id, new_port, false)?;
-            *slot = Some(Source::Node(new_from));
+            let slot = self.edge_slot_mut(new_to, false)?;
+            *slot = Some(new_from);
         } else {
             let slot = self
-                .source_slot_mut(old_to_id, old_port, false)
+                .edge_slot_mut(old_to, false)
                 .expect("old port was validated above");
             *slot = None;
 
             let slot = self
-                .source_slot_mut(new_to_id, new_port, true)
-                .with_context(|| {
-                    format!("Cannot reconnect edge to node {new_to_id} port {new_port}")
-                })?;
-            *slot = Some(Source::Node(new_from));
+                .edge_slot_mut(new_to, true)
+                .with_context(|| format!("Cannot reconnect edge to {new_to:?}"))?;
+            *slot = Some(new_from);
         }
         Ok(())
     }
@@ -846,23 +860,23 @@ pub enum WorkflowTopoChange {
         pos: (f32, f32),
         mode: GeneratorMode,
     },
-    /// Connect `from` to the input port `to.1` of node `to.0`.
-    /// A port is `(node, index)`: the same source may occupy several merge ports.
-    /// On a merge, `to.1 == source_count` appends a new port.
+    /// Connect `from` to `to`.
+    /// Normal Node: An occupied port is overwritten.
+    /// Merge Node: port `sources.len()` appends a new one.
     AddEdge {
-        from: NodeId,
-        to: (NodeId, usize),
+        from: Source,
+        to: EdgeTarget,
     },
-    /// Disconnect input port `to.1` of node `to.0`; it must currently read `from`.
+    /// Disconnect the edge from `from` at `to`; it must currently exist.
     DeleteEdge {
-        from: NodeId,
-        to: (NodeId, usize),
+        from: Source,
+        to: EdgeTarget,
     },
-    /// Move `old_from -> old_to` to `new_from -> new_to`, endpoints are `(node, port)`.
+    /// Move the edge `old_from -> old_to` to `new_from -> new_to`.
     ReconnectEdge {
-        old_from: NodeId,
-        old_to: (NodeId, usize),
-        new_from: NodeId,
-        new_to: (NodeId, usize),
+        old_from: Source,
+        old_to: EdgeTarget,
+        new_from: Source,
+        new_to: EdgeTarget,
     },
 }

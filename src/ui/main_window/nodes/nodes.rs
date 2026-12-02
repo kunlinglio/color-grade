@@ -24,6 +24,8 @@ pub struct Nodes {
     state: NodesState,
     size: (f32, f32),
     pos_hud: Entity<NodePosHud>,
+    /// Keyboard shortcuts for the graph (delete, ...) arrive here.
+    focus_handle: FocusHandle,
 }
 
 enum NodesState {
@@ -111,7 +113,33 @@ impl Nodes {
             state: NodesState::Inactive,
             size: (0., 0.),
             pos_hud,
+            focus_handle: cx.focus_handle(),
         }
+    }
+
+    /// Move keyboard focus into the graph, so its shortcuts reach it.
+    pub(super) fn focus(&self, window: &mut Window, cx: &mut App) {
+        self.focus_handle.focus(window, cx)
+    }
+
+    fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.edit_state.read(cx).get_selected_node() else {
+            return;
+        };
+        let diff = WorkflowDiff {
+            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::DeleteNode { id }),
+        };
+        let origin = cx.entity_id();
+        let result = self
+            .edit_state
+            .update(cx, |state, cx| state.update(diff, origin, cx));
+        if let Err(error) = result {
+            warn!("Failed to delete node {id}: {error:#}");
+            return;
+        }
+        // The node is gone, so nothing is left to select.
+        self.edit_state
+            .update(cx, |state, cx| state.select_node(None, origin, cx));
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
@@ -328,6 +356,8 @@ impl Render for Nodes {
                             last_edge,
                         } => div()
                             .id("nodes-container")
+                            .key_context("Nodes")
+                            .track_focus(&self.focus_handle)
                             .relative()
                             .size_full()
                             .overflow_hidden()
@@ -336,9 +366,16 @@ impl Render for Nodes {
                             .children(node_cards.values().cloned())
                             .child(render_port(self.input_anchor(), &theme))
                             .child(render_port(self.output_anchor(), &theme))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
+                                match event.keystroke.key.as_str() {
+                                    "delete" | "backspace" => this.delete_selected(cx),
+                                    _ => {}
+                                }
+                            }))
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|this, _event, _window, cx| {
+                                cx.listener(|this, _event, window, cx| {
+                                    this.focus(window, cx);
                                     let id = cx.entity_id();
                                     this.edit_state
                                         .update(cx, |state, cx| state.select_node(None, id, cx));
