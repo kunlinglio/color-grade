@@ -11,7 +11,6 @@ use crate::project::{
     WorkflowTopoChange,
 };
 use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
-use crate::ui::get_theme;
 use crate::ui::main_window::panel_header;
 use crate::ui::main_window::state::{self, EditState};
 
@@ -435,7 +434,6 @@ impl Nodes {
 
 impl Render for Nodes {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = get_theme(cx);
         let this = cx.weak_entity();
         div()
             .v_flex()
@@ -445,7 +443,8 @@ impl Render for Nodes {
                 panel_header().child(Text::new("Nodes").title()).child(
                     Button::new("add-generator")
                         .normal()
-                        .child(Icon::new(IconName::Plus).text_color(theme.colors.text.secondary))
+                        .p_1()
+                        .child(Icon::new(IconName::Plus))
                         .on_click(cx.listener(|this, _event, _window, cx| {
                             this.add_generator(cx);
                         })),

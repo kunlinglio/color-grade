@@ -117,7 +117,7 @@ impl<T: SelectOption> PopupButton<T> {
         self
     }
 
-    pub fn set_selected(&mut self, value: Option<T>, cx: &mut Context<Self>) {
+    pub fn _set_selected(&mut self, value: Option<T>, cx: &mut Context<Self>) {
         if self.selected == value {
             return;
         }

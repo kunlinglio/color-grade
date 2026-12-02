@@ -436,7 +436,6 @@ impl Workflow {
             kind: NodeKind::Generator { mode },
             pos,
         });
-        self.output = Some(Source::Node(node_id));
         Ok(())
     }
 
@@ -855,7 +854,7 @@ pub enum WorkflowTopoChange {
     DeleteNode {
         id: NodeId,
     },
-    /// Add a generator node and make it the workflow output.
+    /// Add a generator node
     AddGenerator {
         pos: (f32, f32),
         mode: GeneratorMode,
