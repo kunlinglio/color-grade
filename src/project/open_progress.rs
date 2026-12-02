@@ -28,10 +28,10 @@ impl OpenStage {
 
     fn weight(&self) -> f32 {
         match self {
-            OpenStage::Pending => 0.0,
-            OpenStage::Decoding => 0.1,
-            OpenStage::Preparing => 0.5,
-            OpenStage::Rendering => 0.4,
+            OpenStage::Pending => 0.02,
+            OpenStage::Decoding => 0.11,
+            OpenStage::Preparing => 0.6,
+            OpenStage::Rendering => 0.27,
         }
     }
 }
@@ -59,6 +59,7 @@ impl OpenProgress {
         self.stage.store(stage, Ordering::Relaxed);
         self.total_count.store(total_count, Ordering::Relaxed);
         self.count.store(0, Ordering::Relaxed);
+        (self.cb)();
     }
 
     pub fn tick(&self) {
