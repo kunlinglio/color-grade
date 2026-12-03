@@ -45,8 +45,8 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
     for px in buffer.chunks_exact_mut(4) {
         for operation in operations {
             match operation {
-                PointwiseOp::Brightness(brightness) => {
-                    let factor = brightness.exp2();
+                PointwiseOp::Exposure(exposure) => {
+                    let factor = exposure.exp2();
                     for c in &mut px[0..3] {
                         *c = aces_cct::from_linear(aces_cct::to_linear(*c) * factor);
                     }

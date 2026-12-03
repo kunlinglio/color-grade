@@ -89,7 +89,7 @@ impl fmt::Display for BlendMode {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PointwiseOp {
-    Brightness(f32),
+    Exposure(f32),
     Saturation(f32),
     WhiteBalance {
         // For print
@@ -224,7 +224,7 @@ impl fmt::Display for RenderList {
                             write!(f, ", ")?;
                         }
                         match operation {
-                            PointwiseOp::Brightness(value) => write!(f, "brightness({value:?})")?,
+                            PointwiseOp::Exposure(value) => write!(f, "exposure({value:?})")?,
                             PointwiseOp::Saturation(value) => write!(f, "saturation({value:?})")?,
                             PointwiseOp::WhiteBalance {
                                 temperature, tint, ..

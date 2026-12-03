@@ -57,7 +57,7 @@ pub struct Inspector {
 enum InspectorMode {
     Empty,
     Normal {
-        brightness: Entity<SliderWithField>,
+        exposure: Entity<SliderWithField>,
         saturation: Entity<SliderWithField>,
         temperature: Entity<SliderWithField>,
         tint: Entity<SliderWithField>,
@@ -153,20 +153,20 @@ impl InspectorMode {
     fn sync_mode(&mut self, window: &mut Window, node_kind: NodeKind, cx: &mut Context<Inspector>) {
         match node_kind {
             NodeKind::Normal {
-                brightness: new_brightness,
+                exposure: new_exposure,
                 saturation: new_saturation,
                 temperature: new_temperature,
                 tint: new_tint,
                 ..
             } => {
                 if let InspectorMode::Normal {
-                    brightness,
+                    exposure,
                     saturation,
                     temperature,
                     tint,
                 } = self
                 {
-                    brightness.update(cx, |field, cx| field.set_value(new_brightness, window, cx));
+                    exposure.update(cx, |field, cx| field.set_value(new_exposure, window, cx));
                     saturation.update(cx, |field, cx| field.set_value(new_saturation, window, cx));
                     temperature.update(cx, |field, cx| {
                         field.set_value(new_temperature - ACES_WHITE_POINT.0 as f32, window, cx)
@@ -201,16 +201,16 @@ impl InspectorMode {
                         window,
                         cx,
                     );
-                    let brightness = new_slider_field(
-                        "Brightness",
-                        new_brightness,
+                    let exposure = new_slider_field(
+                        "Exposure",
+                        new_exposure,
                         SliderRange {
                             min: -5.0,
                             max: 5.0,
                             step: 0.01,
                         },
                         Some("ev"),
-                        NodeAttrDiff::Brightness,
+                        NodeAttrDiff::Exposure,
                         window,
                         cx,
                     );
@@ -228,7 +228,7 @@ impl InspectorMode {
                         cx,
                     );
                     *self = InspectorMode::Normal {
-                        brightness,
+                        exposure,
                         saturation,
                         temperature,
                         tint,
@@ -385,12 +385,12 @@ impl Render for Inspector {
                             .child(Text::new("Select a Node to Enable Inspector").content())
                             .into_any_element(),
                         InspectorMode::Normal {
-                            brightness,
+                            exposure,
                             saturation,
                             temperature,
                             tint,
                         } => container
-                            .child(brightness.clone())
+                            .child(exposure.clone())
                             .child(saturation.clone())
                             .child(temperature.clone())
                             .child(tint.clone())

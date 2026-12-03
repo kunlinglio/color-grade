@@ -463,8 +463,8 @@ impl fmt::Display for IR {
                             write!(f, ", ")?;
                         }
                         match operation {
-                            PointwiseOp::Brightness(value) => {
-                                write!(f, "brightness({value:?})")?;
+                            PointwiseOp::Exposure(value) => {
+                                write!(f, "exposure({value:?})")?;
                             }
                             PointwiseOp::Saturation(value) => {
                                 write!(f, "saturation({value:?})")?;
@@ -564,7 +564,7 @@ impl<'workflow> Lowerer<'workflow> {
         let output = match &node.kind {
             NodeKind::Normal {
                 source,
-                brightness,
+                exposure,
                 saturation,
                 temperature,
                 tint,
@@ -583,10 +583,10 @@ impl<'workflow> Lowerer<'workflow> {
                     });
                     current = output;
                 }
-                if *brightness != 0.0 {
+                if *exposure != 0.0 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
-                        ops: vec![PointwiseOp::Brightness(*brightness)],
+                        ops: vec![PointwiseOp::Exposure(*exposure)],
                         from: current,
                         to: output,
                     });

@@ -68,7 +68,7 @@ pub enum NodeKind {
     /// A noremal process node with 1 input and 1 output
     Normal {
         source: Option<Source>,
-        brightness: f32,
+        exposure: f32,
         saturation: f32,
         /// Absolute target correlated color temperature in K.
         temperature: f32,
@@ -114,7 +114,7 @@ impl NodeKind {
     fn default_normal(source: Option<Source>) -> Self {
         Self::Normal {
             source,
-            brightness: 0.0,
+            exposure: 0.0,
             saturation: 1.0,
             temperature: ACES_WHITE_POINT.0 as f32,
             tint: ACES_WHITE_POINT.1 as f32,
@@ -129,8 +129,8 @@ impl NodeKind {
     /// Return if diff legal
     fn apply_diff(&mut self, diff: &NodeAttrDiff) -> anyhow::Result<()> {
         match (self, diff) {
-            (NodeKind::Normal { brightness, .. }, NodeAttrDiff::Brightness(new)) => {
-                *brightness = *new;
+            (NodeKind::Normal { exposure, .. }, NodeAttrDiff::Exposure(new)) => {
+                *exposure = *new;
             }
             (NodeKind::Normal { saturation, .. }, NodeAttrDiff::Saturation(new)) => {
                 *saturation = *new;
@@ -155,7 +155,7 @@ impl NodeKind {
 
     fn verify_diff(&self, diff: &NodeAttrDiff) -> anyhow::Result<()> {
         match (self, diff) {
-            (NodeKind::Normal { .. }, NodeAttrDiff::Brightness(..)) => {}
+            (NodeKind::Normal { .. }, NodeAttrDiff::Exposure(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Saturation(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Temperature(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Tint(..)) => {}
@@ -821,7 +821,7 @@ pub enum WorkflowDiffPayload {
 
 #[derive(Clone, Copy)]
 pub enum NodeAttrDiff {
-    Brightness(f32),
+    Exposure(f32),
     Saturation(f32),
     Temperature(f32),
     Tint(f32),
