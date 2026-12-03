@@ -58,6 +58,8 @@ enum InspectorMode {
     Empty,
     Normal {
         exposure: Entity<SliderWithField>,
+        contrast: Entity<SliderWithField>,
+        contrast_pivot: Entity<SliderWithField>,
         saturation: Entity<SliderWithField>,
         temperature: Entity<SliderWithField>,
         tint: Entity<SliderWithField>,
@@ -154,6 +156,8 @@ impl InspectorMode {
         match node_kind {
             NodeKind::Normal {
                 exposure: new_exposure,
+                contrast: new_contrast,
+                contrast_pivot: new_contrast_pivot,
                 saturation: new_saturation,
                 temperature: new_temperature,
                 tint: new_tint,
@@ -161,12 +165,18 @@ impl InspectorMode {
             } => {
                 if let InspectorMode::Normal {
                     exposure,
+                    contrast,
+                    contrast_pivot,
                     saturation,
                     temperature,
                     tint,
                 } = self
                 {
                     exposure.update(cx, |field, cx| field.set_value(new_exposure, window, cx));
+                    contrast.update(cx, |field, cx| field.set_value(new_contrast, window, cx));
+                    contrast_pivot.update(cx, |field, cx| {
+                        field.set_value(new_contrast_pivot, window, cx)
+                    });
                     saturation.update(cx, |field, cx| field.set_value(new_saturation, window, cx));
                     temperature.update(cx, |field, cx| {
                         field.set_value(new_temperature - ACES_WHITE_POINT.0 as f32, window, cx)
@@ -214,6 +224,32 @@ impl InspectorMode {
                         window,
                         cx,
                     );
+                    let contrast = new_slider_field(
+                        "Contrast",
+                        new_contrast,
+                        SliderRange {
+                            min: 0.5,
+                            max: 1.5,
+                            step: 0.01,
+                        },
+                        None,
+                        NodeAttrDiff::Contrast,
+                        window,
+                        cx,
+                    );
+                    let contrast_pivot = new_slider_field(
+                        "Contrast Pivot",
+                        new_contrast_pivot,
+                        SliderRange {
+                            min: 0.0,
+                            max: 1.0,
+                            step: 0.01,
+                        },
+                        None,
+                        NodeAttrDiff::ContrastPivot,
+                        window,
+                        cx,
+                    );
                     let saturation = new_slider_field(
                         "Saturation",
                         new_saturation,
@@ -229,6 +265,8 @@ impl InspectorMode {
                     );
                     *self = InspectorMode::Normal {
                         exposure,
+                        contrast,
+                        contrast_pivot,
                         saturation,
                         temperature,
                         tint,
@@ -386,11 +424,15 @@ impl Render for Inspector {
                             .into_any_element(),
                         InspectorMode::Normal {
                             exposure,
+                            contrast,
+                            contrast_pivot,
                             saturation,
                             temperature,
                             tint,
                         } => container
                             .child(exposure.clone())
+                            .child(contrast.clone())
+                            .child(contrast_pivot.clone())
                             .child(saturation.clone())
                             .child(temperature.clone())
                             .child(tint.clone())

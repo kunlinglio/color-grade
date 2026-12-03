@@ -16,6 +16,9 @@ const TOE_SLOPE: f32 = LOG_SLOPE / (LINEAR_BREAK * std::f32::consts::LN_2);
 const LOG_BREAK: f32 = LOG_SLOPE * compile_time::log2(LINEAR_BREAK as f64) as f32 + LOG_OFFSET;
 const TOE_OFFSET: f32 = LOG_BREAK - TOE_SLOPE * LINEAR_BREAK;
 
+/// 18% gray
+pub(crate) const MIDDLE_GRAY: f32 = LOG_SLOPE * compile_time::log2(0.18) as f32 + LOG_OFFSET;
+
 #[inline(always)]
 pub(crate) fn to_linear(y: f32) -> f32 {
     if y <= LOG_BREAK {

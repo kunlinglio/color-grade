@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
 
-use crate::color::aces_cct::ACES_WHITE_POINT;
+use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
 use crate::project::compiler::Compiler;
 use crate::render::{BlendMode, RenderList};
 
@@ -69,6 +69,10 @@ pub enum NodeKind {
     Normal {
         source: Option<Source>,
         exposure: f32,
+        /// Slope around `contrast_pivot` in ACEScct, `1.0` leaves the image untouched.
+        contrast: f32,
+        /// The ACEScct value contrast rotates around.
+        contrast_pivot: f32,
         saturation: f32,
         /// Absolute target correlated color temperature in K.
         temperature: f32,
@@ -115,6 +119,8 @@ impl NodeKind {
         Self::Normal {
             source,
             exposure: 0.0,
+            contrast: 1.0,
+            contrast_pivot: MIDDLE_GRAY,
             saturation: 1.0,
             temperature: ACES_WHITE_POINT.0 as f32,
             tint: ACES_WHITE_POINT.1 as f32,
@@ -131,6 +137,12 @@ impl NodeKind {
         match (self, diff) {
             (NodeKind::Normal { exposure, .. }, NodeAttrDiff::Exposure(new)) => {
                 *exposure = *new;
+            }
+            (NodeKind::Normal { contrast, .. }, NodeAttrDiff::Contrast(new)) => {
+                *contrast = *new;
+            }
+            (NodeKind::Normal { contrast_pivot, .. }, NodeAttrDiff::ContrastPivot(new)) => {
+                *contrast_pivot = *new;
             }
             (NodeKind::Normal { saturation, .. }, NodeAttrDiff::Saturation(new)) => {
                 *saturation = *new;
@@ -156,6 +168,8 @@ impl NodeKind {
     fn verify_diff(&self, diff: &NodeAttrDiff) -> anyhow::Result<()> {
         match (self, diff) {
             (NodeKind::Normal { .. }, NodeAttrDiff::Exposure(..)) => {}
+            (NodeKind::Normal { .. }, NodeAttrDiff::Contrast(..)) => {}
+            (NodeKind::Normal { .. }, NodeAttrDiff::ContrastPivot(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Saturation(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Temperature(..)) => {}
             (NodeKind::Normal { .. }, NodeAttrDiff::Tint(..)) => {}
@@ -822,6 +836,8 @@ pub enum WorkflowDiffPayload {
 #[derive(Clone, Copy)]
 pub enum NodeAttrDiff {
     Exposure(f32),
+    Contrast(f32),
+    ContrastPivot(f32),
     Saturation(f32),
     Temperature(f32),
     Tint(f32),

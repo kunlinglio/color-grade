@@ -51,6 +51,12 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                         *c = aces_cct::from_linear(aces_cct::to_linear(*c) * factor);
                     }
                 }
+                // Contrast is a slope in log, so it needs no trip to linear.
+                PointwiseOp::Contrast { contrast, pivot } => {
+                    for c in &mut px[0..3] {
+                        *c = (*c - pivot) * contrast + pivot;
+                    }
+                }
                 PointwiseOp::Saturation(saturation) => {
                     let lin = [
                         aces_cct::to_linear(px[0]),

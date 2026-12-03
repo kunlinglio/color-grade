@@ -466,6 +466,9 @@ impl fmt::Display for IR {
                             PointwiseOp::Exposure(value) => {
                                 write!(f, "exposure({value:?})")?;
                             }
+                            PointwiseOp::Contrast { contrast, pivot } => {
+                                write!(f, "contrast({contrast:?}, pivot={pivot:?})")?;
+                            }
                             PointwiseOp::Saturation(value) => {
                                 write!(f, "saturation({value:?})")?;
                             }
@@ -565,6 +568,8 @@ impl<'workflow> Lowerer<'workflow> {
             NodeKind::Normal {
                 source,
                 exposure,
+                contrast,
+                contrast_pivot,
                 saturation,
                 temperature,
                 tint,
@@ -587,6 +592,18 @@ impl<'workflow> Lowerer<'workflow> {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Exposure(*exposure)],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                if *contrast != 1.0 {
+                    let output = self.ir.new_value();
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::Contrast {
+                            contrast: *contrast,
+                            pivot: *contrast_pivot,
+                        }],
                         from: current,
                         to: output,
                     });
