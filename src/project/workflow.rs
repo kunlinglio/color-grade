@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
 
+use crate::color::aces_cct::ACES_WHITE_POINT;
 use crate::project::compiler::Compiler;
-use crate::render::{self, BlendMode, RenderList};
+use crate::render::{BlendMode, RenderList};
 
 pub type NodeId = u64;
 
@@ -115,8 +116,8 @@ impl NodeKind {
             source,
             brightness: 0.0,
             saturation: 1.0,
-            temperature: render::ACES_WHITE_POINT.0 as f32,
-            tint: render::ACES_WHITE_POINT.1 as f32,
+            temperature: ACES_WHITE_POINT.0 as f32,
+            tint: ACES_WHITE_POINT.1 as f32,
         }
     }
     fn default_merge(sources: Vec<Option<Source>>) -> Self {

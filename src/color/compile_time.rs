@@ -1,4 +1,4 @@
-//! A compile time math library.
+//! Math helpers usable in constant expressions.
 
 const TOLERANCE: f64 = 4.0 * f64::EPSILON;
 

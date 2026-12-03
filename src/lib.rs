@@ -1,6 +1,7 @@
 #[macro_use]
 pub mod logger;
 pub mod app;
+mod color;
 mod media;
 mod progress;
 mod project;

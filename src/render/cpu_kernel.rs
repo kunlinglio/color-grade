@@ -1,10 +1,7 @@
 use xxhash_rust::xxh3::xxh3_64;
 
-use super::aces_cct;
-use super::display_p3;
-use super::la;
 use super::{BlendMode, Generator, PointwiseOp, RenderedFrame};
-
+use crate::color::{aces_cct, display_p3};
 use crate::media::DecodedImage;
 
 /// Intermediate frame representation used between processing steps.
@@ -71,7 +68,7 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                         aces_cct::to_linear(px[1]),
                         aces_cct::to_linear(px[2]),
                     ];
-                    let out = la::apply_mat3f(matrix, lin);
+                    let out = aces_cct::apply_white_balance_matrix(matrix, lin);
                     px[0] = aces_cct::from_linear(out[0]);
                     px[1] = aces_cct::from_linear(out[1]);
                     px[2] = aces_cct::from_linear(out[2]);

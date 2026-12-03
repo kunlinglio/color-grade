@@ -7,10 +7,11 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::color::{PLANCKIAN_MAX_CCT, PLANCKIAN_MIN_CCT, aces_cct::ACES_WHITE_POINT};
 use crate::project::{
     GeneratorMode, MergeNodeKind, NodeAttrDiff, NodeId, NodeKind, WorkflowDiff, WorkflowDiffPayload,
 };
-use crate::render::{self, BlendMode};
+use crate::render::BlendMode;
 use crate::ui::components::{
     CheckBox, PopupButton, SelectOption, SliderRange, SliderWithField, Text,
 };
@@ -168,43 +169,35 @@ impl InspectorMode {
                     brightness.update(cx, |field, cx| field.set_value(new_brightness, window, cx));
                     saturation.update(cx, |field, cx| field.set_value(new_saturation, window, cx));
                     temperature.update(cx, |field, cx| {
-                        field.set_value(
-                            new_temperature - render::ACES_WHITE_POINT.0 as f32,
-                            window,
-                            cx,
-                        )
+                        field.set_value(new_temperature - ACES_WHITE_POINT.0 as f32, window, cx)
                     });
                     tint.update(cx, |field, cx| {
-                        field.set_value(new_tint - render::ACES_WHITE_POINT.1 as f32, window, cx)
+                        field.set_value(new_tint - ACES_WHITE_POINT.1 as f32, window, cx)
                     });
                 } else {
                     let temperature = new_slider_field(
                         "Temperature",
-                        new_temperature - render::ACES_WHITE_POINT.0 as f32,
+                        new_temperature - ACES_WHITE_POINT.0 as f32,
                         SliderRange {
-                            min: render::PLANCKIAN_MIN_CCT as f32
-                                - render::ACES_WHITE_POINT.0 as f32,
-                            max: render::PLANCKIAN_MAX_CCT as f32
-                                - render::ACES_WHITE_POINT.0 as f32,
+                            min: PLANCKIAN_MIN_CCT as f32 - ACES_WHITE_POINT.0 as f32,
+                            max: PLANCKIAN_MAX_CCT as f32 - ACES_WHITE_POINT.0 as f32,
                             step: 1.0,
                         },
                         Some("K"),
-                        |relative| {
-                            NodeAttrDiff::Temperature(relative + render::ACES_WHITE_POINT.0 as f32)
-                        },
+                        |relative| NodeAttrDiff::Temperature(relative + ACES_WHITE_POINT.0 as f32),
                         window,
                         cx,
                     );
                     let tint = new_slider_field(
                         "Tint",
-                        new_tint - render::ACES_WHITE_POINT.1 as f32,
+                        new_tint - ACES_WHITE_POINT.1 as f32,
                         SliderRange {
                             min: -0.1,
                             max: 0.1,
                             step: 0.0001,
                         },
                         Some("Δuv"),
-                        |relative| NodeAttrDiff::Tint(relative + render::ACES_WHITE_POINT.1 as f32),
+                        |relative| NodeAttrDiff::Tint(relative + ACES_WHITE_POINT.1 as f32),
                         window,
                         cx,
                     );

@@ -4,8 +4,9 @@ use std::fmt;
 use anyhow::Context;
 
 use super::{GeneratorMode, NodeKind, Source, Workflow};
+use crate::color::aces_cct::{ACES_WHITE_POINT, white_balance_matrix};
 use crate::project::workflow::MergeNodeKind;
-use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot, white_balance_matrix};
+use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot};
 
 pub(super) struct Compiler {
     optimize: bool,
@@ -569,9 +570,7 @@ impl<'workflow> Lowerer<'workflow> {
                 tint,
             } => {
                 let mut current = self.value_of(source.expect("Normal source must be reachable"));
-                if *temperature != render::ACES_WHITE_POINT.0 as f32
-                    || *tint != render::ACES_WHITE_POINT.1 as f32
-                {
+                if *temperature != ACES_WHITE_POINT.0 as f32 || *tint != ACES_WHITE_POINT.1 as f32 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::WhiteBalance {

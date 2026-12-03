@@ -17,7 +17,7 @@ const LUMA: [f32; 3] = [
 ];
 
 #[inline(always)]
-pub(super) fn luma(r: f32, g: f32, b: f32) -> f32 {
+pub(crate) fn luma(r: f32, g: f32, b: f32) -> f32 {
     LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
 }
 
@@ -27,7 +27,7 @@ const CB_SCALE: f32 = 2.0 * (1.0 - LUMA[2]);
 const CR_SCALE: f32 = 2.0 * (1.0 - LUMA[0]);
 
 #[inline(always)]
-pub(super) fn to_cb_cr(r: f32, g: f32, b: f32) -> (f32, f32) {
+pub(crate) fn to_cb_cr(r: f32, g: f32, b: f32) -> (f32, f32) {
     let y = luma(r, g, b);
     let cb = (b - y) / CB_SCALE;
     let cr = (r - y) / CR_SCALE;
@@ -35,7 +35,7 @@ pub(super) fn to_cb_cr(r: f32, g: f32, b: f32) -> (f32, f32) {
 }
 
 #[inline(always)]
-pub(super) fn from_cb_cr(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
+pub(crate) fn from_cb_cr(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
     let r = y + cr * CR_SCALE;
     let b = y + cb * CB_SCALE;
     let g = (y - LUMA[0] * r - LUMA[2] * b) / LUMA[1];

@@ -17,7 +17,7 @@ const LOG_BREAK: f32 = LOG_SLOPE * compile_time::log2(LINEAR_BREAK as f64) as f3
 const TOE_OFFSET: f32 = LOG_BREAK - TOE_SLOPE * LINEAR_BREAK;
 
 #[inline(always)]
-pub(super) fn to_linear(y: f32) -> f32 {
+pub(crate) fn to_linear(y: f32) -> f32 {
     if y <= LOG_BREAK {
         (y - TOE_OFFSET) / TOE_SLOPE
     } else {
@@ -26,7 +26,7 @@ pub(super) fn to_linear(y: f32) -> f32 {
 }
 
 #[inline(always)]
-pub(super) fn from_linear(x: f32) -> f32 {
+pub(crate) fn from_linear(x: f32) -> f32 {
     if x <= LINEAR_BREAK {
         TOE_SLOPE * x + TOE_OFFSET
     } else {
@@ -48,7 +48,7 @@ const AP1_TO_XYZ: la::Mat3 = cie::rgb_to_xyz(AP1_RED_XY, AP1_GREEN_XY, AP1_BLUE_
 const XYZ_TO_AP1: la::Mat3 = la::inverse3(AP1_TO_XYZ);
 
 #[inline(always)]
-pub(super) fn luma(r: f32, g: f32, b: f32) -> f32 {
+pub(crate) fn luma(r: f32, g: f32, b: f32) -> f32 {
     const LUMA: [f32; 3] = [
         AP1_TO_XYZ[1][0] as f32,
         AP1_TO_XYZ[1][1] as f32,
@@ -60,13 +60,20 @@ pub(super) fn luma(r: f32, g: f32, b: f32) -> f32 {
 /// ACES white point D60 in XYZ, Y = 1.
 const ACES_WHITE_XYZ: [f64; 3] = cie::xy_to_xyz(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
 /// (cct, duv)
-pub const ACES_WHITE_POINT: (f64, f64) = cie::xy_to_white_point(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
+pub(crate) const ACES_WHITE_POINT: (f64, f64) =
+    cie::xy_to_white_point(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
 
 /// Compile a white balance matrix in linear AP1.
 #[inline(always)]
-pub fn white_balance_matrix(temperature: f32, tint: f32) -> la::Mat3F {
+pub(crate) fn white_balance_matrix(temperature: f32, tint: f32) -> la::Mat3F {
     let target_xy = cie::white_point_to_xy(temperature as f64, tint as f64);
     let target_xyz = cie::xy_to_xyz(target_xy.0, target_xy.1);
     let adaptation = cie::adaption_under_bradford(ACES_WHITE_XYZ, target_xyz);
     la::mat3_to_mat3f(la::mul3(XYZ_TO_AP1, la::mul3(adaptation, AP1_TO_XYZ)))
+}
+
+/// Apply a white balance matrix to linear AP1 RGB.
+#[inline(always)]
+pub(crate) fn apply_white_balance_matrix(matrix: &la::Mat3F, rgb: [f32; 3]) -> [f32; 3] {
+    la::apply_mat3f(matrix, rgb)
 }
