@@ -70,8 +70,8 @@ impl NormalPanel {
             "Contrast",
             contrast,
             SliderRange {
-                min: 0.5,
-                max: 1.5,
+                min: 0.25,
+                max: 1.75,
                 step: 0.01,
             },
             None,

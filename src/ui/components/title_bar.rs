@@ -84,7 +84,7 @@ impl RenderOnce for TitleBar {
             // right padding for the last child. `window_control_area(Drag)`
             // doesn't move the window here, so we track the mouse ourselves.
             title_bar
-                .pr(px(8.))
+                .pr(px(4.))
                 .on_double_click(move |_, window, _| window.titlebar_double_click())
                 .on_mouse_down_out(window.listener_for(&drag_state, |state, _, _, _| {
                     state.should_move = false;

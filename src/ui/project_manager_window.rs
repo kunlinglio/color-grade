@@ -5,6 +5,8 @@ use crate::app::ColorGradeApp;
 use crate::ui::components::{Button, Icon, Text, TitleBar};
 use crate::ui::get_theme;
 
+use super::SettingsWindow;
+
 pub struct ProjectManagerWindow {}
 
 impl ProjectManagerWindow {
@@ -66,7 +68,19 @@ impl Render for ProjectManagerWindow {
             .v_flex()
             .size_full()
             .bg(theme.colors.background.canvas)
-            .child(TitleBar::new())
+            .child(
+                TitleBar::new().child(
+                    Button::new("open-settings")
+                        .ml_auto()
+                        .child(
+                            Icon::new(assets::IconName::Settings)
+                                .text_color(theme.colors.text.primary),
+                        )
+                        .on_click(|_event, _window, cx| {
+                            SettingsWindow::open(cx).ok();
+                        }),
+                ),
+            )
             .child(
                 div()
                     .v_flex()

@@ -23,7 +23,7 @@ use super::components::{
 };
 use super::main_window::state::EditState;
 use super::theme::ColorTheme;
-use super::{Theme, get_theme, set_theme};
+use super::{SettingsWindow, Theme, get_theme, set_theme};
 
 pub struct MainWindow {
     title: String,
@@ -153,29 +153,44 @@ impl Render for MainWindow {
                     .child(Text::new(self.path.to_string_lossy()).hint()),
             )
             .child(
-                // Toggle button
-                Button::new("theme-toggle")
+                div()
+                    .flex()
                     .child(
-                        Icon::new(if theme.colors.is_dark {
-                            assets::IconName::Sun
-                        } else {
-                            assets::IconName::Moon
-                        })
-                        .text_color(theme.colors.text.primary),
+                        // Toggle button
+                        Button::new("theme-toggle")
+                            .child(
+                                Icon::new(if theme.colors.is_dark {
+                                    assets::IconName::Sun
+                                } else {
+                                    assets::IconName::Moon
+                                })
+                                .text_color(theme.colors.text.primary),
+                            )
+                            .on_click(move |_event, _window, cx| {
+                                let mut current = get_theme(cx);
+                                set_theme(
+                                    if current.colors.is_dark {
+                                        current.colors = ColorTheme::light();
+                                        current
+                                    } else {
+                                        current.colors = ColorTheme::dark();
+                                        current
+                                    },
+                                    cx,
+                                );
+                            }),
                     )
-                    .on_click(move |_event, _window, cx| {
-                        let mut current = get_theme(cx);
-                        set_theme(
-                            if current.colors.is_dark {
-                                current.colors = ColorTheme::light();
-                                current
-                            } else {
-                                current.colors = ColorTheme::dark();
-                                current
-                            },
-                            cx,
-                        );
-                    }),
+                    .child(
+                        // Settings button
+                        Button::new("open-settings")
+                            .child(
+                                Icon::new(assets::IconName::Settings)
+                                    .text_color(theme.colors.text.primary),
+                            )
+                            .on_click(|_event, _window, cx| {
+                                SettingsWindow::open(cx).ok();
+                            }),
+                    ),
             )
             .overlay(self.progress_bar.clone().into_any_element());
 
