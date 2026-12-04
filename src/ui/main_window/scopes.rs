@@ -9,7 +9,7 @@ use strum::EnumIter;
 use crate::project::ProjectRuntimeHandler;
 use crate::render::{BackendFrame, FrameStream, RenderedFrame, ScopeGraph};
 use crate::trace::TraceEvent;
-use crate::ui::components::{ResizeSensitive, SegmentedSelect, SelectOption, Text};
+use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 
 use super::panel_header;
@@ -31,7 +31,7 @@ impl SelectOption for ChosenScope {
             Self::Waveform => "scope-waveform",
         }
     }
-    fn display(self) -> impl IntoElement {
+    fn display(self, _app: &App) -> impl IntoElement {
         match self {
             Self::BrightnessHistogram => Icon::new(IconName::ChartColumn),
             Self::RGBHistogram => Icon::new(IconName::ChartColumnIncreasing),
@@ -197,7 +197,7 @@ impl Render for Scopes {
             .p_1()
             .child(
                 panel_header().child(Text::new("Scopes").title()).child(
-                    SegmentedSelect::<ChosenScope>::new()
+                    HorizontalSelect::<ChosenScope>::new()
                         .select(self.chosen)
                         .on_select(move |scope, _window, app| {
                             log_if_err!(

@@ -9,25 +9,22 @@ use strum::IntoEnumIterator;
 use crate::ui::components::{Button, Icon};
 use crate::ui::get_theme;
 
-const MENU_PADDING: Pixels = px(4.);
-
-/// A value that can be an option in a [`SingleSelection`].
+/// A value that can be an option.
 pub trait SelectOption: Copy + PartialEq + IntoEnumIterator + 'static {
     /// The stable id of this option.
     fn id(self) -> &'static str;
-    /// The display content of this option.
-    fn display(self) -> impl IntoElement;
+    fn display(self, app: &App) -> impl IntoElement;
 }
 
 /// A horizontal row of buttons where exactly one option is selected.
 #[derive(IntoElement)]
-pub struct SegmentedSelect<T: SelectOption> {
+pub struct HorizontalSelect<T: SelectOption> {
     selected: Option<T>,
     on_select: Option<Rc<dyn Fn(T, &mut Window, &mut App)>>,
     style: StyleRefinement,
 }
 
-impl<T: SelectOption> SegmentedSelect<T> {
+impl<T: SelectOption> HorizontalSelect<T> {
     pub fn new() -> Self {
         Self {
             selected: None,
@@ -49,14 +46,14 @@ impl<T: SelectOption> SegmentedSelect<T> {
     }
 }
 
-impl<T: SelectOption> Styled for SegmentedSelect<T> {
+impl<T: SelectOption> Styled for HorizontalSelect<T> {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
     }
 }
 
-impl<T: SelectOption> RenderOnce for SegmentedSelect<T> {
-    fn render(self, _window: &mut Window, _app: &mut App) -> impl IntoElement {
+impl<T: SelectOption> RenderOnce for HorizontalSelect<T> {
+    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
         let selected = self.selected;
         let on_select = self.on_select;
 
@@ -68,7 +65,78 @@ impl<T: SelectOption> RenderOnce for SegmentedSelect<T> {
                 let on_select = on_select.clone();
                 Button::new(value.id())
                     .p_1()
-                    .child(value.display())
+                    .child(value.display(app))
+                    .map(|button| {
+                        if selected == Some(value) {
+                            button.selected()
+                        } else {
+                            button.normal()
+                        }
+                    })
+                    .on_click(move |_event, window, app| {
+                        if let Some(cb) = on_select.as_ref() {
+                            cb(value, window, app)
+                        }
+                    })
+            }))
+            .refine_style(&self.style)
+    }
+}
+
+#[derive(IntoElement)]
+pub struct VerticalSelect<T: SelectOption> {
+    selected: Option<T>,
+    on_select: Option<Rc<dyn Fn(T, &mut Window, &mut App)>>,
+    style: StyleRefinement,
+}
+
+impl<T: SelectOption> VerticalSelect<T> {
+    pub fn new() -> Self {
+        Self {
+            selected: None,
+            on_select: None,
+            style: StyleRefinement::default(),
+        }
+    }
+
+    /// Mark the currently selected value.
+    pub fn select(mut self, value: T) -> Self {
+        self.selected = Some(value);
+        self
+    }
+
+    /// Called with the newly selected value when an option is clicked.
+    pub fn on_select(mut self, cb: impl Fn(T, &mut Window, &mut App) + 'static) -> Self {
+        self.on_select = Some(Rc::new(cb));
+        self
+    }
+}
+
+impl<T: SelectOption> Styled for VerticalSelect<T> {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl<T: SelectOption> RenderOnce for VerticalSelect<T> {
+    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+        let theme = get_theme(app);
+        let selected = self.selected;
+        let on_select = self.on_select;
+
+        div()
+            .v_flex()
+            .w_full()
+            .gap_1()
+            .children(T::iter().map(|value| {
+                let on_select = on_select.clone();
+                Button::new(value.id())
+                    .w_full()
+                    .justify_start()
+                    .px_2()
+                    .py_1()
+                    .rounded(theme.radii.large)
+                    .child(value.display(app))
                     .map(|button| {
                         if selected == Some(value) {
                             button.selected()
@@ -152,6 +220,8 @@ impl<T: SelectOption> Styled for PopupButton<T> {
 
 impl<T: SelectOption> Render for PopupButton<T> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        const MENU_PADDING: Pixels = px(4.);
+
         let theme = get_theme(cx);
         let selected = self.selected;
         let open = self.open;
@@ -202,7 +272,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
                     .child(
                         div().flex_1().flex().justify_center().items_center().child(
                             selected
-                                .map(|value| value.display().into_any_element())
+                                .map(|value| value.display(cx).into_any_element())
                                 .unwrap_or_else(|| div().into_any_element()),
                         ),
                     )
@@ -265,7 +335,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
                                     .flex()
                                     .justify_center()
                                     .items_center()
-                                    .child(value.display()),
+                                    .child(value.display(cx)),
                             )
                     }))
                     .into_any_element()

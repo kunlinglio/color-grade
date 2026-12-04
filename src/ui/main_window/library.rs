@@ -15,7 +15,7 @@ use crate::progress::ProgressFactory;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::trace::TraceEvent;
-use crate::ui::components::{Icon, Loading, ResizeSensitive, SegmentedSelect, SelectOption, Text};
+use crate::ui::components::{HorizontalSelect, Icon, Loading, ResizeSensitive, SelectOption, Text};
 use crate::ui::main_window::{EditState, state};
 use crate::ui::{Theme, get_theme};
 
@@ -45,7 +45,7 @@ impl SelectOption for MediaSortBy {
             MediaSortBy::Path => "library-sort_by-path",
         }
     }
-    fn display(self) -> impl IntoElement {
+    fn display(self, _app: &App) -> impl IntoElement {
         match self {
             MediaSortBy::Hash => Icon::new(IconName::Hash),
             MediaSortBy::Name => Icon::new(IconName::File),
@@ -327,7 +327,7 @@ impl Render for Library {
             .gap_1()
             .child(
                 panel_header().child(Text::new("Library").title()).child(
-                    SegmentedSelect::<MediaSortBy>::new()
+                    HorizontalSelect::<MediaSortBy>::new()
                         .select(self.media_list.sort_by)
                         .on_select(move |sort_by, _window, app| {
                             log_if_err!(

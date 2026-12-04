@@ -22,7 +22,7 @@ impl SelectOption for BlendMode {
             BlendMode::Lighten => "blend-mode-lighten",
         }
     }
-    fn display(self) -> impl IntoElement {
+    fn display(self, _app: &App) -> impl IntoElement {
         match self {
             BlendMode::Normal => Text::new("Normal").content(),
             BlendMode::Add => Text::new("Add").content(),

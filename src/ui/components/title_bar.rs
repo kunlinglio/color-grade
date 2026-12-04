@@ -1,12 +1,12 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::base::StyledExt;
+use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::*;
 
 use crate::ui::components::Icon;
 use crate::ui::get_theme;
 
-const TITLE_BAR_HEIGHT: Pixels = px(30.);
 const MACOS_LEFT_PADDING: Pixels = px(80.);
 const OTHER_LEFT_PADDING: Pixels = px(12.);
 /// Width of a single minimize / maximize / close button on Windows and Linux.
@@ -18,6 +18,7 @@ pub struct TitleBar {
     style: StyleRefinement,
     children: Vec<AnyElement>,
     overlay: Option<AnyElement>,
+    height: Option<Pixels>,
 }
 
 impl TitleBar {
@@ -26,10 +27,15 @@ impl TitleBar {
             style: StyleRefinement::default(),
             children: Vec::new(),
             overlay: None,
+            height: None,
         }
     }
     pub fn overlay(mut self, element: AnyElement) -> Self {
         self.overlay = Some(element);
+        self
+    }
+    pub fn override_height(mut self, height: Pixels) -> Self {
+        self.height = Some(height);
         self
     }
 }
@@ -70,7 +76,10 @@ impl RenderOnce for TitleBar {
             .id("title-bar")
             .flex()
             .items_center()
-            .h(TITLE_BAR_HEIGHT)
+            .h(match self.height {
+                Some(h) => h,
+                None => TITLE_BAR_HEIGHT,
+            })
             .pl(if cfg!(target_os = "macos") {
                 MACOS_LEFT_PADDING
             } else {
