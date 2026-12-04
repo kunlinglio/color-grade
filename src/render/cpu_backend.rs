@@ -24,6 +24,7 @@ struct SourceChunk {
 }
 
 struct CompressedSource {
+    compression_level: i32,
     width: usize,
     height: usize,
     chunk_rows: usize,
@@ -42,20 +43,14 @@ enum PreparedSource {
 pub struct CPUBackend {
     thread_pool: Arc<ThreadPool>,
     color_pipe: CPUColorPipeline,
-    /// zstd level for the cached source frame; `None` keeps it uncompressed.
-    source_compression_level: Option<i32>,
 }
 
 impl CPUBackend {
-    pub(super) fn new(thread_pool: Arc<ThreadPool>) -> Self {
+    pub fn new(thread_pool: Arc<ThreadPool>) -> Self {
         let color_pipe = CPUColorPipeline::new();
-        let source_compression_level = get_settings()
-            .memory_expectation
-            .source_cache_compression_level();
         Self {
             thread_pool,
             color_pipe,
-            source_compression_level,
         }
     }
 
@@ -253,7 +248,7 @@ impl CPUBackend {
             progress.begin(OpenStage::Rendering, tile_count as u32);
         }
         let threads = self.thread_pool.current_num_threads();
-        let compression = self.source_compression_level.unwrap();
+        let compression = source.compression_level;
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
         let render_begin = Instant::now();
@@ -320,7 +315,10 @@ impl RenderBackend for CPUBackend {
         let icc = from.icc();
         let tile_count = from.rgba().len().div_ceil(tile_len);
 
-        let (source, event) = match self.source_compression_level {
+        let (source, event) = match get_settings()
+            .memory_expectation
+            .source_cache_compression_level()
+        {
             Some(level) => {
                 progress.begin(OpenStage::Preparing, tile_count as u32 * 2);
 
@@ -375,6 +373,7 @@ impl RenderBackend for CPUBackend {
                 event.set_param("compression", level);
                 (
                     PreparedSource::Compressed(CompressedSource {
+                        compression_level: level,
                         width,
                         height,
                         chunk_rows,

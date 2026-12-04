@@ -34,23 +34,23 @@ impl SelectOption for TabTag {
             .p_1()
             .flex()
             .items_center()
-            .gap_3()
+            .gap_3p5()
             .justify_center()
             .map(|div| match self {
                 TabTag::UI => div
-                    .child(Icon::new(IconName::Brush).text_size(theme.typography.title))
+                    .child(Icon::new(IconName::Brush).size(theme.typography.title))
                     .child(Text::new("UI").title().font_normal()),
                 TabTag::Colors => div
                     .flex()
-                    .child(Icon::new(IconName::Axis3d).text_size(theme.typography.title))
+                    .child(Icon::new(IconName::Axis3d).size(theme.typography.title))
                     .child(Text::new("Colors").title().font_normal()),
                 TabTag::Performance => div
                     .flex()
-                    .child(Icon::new(IconName::Gauge).text_size(theme.typography.title))
+                    .child(Icon::new(IconName::Gauge).size(theme.typography.title))
                     .child(Text::new("Performance").title().font_normal()),
                 TabTag::About => div
                     .flex()
-                    .child(Icon::new(IconName::Info).text_size(theme.typography.title))
+                    .child(Icon::new(IconName::Info).size(theme.typography.title))
                     .child(Text::new("About").title().font_normal()),
             })
     }
@@ -102,7 +102,8 @@ impl SettingsWindow {
             is_resizable: false,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |_window: &mut Window, app| {
+        gpui_kit::open_window(options, app, |window: &mut Window, app| {
+            crate::ui::init_window_appearance(window, app);
             app.new(|cx| SettingsWindow::new(cx))
         })
     }
@@ -110,7 +111,7 @@ impl SettingsWindow {
 
 impl Render for SettingsWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        const TITLE_BAR_HEIGHT: f32 = 40.0;
+        const TITLE_BAR_HEIGHT: f32 = 44.0;
 
         let theme = get_theme(cx);
         let this = cx.weak_entity();
@@ -176,7 +177,8 @@ impl Render for SettingsWindow {
                     .absolute()
                     .top_0()
                     .left_0()
-                    .w_full(),
+                    .w_full()
+                    .child(Text::new("Settings").title()),
             )
     }
 }

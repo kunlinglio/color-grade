@@ -5,7 +5,7 @@ use gpui_kit::*;
 use rayon::ThreadPool;
 
 use crate::project_manager::ProjectManager;
-use crate::ui;
+use crate::{settings, ui};
 
 pub struct ColorGradeApp {
     thread_pool: Arc<ThreadPool>,
@@ -16,6 +16,7 @@ impl ColorGradeApp {
     pub fn new() -> Self {
         heifer::image_crate::register_image_decoder_hooks()
             .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
+        settings::init_settings();
         let thread_pool_builder = rayon::ThreadPoolBuilder::new()
             .num_threads(std::thread::available_parallelism().unwrap().get())
             .thread_name(|index| format!("Rayon worker for CG #{index}"));
@@ -48,8 +49,9 @@ impl ColorGradeApp {
                 });
 
                 // Get focus
-                // TODO: Make this configuratble
-                app.activate(true);
+                if settings::get_settings().focus_after_startup {
+                    app.activate(true);
+                }
             });
     }
 

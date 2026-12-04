@@ -1,9 +1,38 @@
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock, RwLockReadGuard};
 
-static SETTINGS: OnceLock<Settings> = OnceLock::new();
+static SETTINGS: OnceLock<RwLock<Settings>> = OnceLock::new();
 
-pub fn get_settings() -> &'static Settings {
-    SETTINGS.get_or_init(|| Settings::default())
+pub fn init_settings() {
+    SETTINGS.set(RwLock::new(Settings::default())).unwrap();
+}
+
+pub fn get_settings() -> Settings {
+    SETTINGS.get().unwrap().read().unwrap().clone()
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Settings {
+    // UI
+    pub appearance: Appearance,
+    pub focus_after_startup: bool,
+    // Performance
+    pub memory_expectation: MemoryExpectation,
+    pub backend: Backend,
+}
+
+#[derive(Clone, Default, Debug)]
+pub enum Appearance {
+    Light,
+    #[default]
+    Dark,
+    FollowSystem,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub enum Backend {
+    ScalarBackend,
+    #[default]
+    CPUBackend,
 }
 
 /// The expectation for the memory footprint of APP.
@@ -34,9 +63,4 @@ impl MemoryExpectation {
             MemoryExpectation::High => None,
         }
     }
-}
-
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
-pub struct Settings {
-    pub memory_expectation: MemoryExpectation,
 }
