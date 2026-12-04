@@ -35,29 +35,31 @@ impl ProjectManagerWindow {
         })
     }
 
-    fn open_project(&self, cx: &mut Context<'_, Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose a folder for the new project".into()),
-        });
-
-        cx.spawn(async move |_window, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(project_path) = paths.into_iter().next() else {
-                return;
-            };
-
-            cx.update(|app| {
-                ColorGradeApp::update_global(app, |cg_app, app| {
-                    cg_app.open_project(project_path, app);
-                });
+    fn open_project(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        cx.on_next_frame(window, |_this, _window, cx| {
+            let rx = cx.prompt_for_paths(PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some("Choose a folder for the new project".into()),
             });
-        })
-        .detach();
+
+            cx.spawn(async move |_this, cx| {
+                let Ok(Ok(Some(paths))) = rx.await else {
+                    return;
+                };
+                let Some(project_path) = paths.into_iter().next() else {
+                    return;
+                };
+
+                cx.update(|app| {
+                    ColorGradeApp::update_global(app, |cg_app, app| {
+                        cg_app.open_project(project_path, app);
+                    });
+                });
+            })
+            .detach();
+        });
     }
 }
 
@@ -99,8 +101,8 @@ impl Render for ProjectManagerWindow {
                             .gap_1()
                             .child(Icon::new(IconName::FolderOpen))
                             .child(Text::new("Chose a folder"))
-                            .on_click(cx.listener(|this, _event, _window, cx| {
-                                this.open_project(cx);
+                            .on_click(cx.listener(|this, _event, window, cx| {
+                                this.open_project(window, cx);
                             })),
                     ),
             )

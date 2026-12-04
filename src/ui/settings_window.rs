@@ -20,11 +20,14 @@ impl SettingsWindow {
                 app,
             )),
             titlebar: Some(TitlebarOptions {
-                title: Some("Color Grade Project Manager".into()),
+                title: Some("Corlor Grade Settings".into()),
                 appears_transparent: true,
-                traffic_light_position: Some(point(px(9.), px(7.))),
+                traffic_light_position: Some(point(px(14.), px(14.))),
             }),
             app_owns_titlebar_drag: true,
+            kind: WindowKind::Floating,
+            is_movable: true,
+            is_resizable: false,
             ..Default::default()
         };
         gpui_kit::open_window(options, app, |_window: &mut Window, app| {
@@ -46,7 +49,7 @@ impl Render for SettingsWindow {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .p_1()
+                    .p_1p5()
                     .child(
                         // left panel
                         div()
