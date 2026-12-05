@@ -10,7 +10,7 @@ pub fn get_settings() -> Settings {
     SETTINGS.get().unwrap().read().unwrap().clone()
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub struct Settings {
     // UI
     pub appearance: Appearance,
@@ -18,6 +18,17 @@ pub struct Settings {
     // Performance
     pub memory_expectation: MemoryExpectation,
     pub backend: Backend,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            appearance: Appearance::default(),
+            focus_after_startup: true,
+            memory_expectation: MemoryExpectation::default(),
+            backend: Backend::default(),
+        }
+    }
 }
 
 #[derive(Clone, Default, Debug)]

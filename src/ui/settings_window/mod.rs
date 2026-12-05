@@ -177,7 +177,7 @@ impl Render for SettingsWindow {
                     .top_0()
                     .left_0()
                     .w_full()
-                    .child(Text::new("Settings").title()),
+                    .child(Text::new("Settings").title().ml_3()),
             )
     }
 }
