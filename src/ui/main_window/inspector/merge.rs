@@ -125,7 +125,19 @@ impl MergePanel {
         Self { mode }
     }
 
-    // TODO: Add sync method
+    pub(super) fn sync(&mut self, kind: &MergeNodeKind, cx: &mut Context<Inspector>) {
+        match kind {
+            MergeNodeKind::Mixer => self.mode = MergeMode::Mixer,
+            MergeNodeKind::LayerBlend(blend_mode) => {
+                if let MergeMode::LayerBlend { blend_mode: button } = &self.mode {
+                    button.update(cx, |button, cx| button.set_selected(Some(*blend_mode), cx));
+                } else {
+                    // Changed from mixer to layer blend, rebuild the blend mode selector.
+                    self.mode = MergeMode::from_blend_mode(*blend_mode, cx);
+                }
+            }
+        }
+    }
 
     pub(super) fn render(
         &self,

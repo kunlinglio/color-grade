@@ -67,7 +67,11 @@ impl Panel {
                 }
             }
             NodeKind::Merge { kind, .. } => {
-                *self = Panel::Merge(MergePanel::new(&kind, cx));
+                if let Panel::Merge(panel) = self {
+                    panel.sync(&kind, cx);
+                } else {
+                    *self = Panel::Merge(MergePanel::new(&kind, cx));
+                }
             }
             NodeKind::Generator { mode } => {
                 if let Panel::Generator(panel) = self {
