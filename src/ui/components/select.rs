@@ -164,6 +164,7 @@ pub struct PopupButton<T: SelectOption> {
     width: Option<Pixels>,
     height: Option<Pixels>,
     min_width: Option<Pixels>,
+    icon: Option<IconName>,
 }
 
 impl<T: SelectOption> PopupButton<T> {
@@ -177,11 +178,17 @@ impl<T: SelectOption> PopupButton<T> {
             width: None,
             height: None,
             min_width: None,
+            icon: None,
         }
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
         self.min_width = Some(width);
+        self
+    }
+
+    pub fn override_icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -231,6 +238,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
         let id = self.id.clone();
         let trigger_height = self.height.unwrap_or(px(0.));
         let menu_offset = -(trigger_height + MENU_PADDING);
+        let icon = self.icon.clone();
 
         Popover::new(("popup-button", cx.entity_id()))
             .anchor(Anchor::TopLeft)
@@ -264,10 +272,13 @@ impl<T: SelectOption> Render for PopupButton<T> {
                         })
                     })
                     .child(
-                        Icon::new(IconName::ChevronsUpDown)
-                            .flex_none()
-                            .text_color(theme.colors.text.hint)
-                            .size(theme.typography.content + px(2.)),
+                        Icon::new(match icon {
+                            None => IconName::ChevronsUpDown,
+                            Some(icon) => icon,
+                        })
+                        .flex_none()
+                        .text_color(theme.colors.text.hint)
+                        .size(theme.typography.content + px(2.)),
                     )
                     .child(
                         div().flex_1().flex().justify_center().items_center().child(

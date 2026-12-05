@@ -15,7 +15,7 @@ use crate::progress::ProgressFactory;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::trace::TraceEvent;
-use crate::ui::components::{HorizontalSelect, Icon, Loading, ResizeSensitive, SelectOption, Text};
+use crate::ui::components::{Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Text};
 use crate::ui::main_window::{EditState, state};
 use crate::ui::{Theme, get_theme};
 
@@ -46,11 +46,11 @@ impl SelectOption for MediaSortBy {
         }
     }
     fn display(self, _app: &App) -> impl IntoElement {
-        match self {
-            MediaSortBy::Hash => Icon::new(IconName::Hash),
-            MediaSortBy::Name => Icon::new(IconName::File),
-            MediaSortBy::Path => Icon::new(IconName::SquareSlash),
-        }
+        div().w(px(60.)).flex().justify_center().child(match self {
+            MediaSortBy::Path => Text::new("Path").content(),
+            MediaSortBy::Name => Text::new("Name").content(),
+            MediaSortBy::Hash => Text::new("Hash").content(),
+        })
     }
 }
 
@@ -103,6 +103,7 @@ enum ThumbnailState {
 
 pub struct Library {
     media_list: MediaList,
+    sort_popup: Entity<PopupButton<MediaSortBy>>,
     /// path -> thumb
     /// NOTE: Use Media it self as key for thumbnail,
     ///     If there are two same media in different directory, they should be showed as two media,
@@ -177,8 +178,20 @@ impl Library {
                 // Nothing to do for now, since we use edit state directly when render
             },
         );
+        let this = cx.weak_entity();
+        let sort_popup = cx.new(|_cx| {
+            PopupButton::new("library-sort-by", Some(MediaSortBy::Path))
+                .override_icon(IconName::ArrowDownUp)
+                .on_select_changed(move |sort_by, _window, app| {
+                    log_if_err!(this.update(app, |this, cx| {
+                        this.change_sort_by(sort_by);
+                        cx.notify();
+                    }));
+                })
+        });
         Library {
             media_list: MediaList::new(Vec::new(), MediaSortBy::Path),
+            sort_popup,
             thumbnails: HashMap::new(),
             edit_state,
             runtime,
@@ -318,7 +331,6 @@ impl Render for Library {
         let medias_len = self.media_list.list.len();
         let selected_media = self.edit_state.read(cx).get_selected_media();
         let this = cx.weak_entity();
-        let this_for_select = this.clone();
         let this_for_resize = this.clone();
         div()
             .v_flex()
@@ -326,20 +338,9 @@ impl Render for Library {
             .p_1()
             .gap_1()
             .child(
-                panel_header().child(Text::new("Library").title()).child(
-                    HorizontalSelect::<MediaSortBy>::new()
-                        .select(self.media_list.sort_by)
-                        .on_select(move |sort_by, _window, app| {
-                            log_if_err!(
-                                this_for_select
-                                    .update(app, |this, cx| {
-                                        this.change_sort_by(sort_by);
-                                        cx.notify();
-                                    })
-                                    .context("Failed to apply the new sort order to Library")
-                            );
-                        }),
-                ),
+                panel_header()
+                    .child(Text::new("Library").title())
+                    .child(self.sort_popup.clone()),
             )
             .child(
                 ResizeSensitive::new()
