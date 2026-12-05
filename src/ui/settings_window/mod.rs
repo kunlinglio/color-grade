@@ -102,8 +102,7 @@ impl SettingsWindow {
             is_resizable: false,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |window: &mut Window, app| {
-            crate::ui::init_window_appearance(window, app);
+        gpui_kit::open_window(options, app, |_window: &mut Window, app| {
             app.new(|cx| SettingsWindow::new(cx))
         })
     }

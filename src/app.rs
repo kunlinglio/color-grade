@@ -19,7 +19,31 @@ impl ColorGradeApp {
         settings::init_settings();
         let thread_pool_builder = rayon::ThreadPoolBuilder::new()
             .num_threads(std::thread::available_parallelism().unwrap().get())
-            .thread_name(|index| format!("Rayon worker for CG #{index}"));
+            .thread_name(|index| format!("Rayon worker for CG #{index}"))
+            .spawn_handler(|thread| {
+                let mut b = std::thread::Builder::new();
+                if let Some(name) = thread.name() {
+                    b = b.name(name.to_owned());
+                }
+                if let Some(size) = thread.stack_size() {
+                    b = b.stack_size(size);
+                }
+                b.spawn(move || {
+                    // Without this, our rendering task could starve the music and media service in background.
+                    // So we add this to save terrible thread scheduling on Windows.
+                    #[cfg(target_os = "windows")]
+                    {
+                        use windows_sys::Win32::System::Threading::{
+                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+                        };
+                        unsafe {
+                            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                        }
+                    }
+                    thread.run()
+                })?;
+                Ok(())
+            });
         ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
             project_manager: ProjectManager::new(),
