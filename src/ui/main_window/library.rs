@@ -478,7 +478,7 @@ fn media_list(
     .size_full();
 
     div()
-        .h_full()
+        .size_full()
         .child(list)
         .child(Scrollbar::vertical(&scroll_handle).mode(ScrollbarMode::Always))
         .into_any_element()

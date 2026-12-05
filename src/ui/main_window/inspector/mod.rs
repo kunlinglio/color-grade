@@ -4,7 +4,7 @@ mod normal;
 
 use anyhow::Context as _;
 use generator::GeneratorPanel;
-use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -21,6 +21,7 @@ use super::panel_header;
 pub struct Inspector {
     edit_state: Entity<EditState>,
     panel: Panel,
+    scroll_handle: ScrollHandle,
 }
 
 enum Panel {
@@ -110,6 +111,7 @@ impl Inspector {
         let mut inspector = Inspector {
             panel: Panel::Empty,
             edit_state,
+            scroll_handle: ScrollHandle::default(),
         };
         // Sync for the first time
         inspector.sync(window, cx);
@@ -150,15 +152,32 @@ impl Render for Inspector {
             .child(panel_header().child(Text::new("Inspector").title()))
             .when_some(header, |div, header| div.child(header))
             .child(
-                // container for items
+                // Wrapper container to avoid overflow
                 div()
-                    .size_full()
-                    .gap_2()
-                    .p_2()
-                    .pt_0()
-                    .v_flex()
-                    .overflow_y_scrollbar()
-                    .children(content),
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        // container for items
+                        div()
+                            .id("inspector-scroll")
+                            .pt_2()
+                            .size_full()
+                            .v_flex()
+                            .track_scroll(&self.scroll_handle)
+                            .overflow_y_scroll()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .min_h_full()
+                                    .w_full()
+                                    .v_flex()
+                                    .gap_2()
+                                    .p_4()
+                                    .pt_0()
+                                    .children(content),
+                            ),
+                    )
+                    .child(Scrollbar::vertical(&self.scroll_handle).mode(ScrollbarMode::Always)),
             )
     }
 }
@@ -171,6 +190,7 @@ fn single_line_item(
         .w_full()
         .flex()
         .justify_between()
+        .py_0p5()
         .child(Text::new(name).content())
         .child(component)
 }

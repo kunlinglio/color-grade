@@ -168,7 +168,7 @@ impl RenderOnce for Slider {
                 SliderTrack::new(&self.state)
                     .flex()
                     .items_center()
-                    .h_6()
+                    .h_4()
                     .w_full()
                     .child(
                         SliderIndicator::new(&self.state)
