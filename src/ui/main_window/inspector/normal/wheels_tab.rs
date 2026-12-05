@@ -1,16 +1,18 @@
 use gpui_kit::*;
 
 use crate::project::NormalNodeAttr;
+use crate::ui::components::ColorWheel;
 
 use super::super::Inspector;
 
-/// Placeholder for the color-wheel based controls. Kept as a no-op so the
-/// tab structure is in place; the actual wheels land here later.
-pub(super) struct WheelsTab;
+pub(super) struct WheelsTab {
+    offset: Entity<ColorWheel>,
+}
 
 impl WheelsTab {
-    pub(super) fn new() -> Self {
-        Self
+    pub(super) fn new(cx: &mut App) -> Self {
+        let offset = cx.new(|cx| ColorWheel::new("offset", [0.0, 0.0], cx));
+        Self { offset }
     }
 
     pub(super) fn sync(
@@ -22,6 +24,9 @@ impl WheelsTab {
     }
 
     pub(super) fn render(&self) -> impl IntoIterator<Item = AnyElement> {
-        std::iter::empty::<AnyElement>()
+        [div()
+            .size(px(200.))
+            .child(self.offset.clone())
+            .into_any_element()]
     }
 }

@@ -18,3 +18,6 @@ pub use title_bar::*;
 
 mod progress_bar;
 pub use progress_bar::*;
+
+mod color_wheel;
+pub use color_wheel::*;

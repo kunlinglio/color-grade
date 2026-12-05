@@ -50,7 +50,7 @@ impl NormalPanel {
         Self {
             active: TabTag::Basic,
             basic: BasicTab::new(attr, cx, window),
-            wheels: WheelsTab::new(),
+            wheels: WheelsTab::new(cx),
         }
     }
 

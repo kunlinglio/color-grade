@@ -1,5 +1,7 @@
 //! Math helpers usable in constant expressions.
 
+use std::f64::consts::{FRAC_PI_2, PI};
+
 const TOLERANCE: f64 = 4.0 * f64::EPSILON;
 
 pub const fn sqrt(x: f64) -> f64 {
@@ -72,4 +74,48 @@ pub const fn log2(x: f64) -> f64 {
     }
 
     e as f64 + (2.0 * sum) / std::f64::consts::LN_2
+}
+
+const fn round_half_away(x: f64) -> f64 {
+    if x >= 0.0 {
+        (x + 0.5) as i64 as f64
+    } else {
+        (x - 0.5) as i64 as f64
+    }
+}
+
+const fn sin_cos(x: f64) -> (f64, f64) {
+    let k = round_half_away(x * (2.0 / PI)) as i64;
+    let r = x - (k as f64) * FRAC_PI_2;
+    let r2 = r * r;
+
+    let s = r
+        * (1.0
+            + r2 * (-1.0 / 6.0
+                + r2 * (1.0 / 120.0
+                    + r2 * (-1.0 / 5040.0
+                        + r2 * (1.0 / 362880.0
+                            + r2 * (-1.0 / 39916800.0 + r2 * (1.0 / 6227020800.0)))))));
+
+    let c = 1.0
+        + r2 * (-1.0 / 2.0
+            + r2 * (1.0 / 24.0
+                + r2 * (-1.0 / 720.0
+                    + r2 * (1.0 / 40320.0
+                        + r2 * (-1.0 / 3628800.0
+                            + r2 * (1.0 / 479001600.0 + r2 * (-1.0 / 87178291200.0)))))));
+
+    match k.rem_euclid(4) {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
+pub const fn sin(x: f64) -> f64 {
+    sin_cos(x).0
+}
+pub const fn cos(x: f64) -> f64 {
+    sin_cos(x).1
 }
