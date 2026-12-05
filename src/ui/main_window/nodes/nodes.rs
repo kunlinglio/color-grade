@@ -7,8 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::project::{
-    EdgeTarget, GeneratorMode, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload,
-    WorkflowTopoChange,
+    EdgeTarget, GeneratorNodeKind, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff,
 };
 use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
 use crate::ui::main_window::panel_header;
@@ -143,14 +142,14 @@ impl Nodes {
             DraggedEdge::New(from) => {
                 self.apply_topology(
                     "connect edge",
-                    WorkflowTopoChange::AddEdge { from: *from, to },
+                    WorkflowTopoDiff::AddEdge { from: *from, to },
                     cx,
                 );
             }
             DraggedEdge::Lifted { from, old_to } => {
                 self.apply_topology(
                     "move edge",
-                    WorkflowTopoChange::ReconnectEdge {
+                    WorkflowTopoDiff::ReconnectEdge {
                         old_from: *from,
                         old_to: *old_to,
                         new_from: *from,
@@ -172,7 +171,7 @@ impl Nodes {
         };
         self.apply_topology(
             "delete edge",
-            WorkflowTopoChange::DeleteEdge {
+            WorkflowTopoDiff::DeleteEdge {
                 from: *from,
                 to: *old_to,
             },
@@ -180,10 +179,8 @@ impl Nodes {
         );
     }
 
-    fn apply_topology(&mut self, what: &str, change: WorkflowTopoChange, cx: &mut Context<Self>) {
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::Topology(change),
-        };
+    fn apply_topology(&mut self, what: &str, change: WorkflowTopoDiff, cx: &mut Context<Self>) {
+        let diff = WorkflowDiff::Topology(change);
         let origin = cx.entity_id();
         if let Err(error) = self
             .edit_state
@@ -201,9 +198,7 @@ impl Nodes {
         let Some(id) = self.edit_state.read(cx).get_selected_node() else {
             return;
         };
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::DeleteNode { id }),
-        };
+        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::DeleteNode { id });
         let origin = cx.entity_id();
         let result = self
             .edit_state
@@ -401,12 +396,10 @@ impl Nodes {
             (width / 2. - 60.).max(NODES_PADDING),
             (height / 2. - 30.).max(NODES_PADDING),
         );
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::AddGenerator {
-                pos,
-                mode: GeneratorMode::default(),
-            }),
-        };
+        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::AddGenerator {
+            pos,
+            mode: GeneratorNodeKind::default(),
+        });
         let origin = cx.entity_id();
         if let Err(error) = self
             .edit_state

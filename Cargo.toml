@@ -21,6 +21,7 @@ mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.1", feat
 ] }
 ocio-rs = { version = "0.4", features = ["bundled", "v2_6"] }
 rayon = "1.12.0"
+struct-patch = "0.14.5"
 strum = { version = "0.28.0", features = ["derive"] }
 windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }

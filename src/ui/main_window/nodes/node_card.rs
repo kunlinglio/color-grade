@@ -2,9 +2,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::project::{
-    Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
-};
+use crate::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 use crate::ui::components::{Button, Icon, Outline, Text};
 use crate::ui::get_theme;
 use crate::ui::main_window::state::EditState;
@@ -209,12 +207,10 @@ impl NodeCard {
 
     fn add_serial_node(&mut self, cx: &mut Context<Self>) {
         let pos = self.clamp_pos((self.pos.0 + self.width() + NODE_ADD_GAP, self.pos.1), cx);
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::AddSerialNode {
-                from: self.id,
-                pos,
-            }),
-        };
+        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::AddSerialNode {
+            from: self.id,
+            pos,
+        });
         let father_id = self.father_id();
         if let Err(error) = self
             .edit_state
@@ -226,13 +222,11 @@ impl NodeCard {
 
     fn add_parallel_node(&mut self, cx: &mut Context<Self>) {
         let pos = self.clamp_pos((self.pos.0, self.pos.1 + self.height() + NODE_ADD_GAP), cx);
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::Topology(WorkflowTopoChange::AddParreleNode {
-                from: self.id,
-                pos,
-                node_width: self.width(),
-            }),
-        };
+        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::AddParreleNode {
+            from: self.id,
+            pos,
+            node_width: self.width(),
+        });
         let father_id = self.father_id();
         if let Err(error) = self
             .edit_state
@@ -283,9 +277,7 @@ impl NodeCard {
         if self.pos == start_pos {
             return;
         }
-        let diff = WorkflowDiff {
-            payload: WorkflowDiffPayload::NodePos(self.id, self.pos),
-        };
+        let diff = WorkflowDiff::NodePos(self.id, self.pos);
         let father_id = self.father_id();
         if let Err(e) = self
             .edit_state

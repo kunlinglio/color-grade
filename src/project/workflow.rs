@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
+use struct_patch::Patch;
 
 use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
 use crate::project::compiler::Compiler;
@@ -68,16 +69,7 @@ pub enum NodeKind {
     /// A noremal process node with 1 input and 1 output
     Normal {
         source: Option<Source>,
-        exposure: f32,
-        /// Slope around `contrast_pivot` in ACEScct, `1.0` leaves the image untouched.
-        contrast: f32,
-        /// The ACEScct value contrast rotates around.
-        contrast_pivot: f32,
-        saturation: f32,
-        /// Absolute target correlated color temperature in K.
-        temperature: f32,
-        /// Absolute offset from the Planckian locus in CIE 1960 UCS (Duv).
-        tint: f32,
+        attr: NormalNodeAttr,
     },
     /// A layer merge node with n input and 1 output
     Merge {
@@ -88,7 +80,44 @@ pub enum NodeKind {
         kind: MergeNodeKind,
     },
     /// A generator node with 0 input and 1 output
-    Generator { mode: GeneratorMode },
+    Generator {
+        // There is no source for Generator Nodes
+        kind: GeneratorNodeKind,
+    },
+}
+
+/// Since there are too many field under [`NodeKind::Normal`], we add this struct
+/// to put them together.
+#[derive(Clone, Debug, Copy, Patch)]
+#[patch(
+    name = "NormalNodeAttrDiff",
+    attribute(derive(Clone, Copy, Debug, Default))
+)]
+pub struct NormalNodeAttr {
+    // Basic Attrs
+    pub exposure: f32,
+    /// Slope around `contrast_pivot` in ACEScct, `1.0` leaves the image untouched.
+    pub contrast: f32,
+    /// The ACEScct value contrast rotates around.
+    pub contrast_pivot: f32,
+    pub saturation: f32,
+    /// Absolute target correlated color temperature in K.
+    pub temperature: f32,
+    /// Absolute offset from the Planckian locus in CIE 1960 UCS (Duv).
+    pub tint: f32,
+}
+
+impl Default for NormalNodeAttr {
+    fn default() -> Self {
+        Self {
+            exposure: 0.0,
+            contrast: 1.0,
+            contrast_pivot: MIDDLE_GRAY,
+            saturation: 1.0,
+            temperature: ACES_WHITE_POINT.0 as f32,
+            tint: ACES_WHITE_POINT.1 as f32,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Copy, Default)]
@@ -100,13 +129,13 @@ pub enum MergeNodeKind {
     Mixer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum GeneratorMode {
+#[derive(Clone, Copy, Debug)]
+pub enum GeneratorNodeKind {
     /// A flat color. The color is display-referred sRGB with straight alpha.
     Solid { color: [u8; 4] },
 }
 
-impl Default for GeneratorMode {
+impl Default for GeneratorNodeKind {
     fn default() -> Self {
         Self::Solid {
             color: [142, 12, 197, 255],
@@ -115,71 +144,6 @@ impl Default for GeneratorMode {
 }
 
 impl NodeKind {
-    fn default_normal(source: Option<Source>) -> Self {
-        Self::Normal {
-            source,
-            exposure: 0.0,
-            contrast: 1.0,
-            contrast_pivot: MIDDLE_GRAY,
-            saturation: 1.0,
-            temperature: ACES_WHITE_POINT.0 as f32,
-            tint: ACES_WHITE_POINT.1 as f32,
-        }
-    }
-    fn default_merge(sources: Vec<Option<Source>>) -> Self {
-        Self::Merge {
-            sources,
-            kind: MergeNodeKind::default(),
-        }
-    }
-    /// Return if diff legal
-    fn apply_diff(&mut self, diff: &NodeAttrDiff) -> anyhow::Result<()> {
-        match (self, diff) {
-            (NodeKind::Normal { exposure, .. }, NodeAttrDiff::Exposure(new)) => {
-                *exposure = *new;
-            }
-            (NodeKind::Normal { contrast, .. }, NodeAttrDiff::Contrast(new)) => {
-                *contrast = *new;
-            }
-            (NodeKind::Normal { contrast_pivot, .. }, NodeAttrDiff::ContrastPivot(new)) => {
-                *contrast_pivot = *new;
-            }
-            (NodeKind::Normal { saturation, .. }, NodeAttrDiff::Saturation(new)) => {
-                *saturation = *new;
-            }
-            (NodeKind::Normal { temperature, .. }, NodeAttrDiff::Temperature(new)) => {
-                *temperature = *new;
-            }
-            (NodeKind::Normal { tint, .. }, NodeAttrDiff::Tint(new)) => {
-                *tint = *new;
-            }
-            (NodeKind::Merge { kind, .. }, NodeAttrDiff::MergeMode(new)) => {
-                *kind = *new;
-            }
-            (NodeKind::Generator { mode }, NodeAttrDiff::GeneratorColor { new_color }) => {
-                let GeneratorMode::Solid { color } = mode;
-                *color = *new_color;
-            }
-            _ => anyhow::bail!("Unmatch NodeKindDiff"),
-        }
-        Ok(())
-    }
-
-    fn verify_diff(&self, diff: &NodeAttrDiff) -> anyhow::Result<()> {
-        match (self, diff) {
-            (NodeKind::Normal { .. }, NodeAttrDiff::Exposure(..)) => {}
-            (NodeKind::Normal { .. }, NodeAttrDiff::Contrast(..)) => {}
-            (NodeKind::Normal { .. }, NodeAttrDiff::ContrastPivot(..)) => {}
-            (NodeKind::Normal { .. }, NodeAttrDiff::Saturation(..)) => {}
-            (NodeKind::Normal { .. }, NodeAttrDiff::Temperature(..)) => {}
-            (NodeKind::Normal { .. }, NodeAttrDiff::Tint(..)) => {}
-            (NodeKind::Merge { .. }, NodeAttrDiff::MergeMode(..)) => {}
-            (NodeKind::Generator { .. }, NodeAttrDiff::GeneratorColor { .. }) => {}
-            _ => anyhow::bail!("Unmatch NodeKindDiff"),
-        }
-        Ok(())
-    }
-
     fn source_slots_mut(&mut self) -> &mut [Option<Source>] {
         match self {
             NodeKind::Normal { source, .. } => std::slice::from_mut(source),
@@ -199,7 +163,10 @@ impl Default for Workflow {
         let node_id = allocator.alloc();
         let nodes = vec![Node {
             node_id,
-            kind: NodeKind::default_normal(Some(Source::Input)),
+            kind: NodeKind::Normal {
+                source: Some(Source::Input),
+                attr: NormalNodeAttr::default(),
+            },
             pos: (40., 40.),
         }];
         let graph = WorkflowGraph::build(&nodes).expect("default workflow must be a DAG");
@@ -240,22 +207,41 @@ impl Workflow {
     }
 
     pub fn verify_diff(&self, diff: &WorkflowDiff) -> anyhow::Result<()> {
-        match &diff.payload {
-            WorkflowDiffPayload::NodeAttr(node_id, attr_diff) => {
+        match &diff {
+            WorkflowDiff::GeneratorAttr(node_id, ..) => {
                 let Some(node) = self.get_node(*node_id) else {
                     anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
                 };
-                node.kind.verify_diff(attr_diff).with_context(|| {
-                    format!("Cannot apply diff: diff does not match node {node_id} kind")
-                })?;
+                anyhow::ensure!(
+                    matches!(node.kind, NodeKind::Generator { .. }),
+                    "Cannot apply diff: node {node_id} is not a Generator node"
+                );
             }
-            WorkflowDiffPayload::NodePos(node_id, ..) => {
+            WorkflowDiff::MergeAttr(node_id, ..) => {
+                let Some(node) = self.get_node(*node_id) else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
+                };
+                anyhow::ensure!(
+                    matches!(node.kind, NodeKind::Merge { .. }),
+                    "Cannot apply diff: node {node_id} is not a Merge node"
+                );
+            }
+            WorkflowDiff::NormalAttr(node_id, ..) => {
+                let Some(node) = self.get_node(*node_id) else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
+                };
+                anyhow::ensure!(
+                    matches!(node.kind, NodeKind::Normal { .. }),
+                    "Cannot apply diff: node {node_id} is not a Normal node"
+                );
+            }
+            WorkflowDiff::NodePos(node_id, ..) => {
                 anyhow::ensure!(
                     self.get_node(*node_id).is_some(),
                     "Cannot apply diff: node {node_id} does not exist"
                 );
             }
-            WorkflowDiffPayload::Topology(change) => {
+            WorkflowDiff::Topology(change) => {
                 self.try_topology(change)?;
             }
         };
@@ -264,24 +250,45 @@ impl Workflow {
 
     /// Return whether need to rerender or the diff is invalid
     pub fn apply_diff(&mut self, diff: &WorkflowDiff) -> anyhow::Result<bool> {
-        let need_render = match &diff.payload {
-            WorkflowDiffPayload::NodeAttr(node_id, attr_diff) => {
+        let need_render = match &diff {
+            WorkflowDiff::GeneratorAttr(node_id, new) => {
                 let Some(node) = self.node_mut(*node_id) else {
                     anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
                 };
-                node.kind.apply_diff(attr_diff).with_context(|| {
-                    format!("Cannot apply diff: diff does not match node {node_id} kind")
-                })?;
+                let NodeKind::Generator { kind: mode } = &mut node.kind else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} is not a Generator node");
+                };
+                *mode = *new;
                 true
             }
-            WorkflowDiffPayload::NodePos(node_id, new_pos) => {
+            WorkflowDiff::MergeAttr(node_id, new) => {
+                let Some(node) = self.node_mut(*node_id) else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
+                };
+                let NodeKind::Merge { kind, .. } = &mut node.kind else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} is not a Merge node");
+                };
+                *kind = *new;
+                true
+            }
+            WorkflowDiff::NormalAttr(node_id, diff) => {
+                let Some(node) = self.node_mut(*node_id) else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
+                };
+                let NodeKind::Normal { attr, .. } = &mut node.kind else {
+                    anyhow::bail!("Cannot apply diff: node {node_id} is not a Normal node");
+                };
+                attr.apply(*diff);
+                true
+            }
+            WorkflowDiff::NodePos(node_id, new_pos) => {
                 let Some(node) = self.node_mut(*node_id) else {
                     anyhow::bail!("Cannot apply diff: node {node_id} does not exist");
                 };
                 node.pos = *new_pos;
                 false
             }
-            WorkflowDiffPayload::Topology(change) => {
+            WorkflowDiff::Topology(change) => {
                 *self = self.try_topology(change)?;
                 true
             }
@@ -291,26 +298,26 @@ impl Workflow {
 
     /// The single mutation path for topology edits.
     /// It works on a clone, rebuilds the derived graph and returns the result.
-    fn try_topology(&self, change: &WorkflowTopoChange) -> anyhow::Result<Workflow> {
+    fn try_topology(&self, change: &WorkflowTopoDiff) -> anyhow::Result<Workflow> {
         let mut copy = self.clone();
         copy.apply_topology_in_place(*change)?;
         copy.graph = WorkflowGraph::build(&copy.nodes)?;
         Ok(copy)
     }
 
-    fn apply_topology_in_place(&mut self, change: WorkflowTopoChange) -> anyhow::Result<()> {
+    fn apply_topology_in_place(&mut self, change: WorkflowTopoDiff) -> anyhow::Result<()> {
         match change {
-            WorkflowTopoChange::AddSerialNode { from, pos } => self.add_serial_node(from, pos),
-            WorkflowTopoChange::AddParreleNode {
+            WorkflowTopoDiff::AddSerialNode { from, pos } => self.add_serial_node(from, pos),
+            WorkflowTopoDiff::AddParreleNode {
                 from,
                 pos,
                 node_width,
             } => self.add_parallel_node(from, pos, node_width),
-            WorkflowTopoChange::DeleteNode { id } => self.delete_node(id),
-            WorkflowTopoChange::AddGenerator { pos, mode } => self.add_generator(pos, mode),
-            WorkflowTopoChange::AddEdge { from, to } => self.add_edge(from, to),
-            WorkflowTopoChange::DeleteEdge { from, to } => self.delete_edge(from, to),
-            WorkflowTopoChange::ReconnectEdge {
+            WorkflowTopoDiff::DeleteNode { id } => self.delete_node(id),
+            WorkflowTopoDiff::AddGenerator { pos, mode } => self.add_generator(pos, mode),
+            WorkflowTopoDiff::AddEdge { from, to } => self.add_edge(from, to),
+            WorkflowTopoDiff::DeleteEdge { from, to } => self.delete_edge(from, to),
+            WorkflowTopoDiff::ReconnectEdge {
                 old_from,
                 old_to,
                 new_from,
@@ -340,7 +347,10 @@ impl Workflow {
 
         self.nodes.push(Node {
             node_id: new_id,
-            kind: NodeKind::default_normal(Some(Source::Node(from))),
+            kind: NodeKind::Normal {
+                source: Some(Source::Node(from)),
+                attr: NormalNodeAttr::default(),
+            },
             pos,
         });
         Ok(())
@@ -399,10 +409,10 @@ impl Workflow {
             }
             self.nodes.push(Node {
                 node_id: merge_id,
-                kind: NodeKind::default_merge(vec![
-                    Some(Source::Node(from)),
-                    Some(Source::Node(new_id)),
-                ]),
+                kind: NodeKind::Merge {
+                    sources: vec![Some(Source::Node(from)), Some(Source::Node(new_id))],
+                    kind: MergeNodeKind::default(),
+                },
                 pos: (
                     (from_pos.0 + pos.0) / 2.0 + 1.2 * node_width,
                     (from_pos.1 + pos.1) / 2.0,
@@ -412,7 +422,10 @@ impl Workflow {
 
         self.nodes.push(Node {
             node_id: new_id,
-            kind: NodeKind::default_normal(Some(inherited)),
+            kind: NodeKind::Normal {
+                source: Some(inherited),
+                attr: NormalNodeAttr::default(),
+            },
             pos,
         });
         Ok(())
@@ -444,11 +457,11 @@ impl Workflow {
         Ok(())
     }
 
-    fn add_generator(&mut self, pos: (f32, f32), mode: GeneratorMode) -> anyhow::Result<()> {
+    fn add_generator(&mut self, pos: (f32, f32), mode: GeneratorNodeKind) -> anyhow::Result<()> {
         let node_id = self.allocator.alloc();
         self.nodes.push(Node {
             node_id,
-            kind: NodeKind::Generator { mode },
+            kind: NodeKind::Generator { kind: mode },
             pos,
         });
         Ok(())
@@ -821,32 +834,18 @@ impl WorkflowGraph {
 
 /// Store a diff for incremental update
 /// Only support update one node in a time
-#[derive(Clone, Copy)]
-pub struct WorkflowDiff {
-    pub payload: WorkflowDiffPayload,
-}
-
-#[derive(Clone, Copy)]
-pub enum WorkflowDiffPayload {
-    NodeAttr(NodeId, NodeAttrDiff),
+#[derive(Clone, Copy, Debug)]
+pub enum WorkflowDiff {
+    NormalAttr(NodeId, NormalNodeAttrDiff),
+    // Use full size replace for Merge Node and Generator node for now.
+    MergeAttr(NodeId, MergeNodeKind),
+    GeneratorAttr(NodeId, GeneratorNodeKind),
     NodePos(NodeId, (f32, f32)),
-    Topology(WorkflowTopoChange),
+    Topology(WorkflowTopoDiff),
 }
 
-#[derive(Clone, Copy)]
-pub enum NodeAttrDiff {
-    Exposure(f32),
-    Contrast(f32),
-    ContrastPivot(f32),
-    Saturation(f32),
-    Temperature(f32),
-    Tint(f32),
-    MergeMode(MergeNodeKind),
-    GeneratorColor { new_color: [u8; 4] },
-}
-
-#[derive(Clone, Copy)]
-pub enum WorkflowTopoChange {
+#[derive(Clone, Copy, Debug)]
+pub enum WorkflowTopoDiff {
     /// Insert node between current node and the successor of current node.
     /// This will automatically connect edges.
     /// Only Normal node is allowed
@@ -874,7 +873,7 @@ pub enum WorkflowTopoChange {
     /// Add a generator node
     AddGenerator {
         pos: (f32, f32),
-        mode: GeneratorMode,
+        mode: GeneratorNodeKind,
     },
     /// Connect `from` to `to`.
     /// Normal Node: An occupied port is overwritten.

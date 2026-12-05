@@ -2,7 +2,7 @@ use anyhow::Context as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::project::{MergeNodeKind, NodeAttrDiff, NodeId, WorkflowDiff, WorkflowDiffPayload};
+use crate::project::{MergeNodeKind, NodeId, WorkflowDiff};
 use crate::render::BlendMode;
 use crate::ui::components::{CheckBox, PopupButton, SelectOption, Text};
 
@@ -62,20 +62,13 @@ impl MergeMode {
         }
         if enabled {
             *self = Self::from_blend_mode(BlendMode::default(), cx);
-            Some(WorkflowDiff {
-                payload: WorkflowDiffPayload::NodeAttr(
-                    node_id,
-                    NodeAttrDiff::MergeMode(MergeNodeKind::LayerBlend(BlendMode::default())),
-                ),
-            })
+            Some(WorkflowDiff::MergeAttr(
+                node_id,
+                MergeNodeKind::LayerBlend(BlendMode::default()),
+            ))
         } else {
             *self = Self::Mixer;
-            Some(WorkflowDiff {
-                payload: WorkflowDiffPayload::NodeAttr(
-                    node_id,
-                    NodeAttrDiff::MergeMode(MergeNodeKind::Mixer),
-                ),
-            })
+            Some(WorkflowDiff::MergeAttr(node_id, MergeNodeKind::Mixer))
         }
     }
     fn from_blend_mode(blend_mode: BlendMode, cx: &mut Context<Inspector>) -> Self {
@@ -89,12 +82,8 @@ impl MergeMode {
                             let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
                                 return;
                             };
-                            let diff = WorkflowDiff {
-                                payload: WorkflowDiffPayload::NodeAttr(
-                                    node_id,
-                                    NodeAttrDiff::MergeMode(MergeNodeKind::LayerBlend(new)),
-                                ),
-                            };
+                            let diff =
+                                WorkflowDiff::MergeAttr(node_id, MergeNodeKind::LayerBlend(new));
                             let edit_state = this.edit_state.clone();
                             let id = cx.entity_id();
                             if let Err(e) =

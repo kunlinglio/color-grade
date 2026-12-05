@@ -1,8 +1,11 @@
+mod basic_tab;
+mod wheels_tab;
+
 use gpui_kit::*;
 
 use crate::color::aces_cct::ACES_WHITE_POINT;
 use crate::color::{PLANCKIAN_MAX_CCT, PLANCKIAN_MIN_CCT};
-use crate::project::NodeAttrDiff;
+use crate::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::ui::components::{SliderRange, SliderWithField};
 
 use super::{Inspector, new_slider_field};
@@ -18,90 +21,133 @@ pub(super) struct NormalPanel {
 
 impl NormalPanel {
     pub(super) fn new(
-        exposure: f32,
-        contrast: f32,
-        contrast_pivot: f32,
-        saturation: f32,
-        temperature: f32,
-        tint: f32,
+        attr: NormalNodeAttr,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {
         let temperature = new_slider_field(
             "Temperature",
-            temperature - ACES_WHITE_POINT.0 as f32,
+            attr.temperature - ACES_WHITE_POINT.0 as f32,
             SliderRange {
                 min: PLANCKIAN_MIN_CCT as f32 - ACES_WHITE_POINT.0 as f32,
                 max: PLANCKIAN_MAX_CCT as f32 - ACES_WHITE_POINT.0 as f32,
                 step: 1.0,
             },
             Some("K"),
-            |relative| NodeAttrDiff::Temperature(relative + ACES_WHITE_POINT.0 as f32),
+            |node_id, relative| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        temperature: Some(relative + ACES_WHITE_POINT.0 as f32),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
         let tint = new_slider_field(
             "Tint",
-            tint - ACES_WHITE_POINT.1 as f32,
+            attr.tint - ACES_WHITE_POINT.1 as f32,
             SliderRange {
                 min: -0.1,
                 max: 0.1,
                 step: 0.0001,
             },
             Some("Δuv"),
-            |relative| NodeAttrDiff::Tint(relative + ACES_WHITE_POINT.1 as f32),
+            |node_id, relative| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        tint: Some(relative + ACES_WHITE_POINT.1 as f32),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
         let exposure = new_slider_field(
             "Exposure",
-            exposure,
+            attr.exposure,
             SliderRange {
                 min: -5.0,
                 max: 5.0,
                 step: 0.01,
             },
             Some("ev"),
-            NodeAttrDiff::Exposure,
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        exposure: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
         let contrast = new_slider_field(
             "Contrast",
-            contrast,
+            attr.contrast,
             SliderRange {
                 min: 0.25,
                 max: 1.75,
                 step: 0.01,
             },
             None,
-            NodeAttrDiff::Contrast,
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        contrast: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
         let contrast_pivot = new_slider_field(
             "Contrast Pivot",
-            contrast_pivot,
+            attr.contrast_pivot,
             SliderRange {
                 min: 0.0,
                 max: 1.0,
                 step: 0.01,
             },
             None,
-            NodeAttrDiff::ContrastPivot,
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        contrast_pivot: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
         let saturation = new_slider_field(
             "Saturation",
-            saturation,
+            attr.saturation,
             SliderRange {
                 min: 0.0,
                 max: 2.0,
                 step: 0.01,
             },
             None,
-            NodeAttrDiff::Saturation,
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        saturation: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
             window,
             cx,
         );
@@ -117,28 +163,23 @@ impl NormalPanel {
 
     pub(super) fn sync(
         &mut self,
-        exposure: f32,
-        contrast: f32,
-        contrast_pivot: f32,
-        saturation: f32,
-        temperature: f32,
-        tint: f32,
+        attr: NormalNodeAttr,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
         self.exposure
-            .update(cx, |field, cx| field.set_value(exposure, window, cx));
+            .update(cx, |field, cx| field.set_value(attr.exposure, window, cx));
         self.contrast
-            .update(cx, |field, cx| field.set_value(contrast, window, cx));
+            .update(cx, |field, cx| field.set_value(attr.contrast, window, cx));
         self.contrast_pivot
-            .update(cx, |field, cx| field.set_value(contrast_pivot, window, cx));
+            .update(cx, |field, cx| field.set_value(attr.contrast_pivot, window, cx));
         self.saturation
-            .update(cx, |field, cx| field.set_value(saturation, window, cx));
+            .update(cx, |field, cx| field.set_value(attr.saturation, window, cx));
         self.temperature.update(cx, |field, cx| {
-            field.set_value(temperature - ACES_WHITE_POINT.0 as f32, window, cx)
+            field.set_value(attr.temperature - ACES_WHITE_POINT.0 as f32, window, cx)
         });
         self.tint.update(cx, |field, cx| {
-            field.set_value(tint - ACES_WHITE_POINT.1 as f32, window, cx)
+            field.set_value(attr.tint - ACES_WHITE_POINT.1 as f32, window, cx)
         });
     }
 

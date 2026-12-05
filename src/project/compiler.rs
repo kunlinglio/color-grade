@@ -3,7 +3,7 @@ use std::fmt;
 
 use anyhow::Context;
 
-use super::{GeneratorMode, NodeKind, Source, Workflow};
+use super::{GeneratorNodeKind, NodeKind, Source, Workflow};
 use crate::color::aces_cct::{ACES_WHITE_POINT, white_balance_matrix};
 use crate::project::workflow::MergeNodeKind;
 use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot};
@@ -565,54 +565,48 @@ impl<'workflow> Lowerer<'workflow> {
     fn lower_node(&mut self, node_index: usize) -> anyhow::Result<()> {
         let node = &self.workflow.nodes()[node_index];
         let output = match &node.kind {
-            NodeKind::Normal {
-                source,
-                exposure,
-                contrast,
-                contrast_pivot,
-                saturation,
-                temperature,
-                tint,
-            } => {
+            NodeKind::Normal { source, attr } => {
                 let mut current = self.value_of(source.expect("Normal source must be reachable"));
-                if *temperature != ACES_WHITE_POINT.0 as f32 || *tint != ACES_WHITE_POINT.1 as f32 {
+                if attr.temperature != ACES_WHITE_POINT.0 as f32
+                    || attr.tint != ACES_WHITE_POINT.1 as f32
+                {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::WhiteBalance {
-                            temperature: *temperature,
-                            tint: *tint,
-                            matrix: white_balance_matrix(*temperature, *tint),
+                            temperature: attr.temperature,
+                            tint: attr.tint,
+                            matrix: white_balance_matrix(attr.temperature, attr.tint),
                         }],
                         from: current,
                         to: output,
                     });
                     current = output;
                 }
-                if *exposure != 0.0 {
+                if attr.exposure != 0.0 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
-                        ops: vec![PointwiseOp::Exposure(*exposure)],
+                        ops: vec![PointwiseOp::Exposure(attr.exposure)],
                         from: current,
                         to: output,
                     });
                     current = output;
                 }
-                if *contrast != 1.0 {
+                if attr.contrast != 1.0 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Contrast {
-                            contrast: *contrast,
-                            pivot: *contrast_pivot,
+                            contrast: attr.contrast,
+                            pivot: attr.contrast_pivot,
                         }],
                         from: current,
                         to: output,
                     });
                     current = output;
                 }
-                if *saturation != 1.0 {
+                if attr.saturation != 1.0 {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
-                        ops: vec![PointwiseOp::Saturation(*saturation)],
+                        ops: vec![PointwiseOp::Saturation(attr.saturation)],
                         from: current,
                         to: output,
                     });
@@ -665,9 +659,9 @@ impl<'workflow> Lowerer<'workflow> {
                     output
                 }
             },
-            NodeKind::Generator { mode } => {
+            NodeKind::Generator { kind: mode } => {
                 let color = match *mode {
-                    GeneratorMode::Solid { color } => color,
+                    GeneratorNodeKind::Solid { color } => color,
                 };
                 let mut color = color.map(|channel| channel as f32 / u8::MAX as f32);
                 render::CompilerColorPipe::new().srgb_to_acescct(&mut color);

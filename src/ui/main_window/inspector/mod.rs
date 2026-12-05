@@ -11,7 +11,7 @@ use gpui_kit::*;
 use merge::MergePanel;
 use normal::NormalPanel;
 
-use crate::project::{NodeAttrDiff, NodeKind, WorkflowDiff, WorkflowDiffPayload};
+use crate::project::{NodeId, NodeKind, WorkflowDiff};
 use crate::ui::components::{SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
 
@@ -33,37 +33,11 @@ enum Panel {
 impl Panel {
     fn sync(&mut self, window: &mut Window, node_kind: NodeKind, cx: &mut Context<Inspector>) {
         match node_kind {
-            NodeKind::Normal {
-                exposure,
-                contrast,
-                contrast_pivot,
-                saturation,
-                temperature,
-                tint,
-                source: _,
-            } => {
+            NodeKind::Normal { attr, source: _ } => {
                 if let Panel::Normal(panel) = self {
-                    panel.sync(
-                        exposure,
-                        contrast,
-                        contrast_pivot,
-                        saturation,
-                        temperature,
-                        tint,
-                        cx,
-                        window,
-                    );
+                    panel.sync(attr, cx, window);
                 } else {
-                    *self = Panel::Normal(NormalPanel::new(
-                        exposure,
-                        contrast,
-                        contrast_pivot,
-                        saturation,
-                        temperature,
-                        tint,
-                        cx,
-                        window,
-                    ));
+                    *self = Panel::Normal(NormalPanel::new(attr, cx, window));
                 }
             }
             NodeKind::Merge { kind, .. } => {
@@ -73,7 +47,7 @@ impl Panel {
                     *self = Panel::Merge(MergePanel::new(&kind, cx));
                 }
             }
-            NodeKind::Generator { mode } => {
+            NodeKind::Generator { kind: mode } => {
                 if let Panel::Generator(panel) = self {
                     panel.sync(mode, cx, window);
                 } else {
@@ -199,7 +173,7 @@ fn new_slider_field(
     value: f32,
     range: SliderRange,
     unit: Option<&'static str>,
-    on_diff: impl Fn(f32) -> NodeAttrDiff + 'static,
+    on_diff: impl Fn(NodeId, f32) -> WorkflowDiff + 'static,
     window: &mut Window,
     cx: &mut Context<Inspector>,
 ) -> Entity<SliderWithField> {
@@ -215,9 +189,7 @@ fn new_slider_field(
                         let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
                             return;
                         };
-                        let diff = WorkflowDiff {
-                            payload: WorkflowDiffPayload::NodeAttr(node_id, on_diff(value)),
-                        };
+                        let diff = on_diff(node_id, value);
                         let edit_state = this.edit_state.clone();
                         let id = cx.entity_id();
                         if let Err(e) = edit_state.update(cx, |this, cx| this.update(diff, id, cx))

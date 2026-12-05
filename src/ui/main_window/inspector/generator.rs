@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use crate::project::{GeneratorMode, NodeAttrDiff};
+use crate::project::{GeneratorNodeKind, WorkflowDiff};
 use crate::ui::components::{SliderRange, SliderWithField};
 
 use super::{Inspector, new_slider_field};
 
 pub(super) struct GeneratorPanel {
-    /// To make slider call back get full color for sync
-    color: Rc<Cell<[u8; 4]>>,
+    /// Keep the full kind so a slider callback can rebuild the whole value.
+    current: Rc<Cell<GeneratorNodeKind>>,
     red_slider: Entity<SliderWithField>,
     green_slider: Entity<SliderWithField>,
     blue_slider: Entity<SliderWithField>,
@@ -18,15 +18,11 @@ pub(super) struct GeneratorPanel {
 
 impl GeneratorPanel {
     pub(super) fn new(
-        mode: GeneratorMode,
+        kind: GeneratorNodeKind,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {
-        let color = match mode {
-            GeneratorMode::Solid { color } => color,
-        };
-
-        let shared = Rc::new(Cell::new(color));
+        let shared = Rc::new(Cell::new(kind));
         let mut make = |channel: usize, label: &'static str, value: u8| {
             let shared = shared.clone();
             new_slider_field(
@@ -38,21 +34,25 @@ impl GeneratorPanel {
                     step: 1.0,
                 },
                 None,
-                move |value| {
-                    let mut color = shared.get();
+                move |node_id, value| {
+                    let mut kind = shared.get();
+                    let GeneratorNodeKind::Solid { color } = &mut kind;
                     color[channel] = value.round().clamp(0.0, 255.0) as u8;
-                    shared.set(color);
-                    NodeAttrDiff::GeneratorColor { new_color: color }
+                    shared.set(kind);
+                    WorkflowDiff::GeneratorAttr(node_id, kind)
                 },
                 window,
                 cx,
             )
         };
+        let color = match kind {
+            GeneratorNodeKind::Solid { color } => color,
+        };
         let red_slider = make(0, "Red", color[0]);
         let green_slider = make(1, "Green", color[1]);
         let blue_slider = make(2, "Blue", color[2]);
         Self {
-            color: shared,
+            current: shared,
             red_slider,
             green_slider,
             blue_slider,
@@ -61,14 +61,14 @@ impl GeneratorPanel {
 
     pub(super) fn sync(
         &mut self,
-        mode: GeneratorMode,
+        kind: GeneratorNodeKind,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
-        let color = match mode {
-            GeneratorMode::Solid { color } => color,
+        self.current.set(kind);
+        let color = match kind {
+            GeneratorNodeKind::Solid { color } => color,
         };
-        self.color.set(color);
         self.red_slider
             .update(cx, |field, cx| field.set_value(color[0] as f32, window, cx));
         self.green_slider

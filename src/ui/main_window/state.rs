@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{Context, EntityId, EventEmitter};
 
 use crate::media::Media;
-use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff, WorkflowDiffPayload};
+use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
 use crate::trace::TraceEvent;
 
 /// A edit state shared by multiple panel inside mainwindow.
@@ -77,12 +77,14 @@ impl EditState {
             EditState::Opened { client, .. } => {
                 let trace = TraceEvent::new("Subsequent Render");
                 client.update_workflow(diff, trace)?;
-                match diff.payload {
-                    WorkflowDiffPayload::NodeAttr(..) => {
+                match diff {
+                    WorkflowDiff::NormalAttr(..)
+                    | WorkflowDiff::MergeAttr(..)
+                    | WorkflowDiff::GeneratorAttr(..) => {
                         cx.emit(NodeAttrChanged { origin });
                     }
-                    WorkflowDiffPayload::NodePos(..) => cx.emit(NodePosChanged { origin }),
-                    WorkflowDiffPayload::Topology(_) => {
+                    WorkflowDiff::NodePos(..) => cx.emit(NodePosChanged { origin }),
+                    WorkflowDiff::Topology(_) => {
                         cx.emit(WorkflowTopoChanged { origin });
                     }
                 }

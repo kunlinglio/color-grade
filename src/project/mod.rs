@@ -7,6 +7,6 @@ pub use open_progress::{OpenProgress, OpenStage};
 pub use runtime::{ProjectRuntime, ProjectRuntimeHandler, ProjectRuntimeThread};
 pub use session::SessionClient;
 pub use workflow::{
-    EdgeTarget, GeneratorMode, MergeNodeKind, Node, NodeAttrDiff, NodeId, NodeKind, Source,
-    Workflow, WorkflowDiff, WorkflowDiffPayload, WorkflowTopoChange,
+    EdgeTarget, GeneratorNodeKind, MergeNodeKind, Node, NodeId, NodeKind, NormalNodeAttr,
+    NormalNodeAttrDiff, Source, Workflow, WorkflowDiff, WorkflowTopoDiff,
 };
