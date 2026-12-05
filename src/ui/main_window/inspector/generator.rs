@@ -77,11 +77,17 @@ impl GeneratorPanel {
             .update(cx, |field, cx| field.set_value(color[2] as f32, window, cx));
     }
 
-    pub(super) fn render(&self) -> impl IntoIterator<Item = AnyElement> {
-        [
-            self.red_slider.clone().into_any_element(),
-            self.green_slider.clone().into_any_element(),
-            self.blue_slider.clone().into_any_element(),
-        ]
+    pub(super) fn render(
+        &self,
+        _father: WeakEntity<Inspector>,
+    ) -> (Option<AnyElement>, Vec<AnyElement>) {
+        (
+            None,
+            vec![
+                self.red_slider.clone().into_any_element(),
+                self.green_slider.clone().into_any_element(),
+                self.blue_slider.clone().into_any_element(),
+            ],
+        )
     }
 }

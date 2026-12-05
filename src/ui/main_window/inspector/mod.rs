@@ -56,6 +56,25 @@ impl Panel {
             }
         }
     }
+    fn render(&self, father: WeakEntity<Inspector>) -> (Option<AnyElement>, Vec<AnyElement>) {
+        match self {
+            Panel::Empty => (
+                None,
+                vec![
+                    div()
+                        .flex_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(Text::new("Select a Node to Enable Inspector").content())
+                        .into_any_element(),
+                ],
+            ),
+            Panel::Normal(panel) => panel.render(father),
+            Panel::Merge(panel) => panel.render(father),
+            Panel::Generator(panel) => panel.render(father),
+        }
+    }
 }
 
 impl Inspector {
@@ -122,36 +141,24 @@ impl Inspector {
 impl Render for Inspector {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
+        let (header, content) = self.panel.render(this.clone());
+
         div()
             .v_flex()
             .size_full()
             .p_1()
-            .gap_1()
             .child(panel_header().child(Text::new("Inspector").title()))
+            .when_some(header, |div, header| div.child(header))
             .child(
                 // container for items
                 div()
                     .size_full()
                     .gap_2()
                     .p_2()
+                    .pt_0()
                     .v_flex()
                     .overflow_y_scrollbar()
-                    .map(|container| match &self.panel {
-                        Panel::Empty => container
-                            .justify_center()
-                            .items_center()
-                            .child(Text::new("Select a Node to Enable Inspector").content())
-                            .into_any_element(),
-                        Panel::Normal(panel) => {
-                            container.children(panel.render()).into_any_element()
-                        }
-                        Panel::Merge(panel) => container
-                            .children(panel.render(this.clone()))
-                            .into_any_element(),
-                        Panel::Generator(panel) => {
-                            container.children(panel.render()).into_any_element()
-                        }
-                    }),
+                    .children(content),
             )
     }
 }

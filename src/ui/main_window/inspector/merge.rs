@@ -131,7 +131,7 @@ impl MergePanel {
     pub(super) fn render(
         &self,
         father: WeakEntity<Inspector>,
-    ) -> impl IntoIterator<Item = AnyElement> {
+    ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let layer_blend_row = single_line_item(
             "Use Layer Blender",
             CheckBox::new("use-layer-blende-mode")
@@ -168,14 +168,11 @@ impl MergePanel {
                     );
                 }),
         );
-        let layer_blend_row = layer_blend_row.into_any_element();
-        let mode_row = match &self.mode {
-            // No more options for Mixer, so no more items
-            MergeMode::Mixer => None,
-            MergeMode::LayerBlend { blend_mode } => {
-                Some(single_line_item("Blende Mode", blend_mode.clone()).into_any_element())
-            }
-        };
-        std::iter::once(layer_blend_row).chain(mode_row)
+        let mut content = vec![layer_blend_row.into_any_element()];
+        if let MergeMode::LayerBlend { blend_mode } = &self.mode {
+            content.push(single_line_item("Blende Mode", blend_mode.clone()).into_any_element());
+        }
+        // No more options for Mixer
+        (None, content)
     }
 }
