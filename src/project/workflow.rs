@@ -436,11 +436,13 @@ impl Workflow {
             .graph
             .index_of(id)
             .with_context(|| format!("Cannot delete node {id}: node does not exist"))?;
-        // Only try to heal normal node
+        // Try to heal node
         let heal = match &self.nodes[index].kind {
-            NodeKind::Normal { source, .. } => source.filter(|source| *source != Source::Node(id)),
-            _ => None,
-        };
+            NodeKind::Normal { source, .. } => *source,
+            NodeKind::Merge { sources, .. } => sources.iter().flatten().copied().next(),
+            NodeKind::Generator { .. } => None,
+        }
+        .filter(|source| *source != Source::Node(id));
 
         for node in &mut self.nodes {
             for slot in node.kind.source_slots_mut() {

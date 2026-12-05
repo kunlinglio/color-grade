@@ -2,8 +2,7 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
-use gpui_kit::component::*;
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::color::hsv;
@@ -13,10 +12,15 @@ use crate::ui::get_theme;
 use super::ResizeSensitive;
 
 const BACKGROUND_SIZE: usize = 512;
+const DRAG_SENSITIVITY: f32 = 0.25;
 
 /// Since GPUI does not support draw circle gradient.
 /// We draw it once and reuseit during the whole process life span.
 static BACKGROUND: OnceLock<Arc<RenderImage>> = OnceLock::new();
+
+struct WheelDrag {
+    source: SharedString,
+}
 
 pub struct ColorWheel {
     id: SharedString,
@@ -26,15 +30,21 @@ pub struct ColorWheel {
     bounds: Option<Bounds<Pixels>>,
     background: Arc<RenderImage>,
     on_change: Option<Rc<dyn Fn([f32; 2], &mut Window, &mut App)>>,
+
+    // Stats for drag
+    /// Cursor position of the previous drag move, used to accumulate deltas.
+    last_cursor: Option<Point<Pixels>>,
 }
 
 impl ColorWheel {
     pub fn new(id: impl Into<SharedString>, initial: [f32; 2], _cx: &mut Context<Self>) -> Self {
-        let background = BACKGROUND.get_or_init(|| draw_background()).clone();
+        let background = BACKGROUND.get_or_init(draw_background).clone();
+        let value = clamp(initial);
         Self {
             id: id.into(),
-            value: initial,
+            value,
             dragging: false,
+            last_cursor: None,
             bounds: None,
             background,
             on_change: None,
@@ -42,29 +52,42 @@ impl ColorWheel {
     }
 
     pub fn set_value(&mut self, value: [f32; 2], cx: &mut Context<Self>) {
-        let value = clamp(value);
-        if self.value != value {
-            self.value = value;
+        let clamp = clamp(value);
+        if self.value != clamp {
+            self.value = clamp;
             cx.notify();
         }
     }
 
-    fn update_from_position(
+    fn update_from_drag(
         &mut self,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(bounds) = self.bounds else { return };
-        let radius_on_screen = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
-        if radius_on_screen <= 0.0 {
+        let Some(bounds) = self.bounds else {
+            return;
+        };
+        let radius = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
+        if radius <= 0.0 {
             return;
         }
-        let center = bounds.center();
+
+        // First move of a gesture only records the origin of the delta.
+        let Some(last_cursor) = self.last_cursor else {
+            self.last_cursor = Some(position);
+            self.dragging = true;
+            cx.notify();
+            return;
+        };
+        self.last_cursor = Some(position);
+
+        let delta = position - last_cursor;
         let value = clamp([
-            f32::from(position.x - center.x) / radius_on_screen,
-            f32::from(position.y - center.y) / radius_on_screen,
+            self.value[0] + f32::from(delta.x) / radius * DRAG_SENSITIVITY,
+            self.value[1] + f32::from(delta.y) / radius * DRAG_SENSITIVITY,
         ]);
+
         if value != self.value {
             self.value = value;
             if let Some(on_change) = &self.on_change {
@@ -80,17 +103,22 @@ impl ColorWheel {
     }
 }
 
-#[derive(Clone)]
-struct WheelDrag;
-
 impl Render for ColorWheel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
         let this = cx.weak_entity();
+        let drag = WheelDrag {
+            source: self.id.clone(),
+        };
+        let value = self.value;
+
         div()
             .id(format!("color-wheel-{}", self.id))
+            .cursor_pointer()
+            .size_full()
             .child(
                 ResizeSensitive::new()
+                    .size_full()
                     .on_resize(move |bounds, _window, cx| {
                         log_if_err!(
                             this.update(cx, |this, cx| {
@@ -99,43 +127,79 @@ impl Render for ColorWheel {
                                     cx.notify();
                                 }
                             })
-                            .context("Failed to update bounds size for ColorWheel")
+                            .context("Failed to update bounds of ColorWheel")
                         );
                     })
-                    .child(img(self.background.clone()).size_full())
-                    .when_some(self.bounds.map(|b| b.size), |this, size| {
-                        // Point
-                        let radius = f32::from(size.width.min(size.height)) / 2.0;
-                        let x = f32::from(size.width) / 2.0 + self.value[0] * radius;
-                        let y = f32::from(size.height) / 2.0 + self.value[1] * radius;
-                        this.child(
-                            div()
-                                .absolute()
-                                .left(px(x - 6.0))
-                                .top(px(y - 6.0))
-                                .size(px(12.0))
-                                .rounded_full()
-                                .border_2()
-                                .border_color(rgb(0x000000)),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .child(img(self.background.clone()).size_full())
+                            .when_some(self.bounds.map(|bounds| bounds.size), |this, size| {
+                                // The handler
+                                const HANDLE_SIZE: f32 = 8.0;
+
+                                let radius = f32::from(size.width.min(size.height)) / 2.0;
+                                let x = f32::from(size.width) / 2.0 + value[0] * radius;
+                                let y = f32::from(size.height) / 2.0 + value[1] * radius;
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .left(px(x - HANDLE_SIZE / 2.0))
+                                        .top(px(y - HANDLE_SIZE / 2.0))
+                                        .size(px(HANDLE_SIZE))
+                                        .bg(white())
+                                        .rounded_full()
+                                        .shadow_md(),
+                                )
+                            })
+                            // Reference lines
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .left(relative(0.5))
+                                            .top_0()
+                                            .w(px(1.))
+                                            .h_full()
+                                            .bg(rgba(0xffffff55)),
+                                    )
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(relative(0.5))
+                                            .left_0()
+                                            .h(px(1.))
+                                            .w_full()
+                                            .bg(rgba(0xffffff55)),
+                                    ),
+                            ),
+                    ),
             )
-            .on_drag(WheelDrag, |_id, _point, _window, cx| cx.new(|_| Empty))
+            .on_drag(drag, |_id, _point, _window, cx| cx.new(|_| Empty))
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<WheelDrag>, window, cx| {
-                    this.update_from_position(event.event.position, window, cx);
+                    if event.drag(cx).source != this.id {
+                        return;
+                    }
+                    this.update_from_drag(event.event.position, window, cx);
                 }),
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _event, _window, cx| {
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    this.last_cursor = None;
                     this.dragging = false;
                     cx.notify();
                 }),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _e: &MouseUpEvent, _window, cx| {
+                cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
+                    this.last_cursor = None;
                     this.dragging = false;
                     cx.notify();
                 }),
@@ -158,7 +222,8 @@ fn draw_background() -> Arc<RenderImage> {
                 image::Rgba([0, 0, 0, 0])
             } else {
                 let (h, s) = hsv::offset_to_hue_sat([x, y]);
-                let [r, g, b] = hsv::hsv_to_rgb(h, s, 1.0);
+                let v = wheel_value(radius);
+                let [r, g, b] = hsv::hsv_to_rgb(h, s, v);
                 // Anti-alias
                 let alpha = ((1.0 - radius) * HALF).clamp(0.0, 1.0);
                 image::Rgba([
@@ -178,6 +243,7 @@ fn draw_background() -> Arc<RenderImage> {
     res
 }
 
+#[inline(always)]
 fn clamp(v: [f32; 2]) -> [f32; 2] {
     let len = (v[0] * v[0] + v[1] * v[1]).sqrt();
     if len > 1.0 {
@@ -185,4 +251,11 @@ fn clamp(v: [f32; 2]) -> [f32; 2] {
     } else {
         v
     }
+}
+
+#[inline(always)]
+fn wheel_value(radius: f32) -> f32 {
+    const MIN: f32 = 0.65;
+    const GAMMA: f32 = 4.0;
+    MIN + (1.0 - MIN) * radius.clamp(0.0, 1.0).powf(GAMMA)
 }
