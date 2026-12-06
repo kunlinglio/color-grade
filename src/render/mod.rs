@@ -5,11 +5,13 @@ mod render_backend;
 mod render_list;
 mod scalar_backend;
 mod scheduler;
+mod transform;
 
 pub use cpu_color_pipe::CompilerColorPipe;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
 pub use render_list::{BlendMode, BrightnessMask, Generator, Op, PointwiseOp, RenderList, Slot};
 pub use scheduler::{FrameStream, Scheduler};
+pub use transform::{CropRect, MediaTransform, Rotation};
 
 use std::sync::Arc;
 

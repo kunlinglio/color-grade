@@ -1,6 +1,6 @@
 use xxhash_rust::xxh3::xxh3_64;
 
-use super::{BlendMode, Generator, PointwiseOp, RenderedFrame};
+use super::{BlendMode, Generator, MediaTransform, PointwiseOp, RenderedFrame};
 use crate::color::{aces_cct, display_p3};
 use crate::media::DecodedImage;
 use crate::render::BrightnessMask;
@@ -38,6 +38,26 @@ impl CPUFrame {
                 .collect(),
             width,
             height,
+        }
+    }
+}
+
+/// Gather one tile of output pixels from the source, applying the geometric
+/// transform while converting u16 -> f32.
+pub(super) fn gather_tile(
+    tile: &mut [f32],
+    start_row: usize,
+    out_w: usize,
+    src: &[u16],
+    transform: &MediaTransform,
+    in_w: usize,
+    in_h: usize,
+) {
+    for (i, px) in tile.chunks_exact_mut(4).enumerate() {
+        let (in_x, in_y) = transform.map(i % out_w, start_row + i / out_w, in_w, in_h);
+        let in_index = (in_y * in_w + in_x) * 4;
+        for channel in 0..4 {
+            px[channel] = src[in_index + channel] as f32 / u16::MAX as f32;
         }
     }
 }

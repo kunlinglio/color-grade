@@ -5,8 +5,8 @@ use crate::media::DecodedImage;
 use crate::project::OpenProgress;
 use crate::trace::TraceEvent;
 
-use super::RenderedFrame;
 use super::render_list::RenderList;
+use super::{MediaTransform, RenderedFrame};
 
 #[derive(Clone)]
 pub struct ScopeGraph {
@@ -17,12 +17,14 @@ pub struct ScopeGraph {
 }
 
 pub trait RenderBackend: Send + Sync {
-    /// Run the input (source -> working space) transform once for a decoded image.
+    /// Run the input (source -> working space) transform once for a decoded image,
+    /// applying the given geometric transform first.
     /// Returns a trace of the prepare pipeline for latency reporting.
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: &OpenProgress,
+        transform: &MediaTransform,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, TraceEvent);
 
     /// Render a full size picture for monitor using passed RenderList,

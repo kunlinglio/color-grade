@@ -179,15 +179,17 @@ impl Library {
             },
         );
         let this = cx.weak_entity();
-        let sort_popup = cx.new(|_cx| {
-            PopupButton::new("library-sort-by", Some(MediaSortBy::Path))
+        let sort_popup = cx.new(|cx| {
+            let mut button = PopupButton::new("library-sort-by")
                 .override_icon(IconName::ArrowDownUp)
                 .on_select_changed(move |sort_by, _window, app| {
                     log_if_err!(this.update(app, |this, cx| {
                         this.change_sort_by(sort_by);
                         cx.notify();
                     }));
-                })
+                });
+            button.set_selected(Some(MediaSortBy::Path), cx);
+            button
         });
         Library {
             media_list: MediaList::new(Vec::new(), MediaSortBy::Path),

@@ -8,6 +8,7 @@ use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::media::Media;
+use crate::render::MediaTransform;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 
 use super::{Inspector, Panel};
@@ -44,17 +45,28 @@ pub(super) struct MediaPanel {
 }
 
 impl MediaPanel {
-    pub(super) fn new(media: Arc<Media>) -> Self {
+    pub(super) fn new(
+        media: Arc<Media>,
+        transform: MediaTransform,
+        cx: &mut Context<Inspector>,
+        window: &mut Window,
+    ) -> Self {
         Self {
             active: TabTag::Info,
             info: InfoTab::new(media.clone()),
-            transform: TransformTab::new(media),
+            transform: TransformTab::new(media, transform, cx, window),
         }
     }
 
-    pub(super) fn sync(&mut self, media: Arc<Media>) {
+    pub(super) fn sync(
+        &mut self,
+        media: Arc<Media>,
+        transform: MediaTransform,
+        cx: &mut Context<Inspector>,
+        window: &mut Window,
+    ) {
         self.info.sync(media.clone());
-        self.transform.sync(media);
+        self.transform.sync(media, transform, cx, window);
     }
 
     pub(super) fn render(
@@ -68,17 +80,22 @@ impl MediaPanel {
             .w_full()
             .flex()
             .justify_center()
-            .child(HorizontalSelect::<TabTag>::new().select(current).on_select(
-                move |tag, _window, app| {
-                    log_if_err!(father.update(app, |this, cx| {
-                        let Panel::MediaInfo(panel) = &mut this.panel else {
-                            return;
-                        };
-                        panel.active = tag;
-                        cx.notify();
-                    }));
-                },
-            ))
+            .child(
+                HorizontalSelect::<TabTag>::new()
+                    .select(current)
+                    .on_select({
+                        let father = father.clone();
+                        move |tag, _window, app| {
+                            log_if_err!(father.update(app, |this, cx| {
+                                let Panel::MediaInfo(panel) = &mut this.panel else {
+                                    return;
+                                };
+                                panel.active = tag;
+                                cx.notify();
+                            }));
+                        }
+                    }),
+            )
             .into_any_element();
         let content: Vec<AnyElement> = match current {
             TabTag::Info => self.info.render().into_iter().collect(),

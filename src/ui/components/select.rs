@@ -168,9 +168,9 @@ pub struct PopupButton<T: SelectOption> {
 }
 
 impl<T: SelectOption> PopupButton<T> {
-    pub fn new(id: impl Into<ElementId>, selected: Option<T>) -> Self {
+    pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
-            selected,
+            selected: None,
             open: false,
             on_select_changed: None,
             style: StyleRefinement::default(),

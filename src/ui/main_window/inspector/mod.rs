@@ -17,6 +17,7 @@ use normal::NormalPanel;
 
 use crate::media::Media;
 use crate::project::{NodeId, NodeKind, WorkflowDiff};
+use crate::render::MediaTransform;
 use crate::ui::components::{SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
 
@@ -61,11 +62,17 @@ impl Panel {
             }
         }
     }
-    fn sync_media(&mut self, media: Arc<Media>) {
+    fn sync_media(
+        &mut self,
+        media: Arc<Media>,
+        transform: MediaTransform,
+        window: &mut Window,
+        cx: &mut Context<Inspector>,
+    ) {
         if let Panel::MediaInfo(panel) = self {
-            panel.sync(media);
+            panel.sync(media, transform, cx, window);
         } else {
-            *self = Panel::MediaInfo(MediaPanel::new(media));
+            *self = Panel::MediaInfo(MediaPanel::new(media, transform, cx, window));
         }
     }
     fn render(&self, father: WeakEntity<Inspector>) -> (Option<AnyElement>, Vec<AnyElement>) {
@@ -138,7 +145,10 @@ impl Inspector {
         };
         let Some(node_id) = self.edit_state.read(cx).get_selected_node() else {
             match self.edit_state.read(cx).get_selected_media() {
-                Some(media) => self.panel.sync_media(media),
+                Some(media) => {
+                    let transform = self.edit_state.read(cx).get_transform().unwrap_or_default();
+                    self.panel.sync_media(media, transform, window, cx);
+                }
                 None => self.panel = Panel::Empty,
             }
             cx.notify();
@@ -205,7 +215,7 @@ fn single_line_item(
         .flex()
         .justify_between()
         .gap_2()
-        .py_0p5()
+        .py_1()
         .child(Text::new(name).content())
         .child(component)
 }

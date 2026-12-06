@@ -7,7 +7,7 @@ use super::cpu_kernel::{self, CPUFrame};
 use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
-use super::{BackendFrame, RenderedFrame};
+use super::{BackendFrame, MediaTransform, RenderedFrame};
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
 use crate::trace::TraceEvent;
@@ -167,21 +167,36 @@ impl RenderBackend for ScalarBackend {
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: &OpenProgress,
+        transform: &MediaTransform,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, TraceEvent) {
+        let (in_w, in_h) = from.size();
+        let (width, height) = transform.output_size(in_w, in_h);
+        let src = from.rgba();
         let mut event = TraceEvent::new("Prepare");
-        progress.begin(OpenStage::Preparing, 3);
+        if let Some(progress) = progress {
+            progress.begin(OpenStage::Preparing, 3);
+        }
         event.set_param("backend", "scalar");
-        event.set_param("image_w", from.size().0);
-        event.set_param("image_h", from.size().1);
-        let mut source = CPUFrame::from_frame(&from);
-        progress.tick();
-        event.mark("Convert");
-        self.color_pipe.apply_input(&mut source.rgba, from.icc());
-        progress.tick();
+        event.set_param("image_w", width);
+        event.set_param("image_h", height);
+        let mut res = CPUFrame::new(width, height);
+        for (out_y, row) in res.rgba.chunks_exact_mut(width * 4).enumerate() {
+            cpu_kernel::gather_tile(row, out_y, width, src, transform, in_w, in_h);
+        }
+        if let Some(progress) = progress {
+            progress.tick();
+        }
+        event.mark("Gather & convert");
+        self.color_pipe.apply_input(&mut res.rgba, from.icc());
+        if let Some(progress) = progress {
+            progress.tick();
+        }
         event.mark("Input transform");
-        progress.tick();
-        (BackendFrame::new(source), event)
+        if let Some(progress) = progress {
+            progress.tick();
+        }
+        (BackendFrame::new(res), event)
     }
 
     fn handle_render(

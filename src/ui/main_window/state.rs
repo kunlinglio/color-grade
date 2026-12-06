@@ -4,6 +4,7 @@ use gpui_kit::{Context, EntityId, EventEmitter};
 
 use crate::media::Media;
 use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
+use crate::render::MediaTransform;
 use crate::trace::TraceEvent;
 
 /// A edit state shared by multiple panel inside mainwindow.
@@ -43,6 +44,13 @@ impl EditState {
     pub fn get_workflow(&self) -> Option<&Workflow> {
         if let EditState::Opened { client, .. } = self {
             Some(client.get_workflow())
+        } else {
+            None
+        }
+    }
+    pub fn get_transform(&self) -> Option<MediaTransform> {
+        if let EditState::Opened { client, .. } = self {
+            Some(client.get_transform())
         } else {
             None
         }
@@ -88,6 +96,16 @@ impl EditState {
                         cx.emit(WorkflowTopoChanged { origin });
                     }
                 }
+                Ok(())
+            }
+        }
+    }
+    pub fn update_transform(&mut self, transform: MediaTransform) -> anyhow::Result<()> {
+        match self {
+            EditState::Empty => anyhow::bail!("No media opened"),
+            EditState::Opened { client, .. } => {
+                let trace = TraceEvent::new("Transform Render");
+                client.update_transform(transform, trace)?;
                 Ok(())
             }
         }

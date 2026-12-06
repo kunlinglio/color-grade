@@ -10,7 +10,9 @@ use zstd::bulk::{Compressor, Decompressor};
 
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
-use super::{BackendFrame, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use super::{
+    BackendFrame, MediaTransform, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
+};
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
 use crate::settings::get_settings;
@@ -306,119 +308,91 @@ impl RenderBackend for CPUBackend {
     fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
-        progress: &OpenProgress,
+        transform: &MediaTransform,
+        progress: Option<&OpenProgress>,
     ) -> (BackendFrame, TraceEvent) {
-        let (width, height) = from.size();
-        let chunk_rows = self.rows_per_tile(width, height);
-        let tile_len = chunk_rows * width * 4;
+        let (in_w, in_h) = from.size();
+        let (width, height) = transform.output_size(in_w, in_h);
         let color_pipe = &self.color_pipe;
         let icc = from.icc();
-        let tile_count = from.rgba().len().div_ceil(tile_len);
+        let src = from.rgba();
 
-        let (source, event) = match get_settings()
-            .memory_expectation
-            .source_cache_compression_level()
-        {
-            Some(level) => {
-                progress.begin(OpenStage::Preparing, tile_count as u32 * 2);
+        if let Some(progress) = progress {
+            progress.begin(OpenStage::Preparing, 1);
+        }
 
-                let prepare_begin = Instant::now();
-                let (chunks, mut event) = self.thread_pool.install(|| {
-                    let prepared = from
-                        .rgba()
-                        .par_chunks(tile_len)
-                        .map(|src| {
-                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
-                            event.mark("Pool wait");
-                            let mut tile = vec![0.0f32; src.len()];
-                            for (dst, &value) in tile.iter_mut().zip(src) {
-                                *dst = value as f32 / u16::MAX as f32;
-                            }
-                            event.mark("Data Convert");
+        let mut event = TraceEvent::new("Prepare");
+        event.set_param("backend", "cpu");
+        event.set_param("image_w", width);
+        event.set_param("image_h", height);
 
-                            color_pipe.apply_input(&mut tile, icc);
-                            event.mark("Input transform");
-                            progress.tick();
+        let chunk_rows = self.rows_per_tile(width, height);
+        let tile_len = chunk_rows * width * 4;
+        let tile_count = height.div_ceil(chunk_rows);
 
-                            let mut compressor =
-                                Compressor::new(level).expect("create zstd compressor");
-                            let mut data = compressor
-                                .compress(cast_slice(&tile))
-                                .expect("compress source chunk");
-                            data.shrink_to_fit();
-                            event.mark("Compress");
-                            progress.tick();
-
-                            (
+        let source =
+            match get_settings()
+                .memory_expectation
+                .source_cache_compression_level()
+            {
+                Some(level) => {
+                    let chunks = self.thread_pool.install(|| {
+                        (0..tile_count)
+                            .into_par_iter()
+                            .map(|tile_idx| {
+                                let start_row = tile_idx * chunk_rows;
+                                let rows = chunk_rows.min(height - start_row);
+                                let mut tile = vec![0.0f32; rows * width * 4];
+                                cpu_kernel::gather_tile(
+                                    &mut tile, start_row, width, src, transform, in_w, in_h,
+                                );
+                                color_pipe.apply_input(&mut tile, icc);
+                                let mut compressor =
+                                    Compressor::new(level).expect("create zstd compressor");
+                                let mut data = compressor
+                                    .compress(cast_slice(&tile))
+                                    .expect("compress source chunk");
+                                data.shrink_to_fit();
                                 SourceChunk {
                                     len: tile.len(),
                                     data,
-                                },
-                                event,
-                            )
-                        })
-                        .collect::<Vec<_>>();
-
-                    let mut event = prepared
-                        .iter()
-                        .max_by_key(|(_, event)| event.total())
-                        .map(|(_, event)| event.clone())
-                        .expect("at least one source chunk");
-                    event.set_param("chunk_count", tile_count);
-                    let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
-                    (chunks, event)
-                });
-                event.set_param("backend", "cpu");
-                event.set_param("variant", "compressed");
-                event.set_param("compression", level);
-                (
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    });
+                    event.set_param("variant", "compressed");
+                    event.set_param("compression", level);
                     PreparedSource::Compressed(CompressedSource {
                         compression_level: level,
                         width,
                         height,
                         chunk_rows,
                         chunks,
-                    }),
-                    event,
-                )
-            }
-            // Keep the whole working-space frame in memory.
-            None => {
-                progress.begin(OpenStage::Preparing, tile_count as u32);
+                    })
+                }
+                None => {
+                    let mut frame = CPUFrame::new(width, height);
+                    self.thread_pool.install(|| {
+                        frame.rgba.par_chunks_mut(tile_len).enumerate().for_each(
+                            |(tile_idx, tile)| {
+                                let start_row = tile_idx * chunk_rows;
+                                cpu_kernel::gather_tile(
+                                    tile, start_row, width, src, transform, in_w, in_h,
+                                );
+                                color_pipe.apply_input(tile, icc);
+                            },
+                        );
+                    });
+                    event.set_param("variant", "plain");
+                    PreparedSource::Plain(frame)
+                }
+            };
 
-                let mut frame = CPUFrame::new(width, height);
-                let prepare_begin = Instant::now();
-                let mut event = self.thread_pool.install(|| {
-                    frame
-                        .rgba
-                        .par_chunks_mut(tile_len)
-                        .zip(from.rgba().par_chunks(tile_len))
-                        .map(|(dst, src)| {
-                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
-                            event.mark("Pool wait");
-                            for (dst, &value) in dst.iter_mut().zip(src) {
-                                *dst = value as f32 / u16::MAX as f32;
-                            }
-                            event.mark("Convert");
-                            color_pipe.apply_input(dst, icc);
-                            event.mark("Input transform");
-                            progress.tick();
-                            event
-                        })
-                        .max_by_key(|event| event.total())
-                        .expect("at least one source chunk")
-                });
-                event.set_param("backend", "cpu");
-                event.set_param("variant", "plain");
-                event.set_param("chunk_count", from.rgba().len().div_ceil(tile_len));
-                (PreparedSource::Plain(frame), event)
-            }
-        };
-
-        let mut event = event;
+        if let Some(progress) = progress {
+            progress.tick();
+        }
         event.set_param("threads", self.thread_pool.current_num_threads());
-        event.set_param("image_w", width);
-        event.set_param("image_h", height);
+        event.mark("Prepare source");
         (BackendFrame::new(source), event)
     }
 

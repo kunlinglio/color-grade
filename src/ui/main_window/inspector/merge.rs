@@ -73,8 +73,8 @@ impl MergeMode {
     }
     fn from_blend_mode(blend_mode: BlendMode, cx: &mut Context<Inspector>) -> Self {
         let this = cx.weak_entity();
-        let blend_mode = cx.new(|_cx| {
-            PopupButton::new("merge-blend-mode", Some(blend_mode))
+        let blend_mode = cx.new(|cx| {
+            let mut button = PopupButton::new("merge-blend-mode")
                 .min_width(px(135.))
                 .on_select_changed(move |new, window, app| {
                     log_if_err!(
@@ -95,7 +95,9 @@ impl MergeMode {
                         })
                         .context("Failed to apply the new blend mode to the selected node")
                     );
-                })
+                });
+            button.set_selected(Some(blend_mode), cx);
+            button
         });
         MergeMode::LayerBlend { blend_mode }
     }
