@@ -118,9 +118,9 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                         BrightnessMask::Shadows => s1,
                     };
                     if weight > 0.0 {
-                        px[0] = aces_cct::from_linear(lin[0] + dr * weight);
-                        px[1] = aces_cct::from_linear(lin[1] + dg * weight);
-                        px[2] = aces_cct::from_linear(lin[2] + db * weight);
+                        px[0] += dr * weight;
+                        px[1] += dg * weight;
+                        px[2] += db * weight;
                     }
                 }
             }

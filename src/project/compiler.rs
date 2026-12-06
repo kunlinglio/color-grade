@@ -4,7 +4,7 @@ use std::fmt;
 use anyhow::Context;
 
 use super::{GeneratorNodeKind, NodeKind, NormalNodeAttr, Source, Workflow};
-use crate::color::aces_cct::{self, white_balance_matrix};
+use crate::color::aces_cct;
 use crate::color::hsv;
 use crate::project::workflow::MergeNodeKind;
 use crate::render::{self, BlendMode, BrightnessMask, Op, PointwiseOp, RenderList, Slot};
@@ -560,7 +560,7 @@ impl<'workflow> Lowerer<'workflow> {
                         ops: vec![PointwiseOp::WhiteBalance {
                             temperature: attr.temperature,
                             tint: attr.tint,
-                            matrix: white_balance_matrix(attr.temperature, attr.tint),
+                            matrix: aces_cct::white_balance_matrix(attr.temperature, attr.tint),
                         }],
                         from: current,
                         to: output,
