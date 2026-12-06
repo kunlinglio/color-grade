@@ -1,9 +1,6 @@
 mod primitive;
 pub use primitive::*;
 
-mod controllers;
-pub use controllers::*;
-
 mod resizable;
 pub use resizable::*;
 
@@ -21,3 +18,9 @@ pub use progress_bar::*;
 
 mod color_wheel;
 pub use color_wheel::*;
+
+mod button;
+pub use button::*;
+
+mod checkbox;
+pub use checkbox::*;
