@@ -95,33 +95,48 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     //            s lo    s hi               h lo     h hi
                     // [------------|      ]                                              Shadow Mask
                     //              [      |------------------|        ]                  Midtone Mask
-                    //                                        [        |---------------]  Midtone Mask
-                    let shadow_lo = aces_cct::cct_from_stops(shadow_stop - falloff_stop);
-                    let shadow_hi = aces_cct::cct_from_stops(shadow_stop + falloff_stop);
-                    let highlight_lo = aces_cct::cct_from_stops(highlight_stop - falloff_stop);
-                    let highlight_hi = aces_cct::cct_from_stops(highlight_stop + falloff_stop);
+                    //                                        [        |---------------]  Highlight Mask
+                    let shadow_lo = aces_cct::cct_from_stops(*shadow_stop - *falloff_stop);
+                    let shadow_hi = aces_cct::cct_from_stops(*shadow_stop + *falloff_stop);
+                    let highlight_lo = aces_cct::cct_from_stops(*highlight_stop - *falloff_stop);
+                    let highlight_hi = aces_cct::cct_from_stops(*highlight_stop + *falloff_stop);
+                    let delta = [*dr, *dg, *db];
+
+                    let mut weights = [0.0f32; 3];
+                    // Calculate weights per channel for better color wheel UX
+                    for i in 0..3 {
+                        let value = px[i];
+                        let shadows = 1.0 - smoothstep(shadow_lo, shadow_hi, value);
+                        let highlights = smoothstep(highlight_lo, highlight_hi, value);
+                        weights[i] = match mask {
+                            BrightnessMask::Global => 1.0,
+                            BrightnessMask::Shadows => shadows,
+                            BrightnessMask::Highlights => highlights,
+                            BrightnessMask::Midtones => (1.0 - shadows) * (1.0 - highlights),
+                        };
+                    }
 
                     let lin = [
                         aces_cct::to_linear(px[0]),
                         aces_cct::to_linear(px[1]),
                         aces_cct::to_linear(px[2]),
                     ];
-                    let value = aces_cct::from_linear(aces_cct::luma(lin[0], lin[1], lin[2]));
-
-                    let s1 = 1.0 - smoothstep(shadow_lo, shadow_hi, value);
-                    let s2 = smoothstep(highlight_lo, highlight_hi, value);
-
-                    let weight = match mask {
-                        BrightnessMask::Global => 1.0,
-                        BrightnessMask::Highlights => s2,
-                        BrightnessMask::Midtones => (1.0 - s1 - s2).max(0.0),
-                        BrightnessMask::Shadows => s1,
-                    };
-                    if weight > 0.0 {
-                        px[0] += dr * weight;
-                        px[1] += dg * weight;
-                        px[2] += db * weight;
+                    let original_luma = aces_cct::luma(lin[0], lin[1], lin[2]);
+                    let mut adjusted = [
+                        aces_cct::to_linear(px[0] + delta[0] * weights[0]),
+                        aces_cct::to_linear(px[1] + delta[1] * weights[1]),
+                        aces_cct::to_linear(px[2] + delta[2] * weights[2]),
+                    ];
+                    let adjusted_luma = aces_cct::luma(adjusted[0], adjusted[1], adjusted[2]);
+                    if original_luma > 0.0 && adjusted_luma > 0.0 {
+                        let scale = original_luma / adjusted_luma;
+                        for channel in &mut adjusted {
+                            *channel *= scale;
+                        }
                     }
+                    px[0] = aces_cct::from_linear(adjusted[0]);
+                    px[1] = aces_cct::from_linear(adjusted[1]);
+                    px[2] = aces_cct::from_linear(adjusted[2]);
                 }
             }
         }

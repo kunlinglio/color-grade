@@ -262,7 +262,6 @@ impl WheelsTab {
             .w_full()
             .max_w(px(400.0))
             .mx_auto()
-            .gap_1()
             // First line: Global
             .child(
                 div().flex().w_full().justify_center().child(
