@@ -1,6 +1,9 @@
 mod generator;
+mod media_info;
 mod merge;
 mod normal;
+
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use generator::GeneratorPanel;
@@ -8,9 +11,11 @@ use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use media_info::MediaPanel;
 use merge::MergePanel;
 use normal::NormalPanel;
 
+use crate::media::Media;
 use crate::project::{NodeId, NodeKind, WorkflowDiff};
 use crate::ui::components::{SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
@@ -24,6 +29,7 @@ pub struct Inspector {
 
 enum Panel {
     Empty,
+    MediaInfo(MediaPanel),
     Normal(NormalPanel),
     Merge(MergePanel),
     Generator(GeneratorPanel),
@@ -55,6 +61,13 @@ impl Panel {
             }
         }
     }
+    fn sync_media(&mut self, media: Arc<Media>) {
+        if let Panel::MediaInfo(panel) = self {
+            panel.sync(media);
+        } else {
+            *self = Panel::MediaInfo(MediaPanel::new(media));
+        }
+    }
     fn render(&self, father: WeakEntity<Inspector>) -> (Option<AnyElement>, Vec<AnyElement>) {
         match self {
             Panel::Empty => (
@@ -69,6 +82,7 @@ impl Panel {
                         .into_any_element(),
                 ],
             ),
+            Panel::MediaInfo(panel) => panel.render(father),
             Panel::Normal(panel) => panel.render(father),
             Panel::Merge(panel) => panel.render(father),
             Panel::Generator(panel) => panel.render(father),
@@ -123,7 +137,10 @@ impl Inspector {
             return;
         };
         let Some(node_id) = self.edit_state.read(cx).get_selected_node() else {
-            self.panel = Panel::Empty;
+            match self.edit_state.read(cx).get_selected_media() {
+                Some(media) => self.panel.sync_media(media),
+                None => self.panel = Panel::Empty,
+            }
             cx.notify();
             return;
         };
@@ -187,6 +204,7 @@ fn single_line_item(
         .w_full()
         .flex()
         .justify_between()
+        .gap_2()
         .py_0p5()
         .child(Text::new(name).content())
         .child(component)

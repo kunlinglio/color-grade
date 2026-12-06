@@ -1,6 +1,12 @@
 mod primitive;
 pub use primitive::*;
 
+mod button;
+pub use button::*;
+
+mod checkbox;
+pub use checkbox::*;
+
 mod resizable;
 pub use resizable::*;
 
