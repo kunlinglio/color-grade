@@ -63,6 +63,12 @@ impl MediaTransform {
         }
     }
 
+    /// True when the transform is a no-op (no crop, no rotation).
+    #[inline]
+    pub fn is_identity(self) -> bool {
+        self.rotation == Rotation::None && self.crop.is_none()
+    }
+
     /// Map an output pixel back to the source pixel it came from.
     #[inline(always)]
     pub fn map(&self, out_x: usize, out_y: usize, in_w: usize, in_h: usize) -> (usize, usize) {

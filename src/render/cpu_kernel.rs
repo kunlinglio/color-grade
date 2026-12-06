@@ -53,11 +53,21 @@ pub(super) fn gather_tile(
     in_w: usize,
     in_h: usize,
 ) {
-    for (i, px) in tile.chunks_exact_mut(4).enumerate() {
-        let (in_x, in_y) = transform.map(i % out_w, start_row + i / out_w, in_w, in_h);
-        let in_index = (in_y * in_w + in_x) * 4;
-        for channel in 0..4 {
-            px[channel] = src[in_index + channel] as f32 / u16::MAX as f32;
+    if transform.is_identity() {
+        let start = start_row * in_w * 4;
+        for (dst, &value) in tile.iter_mut().zip(&src[start..]) {
+            *dst = value as f32 / u16::MAX as f32;
+        }
+        return;
+    }
+    for (row_idx, tile_row) in tile.chunks_exact_mut(out_w * 4).enumerate() {
+        let out_y = start_row + row_idx;
+        for (out_x, px) in tile_row.chunks_exact_mut(4).enumerate() {
+            let (in_x, in_y) = transform.map(out_x, out_y, in_w, in_h);
+            let in_index = (in_y * in_w + in_x) * 4;
+            for channel in 0..4 {
+                px[channel] = src[in_index + channel] as f32 / u16::MAX as f32;
+            }
         }
     }
 }
