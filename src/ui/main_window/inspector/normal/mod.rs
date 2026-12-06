@@ -1,4 +1,5 @@
 mod basic_tab;
+mod curves_tab;
 mod wheels_tab;
 
 use gpui_kit::assets::IconName;
@@ -9,6 +10,7 @@ use crate::project::NormalNodeAttr;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 
 use basic_tab::BasicTab;
+use curves_tab::CurvesTab;
 use wheels_tab::WheelsTab;
 
 use super::{Inspector, Panel};
@@ -17,6 +19,7 @@ use super::{Inspector, Panel};
 enum TabTag {
     Basic,
     Wheels,
+    Curves,
 }
 
 impl SelectOption for TabTag {
@@ -24,6 +27,7 @@ impl SelectOption for TabTag {
         match self {
             Self::Basic => "normal-inspector-basic",
             Self::Wheels => "normal-inspector-wheels",
+            Self::Curves => "normal-inspector-curves",
         }
     }
 
@@ -31,6 +35,7 @@ impl SelectOption for TabTag {
         match self {
             Self::Basic => Icon::new(IconName::SlidersHorizontal),
             Self::Wheels => Icon::new(IconName::CircleDot),
+            Self::Curves => Icon::new(IconName::Spline),
         }
     }
 }
@@ -39,6 +44,7 @@ pub(super) struct NormalPanel {
     active: TabTag,
     basic: BasicTab,
     wheels: WheelsTab,
+    curves: CurvesTab,
 }
 
 impl NormalPanel {
@@ -51,6 +57,7 @@ impl NormalPanel {
             active: TabTag::Basic,
             basic: BasicTab::new(attr, cx, window),
             wheels: WheelsTab::new(attr, window, cx),
+            curves: CurvesTab::new(attr),
         }
     }
 
@@ -62,6 +69,7 @@ impl NormalPanel {
     ) {
         self.basic.sync(attr, cx, window);
         self.wheels.sync(attr, cx, window);
+        self.curves.sync(attr);
     }
 
     pub(super) fn render(
@@ -90,6 +98,7 @@ impl NormalPanel {
         let content: Vec<AnyElement> = match current {
             TabTag::Basic => self.basic.render().into_iter().collect(),
             TabTag::Wheels => self.wheels.render().into_iter().collect(),
+            TabTag::Curves => self.curves.render().into_iter().collect(),
         };
         (Some(tab_bar), content)
     }
