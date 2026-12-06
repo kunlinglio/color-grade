@@ -2,31 +2,40 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
+use futures::FutureExt;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
 
 use crate::media::DecodedImage;
-use crate::render::{BackendFrame, MediaTransform, RenderBackend, RenderList};
+use crate::render::{
+    BackendFrame, FrameStream, MediaTransform, RenderBackend, RenderList, Scheduler,
+};
 use crate::trace::TraceEvent;
 
 use super::open_progress::OpenStage;
 use super::{OpenProgress, Workflow, WorkflowDiff};
 
+type PrepareRequest = (
+    MediaTransform,
+    TraceEvent,
+    Option<Arc<OpenProgress>>,
+    Arc<DecodedImage>,
+);
+type PrepareResult = (BackendFrame, TraceEvent, Option<Arc<OpenProgress>>);
+
 /// A opened or edited media inside a project.
 pub(super) struct Session {
-    cmd_tx: mpsc::UnboundedSender<Command>,
     cmd_rx: mpsc::UnboundedReceiver<Command>,
 
     // States for current session
     transform: MediaTransform,
-    /// To avoid outdated `SourceReady` events
-    transform_version: u64,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
 
-    // Resources
-    render_backend: Arc<dyn RenderBackend>,
-    thread_pool: Arc<ThreadPool>,
+    /// Single-flight, latest-wins source prepare service
+    prepare_service: Scheduler<PrepareRequest, PrepareResult>,
+    /// I know this name is kinda strange, but we are hacking it, right?
+    prepare_stream: FrameStream<PrepareResult>,
 
     // Caches
     /// Cached decoded image to avoid expensive decoding.
@@ -58,36 +67,26 @@ impl Session {
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
         let transform = MediaTransform::default();
-        let transform_version = 0u64;
-        {
-            let cmd_tx = cmd_tx.clone();
-            let render_backend = render_backend.clone();
-            let thread_pool = thread_pool.clone();
-            let decoded = decoded.clone();
-            thread_pool.spawn(move || {
+        let mut prepare_service = Scheduler::new(thread_pool.clone(), {
+            let backend = render_backend.clone();
+            move |(transform, mut trace, progress, decoded): PrepareRequest| -> PrepareResult {
                 let (source, event) =
-                    render_backend.prepare_source(decoded, &transform, Some(&progress));
-                let mut trace = trace;
+                    backend.prepare_source(decoded, &transform, progress.as_deref());
                 trace.mark_with_event("Prepare Source", event);
-                let _ = cmd_tx.unbounded_send(Command::SourceReady {
-                    source,
-                    trace,
-                    progress: Some(progress),
-                    version: transform_version,
-                });
-            });
-        }
+                (source, trace, progress)
+            }
+        });
+        prepare_service.submit((transform, trace, Some(progress), decoded.clone()));
+        let prepare_stream = prepare_service.subscribe();
 
         let workflow = Workflow::default();
         let session = Session {
-            cmd_tx: cmd_tx.clone(),
             cmd_rx,
             workflow: workflow.clone(),
-            render_backend,
-            thread_pool,
-            decoded,
             transform,
-            transform_version,
+            prepare_service,
+            prepare_stream,
+            decoded,
             source: None,
         };
         let client = SessionClient {
@@ -102,77 +101,60 @@ impl Session {
         &mut self,
         on_render: impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
     ) {
-        let Ok(cmd) = self.cmd_rx.recv().await else {
-            return;
-        };
-        match cmd {
-            Command::Update { diff, mut trace } => {
-                trace.mark("Queue in Session channel");
-                let need_render = self
-                    .workflow
-                    .apply_diff(&diff)
-                    .expect("The client has checked diff, here should not failed");
-                if need_render {
-                    self.render(trace, on_render, None);
+        let Session {
+            cmd_rx,
+            transform,
+            workflow,
+            prepare_service,
+            prepare_stream,
+            decoded,
+            source,
+        } = self;
+
+        futures::select! {
+            cmd = cmd_rx.recv().fuse() => {
+                let Ok(cmd) = cmd else { return; };
+                match cmd {
+                    Command::Update { diff, mut trace } => {
+                        trace.mark("Queue in Session channel");
+                        let need_render = workflow
+                            .apply_diff(&diff)
+                            .expect("The client has checked diff, here should not failed");
+                        if need_render {
+                            self.render(trace, &on_render, None);
+                        }
+                    }
+                    Command::UpdateTransform {
+                        transform: new_transform,
+                        mut trace,
+                    } => {
+                        trace.mark("Queue in Session channel");
+                        if new_transform == *transform {
+                            return;
+                        }
+                        *transform = new_transform;
+                        prepare_service.submit((new_transform, trace, None, Arc::clone(decoded)));
+                    }
                 }
             }
-            Command::UpdateTransform {
-                transform,
-                mut trace,
-            } => {
-                trace.mark("Queue in Session channel");
-                if transform == self.transform {
+            frame = prepare_stream.next_frame().fuse() => {
+                let Some((new_source, trace, progress)) = frame else {
                     return;
-                }
-                self.transform = transform;
-                self.transform_version += 1;
-                self.spawn_prepare(self.transform_version, trace);
-            }
-            Command::SourceReady {
-                source,
-                mut trace,
-                progress,
-                version,
-            } => {
-                trace.mark("Queue in Session channel");
-                if version != self.transform_version {
-                    // A stale prepare; drop it.
-                    return;
-                }
-                self.source = Some(source);
-                // The source is ready, so the first render is possible now.
-                self.render(trace, on_render, progress);
+                };
+                *source = Some(new_source);
+                self.render(trace, &on_render, progress);
             }
         }
-    }
-
-    fn spawn_prepare(&self, version: u64, mut trace: TraceEvent) {
-        let cmd_tx = self.cmd_tx.clone();
-        let backend = self.render_backend.clone();
-        let pool = self.thread_pool.clone();
-        let raw = self.decoded.clone();
-        let transform = self.transform;
-        pool.spawn(move || {
-            // No progress UI for a transform re-prepare.
-            let (source, event) = backend.prepare_source(raw, &transform, None);
-            trace.mark_with_event("Prepare Source", event);
-            let _ = cmd_tx.unbounded_send(Command::SourceReady {
-                source,
-                trace,
-                progress: None,
-                version,
-            });
-        });
     }
 
     fn render(
         &self,
         mut trace: TraceEvent,
-        renderer: impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
+        renderer: &impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
         progress: Option<Arc<OpenProgress>>,
     ) {
-        // Wait for the source to be prepared; `Command::SourceReady` re-triggers
-        // a render once it is available.
+        // Wait for the source to be prepared; the transform stream re-triggers a
+        // render once it is available.
         let Some(source) = &self.source else {
             return;
         };
@@ -238,7 +220,10 @@ impl SessionClient {
     ) -> anyhow::Result<()> {
         self.workflow.verify_diff(&diff)?;
         trace.mark("Verify Workflow Diff");
-        let Ok(_) = self.cmd_tx.unbounded_send(Command::Update { diff, trace }) else {
+        let Ok(_) = self.cmd_tx.unbounded_send(Command::Update {
+            diff: diff.clone(),
+            trace,
+        }) else {
             anyhow::bail!("Failed to update workflow, because the Session has quit");
         };
         // Apply to workflow copy.
@@ -260,14 +245,5 @@ enum Command {
     UpdateTransform {
         transform: MediaTransform,
         trace: TraceEvent,
-    },
-    /// Sent by the background preparation task once the working-space frame is
-    /// available.
-    SourceReady {
-        source: BackendFrame,
-        trace: TraceEvent,
-        progress: Option<Arc<OpenProgress>>,
-        /// The transform version this source was prepared for.
-        version: u64,
     },
 }
