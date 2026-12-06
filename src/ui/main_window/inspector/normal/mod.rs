@@ -57,7 +57,7 @@ impl NormalPanel {
             active: TabTag::Basic,
             basic: BasicTab::new(attr, cx, window),
             wheels: WheelsTab::new(attr, window, cx),
-            curves: CurvesTab::new(attr),
+            curves: CurvesTab::new(attr, window, cx),
         }
     }
 
@@ -69,7 +69,7 @@ impl NormalPanel {
     ) {
         self.basic.sync(attr, cx, window);
         self.wheels.sync(attr, cx, window);
-        self.curves.sync(attr);
+        self.curves.sync(attr, cx, window);
     }
 
     pub(super) fn render(

@@ -25,8 +25,5 @@ pub use progress_bar::*;
 mod color_wheel;
 pub use color_wheel::*;
 
-mod button;
-pub use button::*;
-
-mod checkbox;
-pub use checkbox::*;
+mod curve_editor;
+pub use curve_editor::*;

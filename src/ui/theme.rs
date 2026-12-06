@@ -102,7 +102,7 @@ impl ColorTheme {
                 inverse: rgb(0x000000),
             },
             border: BorderColors {
-                subtle: rgb(0x2f2f33),
+                subtle: rgb(0x333333),
             },
             interactive: InteractiveColors {
                 hover: rgb(0x323232),

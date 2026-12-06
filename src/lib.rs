@@ -2,6 +2,7 @@
 pub mod logger;
 pub mod app;
 mod color;
+mod curve;
 mod media;
 mod progress;
 mod project;
