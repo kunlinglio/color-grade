@@ -242,17 +242,32 @@ impl RenderBackend for ScalarBackend {
         (BackendFrame::new(buffer), Arc::new(rendered), detail)
     }
 
-    fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph {
+    fn handle_scope(
+        &self,
+        from: BackendFrame,
+        width: usize,
+        height: usize,
+    ) -> (ScopeGraph, TraceEvent) {
+        let mut detail = TraceEvent::new("Scope graphs");
+        detail.set_param("backend", "scalar");
+        detail.set_param("width", width);
+        detail.set_param("height", height);
         let frame = from.downcast::<cpu_kernel::CPUFrame>();
         let waveform = Arc::new(cpu_kernel::waveform(frame.as_ref(), width, height));
+        detail.mark("Waveform");
         let vectorscope = Arc::new(cpu_kernel::vectorscope(frame.as_ref(), width, height));
+        detail.mark("Vectorscope");
         let (y_histogram, rgb_histogram) = cpu_kernel::histogram(frame.as_ref(), width, height);
-        ScopeGraph {
-            waveform,
-            vectorscope,
-            y_histogram: Arc::new(y_histogram),
-            rgb_histogram: Arc::new(rgb_histogram),
-        }
+        detail.mark("Histogram");
+        (
+            ScopeGraph {
+                waveform,
+                vectorscope,
+                y_histogram: Arc::new(y_histogram),
+                rgb_histogram: Arc::new(rgb_histogram),
+            },
+            detail,
+        )
     }
 
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {

@@ -42,7 +42,7 @@ pub struct ProjectRuntime {
         (BackendFrame, Arc<RenderedFrame>, TraceEvent),
     >,
     /// Scheduler to handle scope render requests
-    scope_service: Scheduler<(BackendFrame, usize, usize), ScopeGraph>,
+    scope_service: Scheduler<(BackendFrame, usize, usize, TraceEvent), (ScopeGraph, TraceEvent)>,
 }
 
 impl ProjectRuntime {
@@ -67,7 +67,12 @@ impl ProjectRuntime {
         });
         let scope_service = Scheduler::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(from, width, height)| render_backend.handle_scope(from, width, height)
+            move |(from, width, height, mut trace): (BackendFrame, usize, usize, TraceEvent)| {
+                trace.mark("Queue in Scheduler");
+                let (graph, detail) = render_backend.handle_scope(from, width, height);
+                trace.mark_with_event("Render scopes", detail);
+                (graph, trace)
+            }
         });
         ProjectRuntime {
             opened: None,
@@ -148,8 +153,9 @@ impl ProjectRuntime {
                 let scope_stream = self.scope_service.subscribe();
                 let _ = tx.send(scope_stream);
             }
-            Command::RequestScope(from, width, height) => {
-                self.scope_service.submit((from, width, height));
+            Command::RequestScope(from, width, height, mut trace) => {
+                trace.mark("Queue in Runtime command channel");
+                self.scope_service.submit((from, width, height, trace));
             }
             Command::SubscribeMedia(tx) => {
                 let updater = self.media_manager.subscribe();
@@ -213,16 +219,22 @@ impl ProjectRuntimeHandler {
         let frame_stream = rx.await.expect("Project Runtime thread should not quit");
         frame_stream
     }
-    pub async fn subscribe_scope(&self) -> FrameStream<ScopeGraph> {
+    pub async fn subscribe_scope(&self) -> FrameStream<(ScopeGraph, TraceEvent)> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::SubscribeScope(tx))
             .expect("Project Runtime thread should not quit");
         rx.await.expect("Project Runtime thread should not quit")
     }
-    pub fn request_scope(&self, from: BackendFrame, width: usize, height: usize) {
+    pub fn request_scope(
+        &self,
+        from: BackendFrame,
+        width: usize,
+        height: usize,
+        trace: TraceEvent,
+    ) {
         self.cmd_sender
-            .unbounded_send(Command::RequestScope(from, width, height))
+            .unbounded_send(Command::RequestScope(from, width, height, trace))
             .expect("Project Runtime thread should not quit")
     }
     pub async fn listen_on_media(&self) -> MediaSubscription {
@@ -265,11 +277,11 @@ enum Command {
     SubscribeFrameStream(
         oneshot::Sender<FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>>,
     ),
-    SubscribeScope(oneshot::Sender<FrameStream<ScopeGraph>>),
+    SubscribeScope(oneshot::Sender<FrameStream<(ScopeGraph, TraceEvent)>>),
     SubscribeMedia(oneshot::Sender<MediaSubscription>),
     SubscribeThumbnailClient(oneshot::Sender<ThumbnailManagerClient>),
     // Requests
-    RequestScope(BackendFrame, usize, usize),
+    RequestScope(BackendFrame, usize, usize, TraceEvent),
     /// Open a new media.
     /// NOTE: This will discard old media
     OpenMedia {

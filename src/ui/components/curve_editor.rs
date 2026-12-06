@@ -19,7 +19,7 @@ struct CurveDrag {
 pub struct CurveEditor {
     points: Vec<CurvePoint>,
     curve_color: Rgba,
-    /// Index of the point being dragged, tracked across reordering.
+    /// Index of the point being dragged, tracked across reordering
     dragging: Option<usize>,
     bounds: Option<Bounds<Pixels>>,
     on_change: Option<Rc<dyn Fn(Vec<CurvePoint>, &mut Window, &mut App)>>,
@@ -49,7 +49,7 @@ impl CurveEditor {
         cx.notify();
     }
 
-    /// Convert a window-space pointer position into normalized curve space.
+    /// Convert a window-space pointer position into normalized curve space
     fn to_local(&self, position: Point<Pixels>) -> Option<[f32; 2]> {
         let b = self.bounds?;
         if f32::from(b.size.width) <= 0.0 || f32::from(b.size.height) <= 0.0 {
@@ -72,7 +72,7 @@ impl CurveEditor {
         let ny = local[1].clamp(0.0, 1.0);
         self.points[idx] = [nx, ny];
 
-        // Swap with neighbors to keep x monotonically increasing.
+        // Swap with neighbors to keep x monotonically increasing
         let mut idx = idx;
         while idx > 0 && self.points[idx][0] < self.points[idx - 1][0] {
             self.points.swap(idx, idx - 1);
@@ -174,7 +174,7 @@ impl Render for CurveEditor {
                                 )
                                 .rounded_full()
                                 .bg(if dragging == Some(idx) {
-                                    curve_color
+                                    theme.colors.accent
                                 } else {
                                     point_color
                                 })

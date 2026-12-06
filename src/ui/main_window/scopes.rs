@@ -94,14 +94,16 @@ impl Scopes {
         window: &mut Window,
         cx: &mut Context<Self>,
         mut frame_stream: FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>,
-        mut scope_stream: FrameStream<ScopeGraph>,
+        mut scope_stream: FrameStream<(ScopeGraph, TraceEvent)>,
     ) {
         // Feed the scope pipeline with the latest backend frame.
         self._frame_listen_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Some((backend_frame, _, _)) = frame_stream.next_frame().await {
+                let mut trace = TraceEvent::new("Scope Render");
                 log_if_err!(
                     this.update(cx, move |this, _cx| {
-                        this.request_update_gram(backend_frame);
+                        trace.mark("Queue in Scopes task queue");
+                        this.request_update_gram(backend_frame, trace);
                     })
                     .context("Failed to request a scope update for a new backend frame")
                 );
@@ -110,10 +112,13 @@ impl Scopes {
 
         // Display the latest scope graph.
         self._scope_update_task = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some(graph) = scope_stream.next_frame().await {
+            while let Some((graph, mut trace)) = scope_stream.next_frame().await {
+                trace.mark("Queue in Scheduler publish channel and UI task queue");
                 log_if_err!(
-                    this.update_in(cx, |scopes, window, cx| {
+                    this.update_in(cx, move |scopes, window, cx| {
                         scopes.apply(graph, window);
+                        trace.mark("Apply scope graph to Scopes");
+                        trace.print();
                         cx.notify();
                     })
                     .context("Failed to apply the rendered scope graph to Scopes")
@@ -162,11 +167,13 @@ impl Scopes {
         };
     }
 
-    fn request_update_gram(&mut self, frame: BackendFrame) {
+    fn request_update_gram(&mut self, frame: BackendFrame, mut trace: TraceEvent) {
         self.last_frame = Some(frame.clone());
         let gram_size = self.gram_size;
         if let Some((w, h)) = gram_size {
-            self.runtime.request_scope(frame, w, h);
+            trace.set_param("gram_w", w);
+            trace.set_param("gram_h", h);
+            self.runtime.request_scope(frame, w, h, trace);
         } else {
             warn!("Get a new frame, but the view hasn't prianted, dropped it!")
         }
@@ -227,7 +234,9 @@ impl Render for Scopes {
                                         if new_gram_size != this.gram_size {
                                             this.gram_size = new_gram_size;
                                             if let Some(frame) = &this.last_frame {
-                                                this.request_update_gram(frame.clone());
+                                                let mut trace = TraceEvent::new("Scope Render");
+                                                trace.set_param("trigger", "resize");
+                                                this.request_update_gram(frame.clone(), trace);
                                             }
                                         }
                                     })

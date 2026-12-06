@@ -447,17 +447,32 @@ impl RenderBackend for CPUBackend {
     }
 
     /// NOTE: Since single thread is < 100ms drawing scopes, we do not use multithread to draw it.
-    fn handle_scope(&self, from: BackendFrame, width: usize, height: usize) -> ScopeGraph {
+    fn handle_scope(
+        &self,
+        from: BackendFrame,
+        width: usize,
+        height: usize,
+    ) -> (ScopeGraph, TraceEvent) {
+        let mut detail = TraceEvent::new("Scope graphs");
+        detail.set_param("backend", "cpu");
+        detail.set_param("width", width);
+        detail.set_param("height", height);
         let frame = from.downcast::<CPUFrame>();
         let waveform = Arc::new(cpu_kernel::waveform(frame.as_ref(), width, height));
+        detail.mark("Waveform");
         let vectorscope = Arc::new(cpu_kernel::vectorscope(frame.as_ref(), width, height));
+        detail.mark("Vectorscope");
         let (y_histogram, rgb_histogram) = cpu_kernel::histogram(frame.as_ref(), width, height);
-        ScopeGraph {
-            waveform,
-            vectorscope,
-            y_histogram: Arc::new(y_histogram),
-            rgb_histogram: Arc::new(rgb_histogram),
-        }
+        detail.mark("Histogram");
+        (
+            ScopeGraph {
+                waveform,
+                vectorscope,
+                y_histogram: Arc::new(y_histogram),
+                rgb_histogram: Arc::new(rgb_histogram),
+            },
+            detail,
+        )
     }
 
     /// NOTE: This is rendered in single thread.
