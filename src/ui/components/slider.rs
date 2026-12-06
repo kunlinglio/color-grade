@@ -2,11 +2,82 @@ use std::rc::Rc;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::base::slider::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
 use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::ui::components::{Slider, Text, TextInput};
+use crate::ui::components::{Text, TextInput};
+use crate::ui::get_theme;
+
+#[derive(IntoElement)]
+pub struct Slider {
+    state: Entity<SliderState>,
+    style: StyleRefinement,
+}
+
+impl Slider {
+    pub fn new(state: &Entity<SliderState>) -> Self {
+        Self {
+            state: state.clone(),
+            style: StyleRefinement::default(),
+        }
+    }
+}
+
+impl Styled for Slider {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for Slider {
+    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+        let theme = get_theme(app);
+        let end = self.state.read(app).percentage().end;
+
+        BaseSlider::new(&self.state)
+            .flex()
+            .items_center()
+            .w_full()
+            .child(
+                SliderTrack::new(&self.state)
+                    .flex()
+                    .items_center()
+                    .h_4()
+                    .w_full()
+                    .child(
+                        SliderIndicator::new(&self.state)
+                            .relative()
+                            .w_full()
+                            .h(px(4.))
+                            .bg(theme.colors.background.elevated)
+                            .rounded(theme.radii.small)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .h_full()
+                                    .left(relative(0.))
+                                    .right(relative(1. - end))
+                                    .rounded(theme.radii.small)
+                                    .bg(theme.colors.accent),
+                            )
+                            .child(
+                                SliderThumb::new(&self.state)
+                                    .absolute()
+                                    .top(-px(4.))
+                                    .left(relative(end))
+                                    .ml(-px(2.5))
+                                    .w(px(5.))
+                                    .h(px(12.))
+                                    .rounded(px(2.))
+                                    .bg(theme.colors.text.primary),
+                            ),
+                    ),
+            )
+            .refine_style(&self.style)
+    }
+}
 
 pub struct SliderRange {
     pub min: f32,

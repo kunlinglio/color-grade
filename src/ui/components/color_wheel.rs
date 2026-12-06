@@ -135,8 +135,8 @@ impl Render for ColorWheel {
                             .relative()
                             .size_full()
                             .child(img(self.background.clone()).size_full())
+                            // The handler
                             .when_some(self.bounds.map(|bounds| bounds.size), |this, size| {
-                                // The handler
                                 const HANDLE_SIZE: f32 = 8.0;
 
                                 let radius = f32::from(size.width.min(size.height)) / 2.0;
@@ -150,7 +150,7 @@ impl Render for ColorWheel {
                                         .size(px(HANDLE_SIZE))
                                         .bg(white())
                                         .rounded_full()
-                                        .shadow_md(),
+                                        .shadow_sm(),
                                 )
                             })
                             // Reference lines
@@ -208,7 +208,7 @@ impl Render for ColorWheel {
 }
 
 fn draw_background() -> Arc<RenderImage> {
-    let mut trace = TraceEvent::new("Color Wheel bg picture draw");
+    let mut trace = TraceEvent::new("Color Wheel bg picture first draw");
     const HALF: f32 = BACKGROUND_SIZE as f32 / 2.0;
     let mut bgra = image::RgbaImage::new(BACKGROUND_SIZE as u32, BACKGROUND_SIZE as u32);
 
