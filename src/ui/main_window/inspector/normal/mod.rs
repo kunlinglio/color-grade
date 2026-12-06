@@ -83,22 +83,27 @@ impl NormalPanel {
             .w_full()
             .flex()
             .justify_center()
-            .child(HorizontalSelect::<TabTag>::new().select(current).on_select(
-                move |tag, _window, app| {
-                    log_if_err!(father.update(app, |this, cx| {
-                        let Panel::Normal(panel) = &mut this.panel else {
-                            return;
-                        };
-                        panel.active = tag;
-                        cx.notify();
-                    }));
-                },
-            ))
+            .child(
+                HorizontalSelect::<TabTag>::new()
+                    .select(current)
+                    .on_select({
+                        let father = father.clone();
+                        move |tag, _window, app| {
+                            log_if_err!(father.update(app, |this, cx| {
+                                let Panel::Normal(panel) = &mut this.panel else {
+                                    return;
+                                };
+                                panel.active = tag;
+                                cx.notify();
+                            }));
+                        }
+                    }),
+            )
             .into_any_element();
         let content: Vec<AnyElement> = match current {
             TabTag::Basic => self.basic.render().into_iter().collect(),
             TabTag::Wheels => self.wheels.render().into_iter().collect(),
-            TabTag::Curves => self.curves.render().into_iter().collect(),
+            TabTag::Curves => self.curves.render(father).into_iter().collect(),
         };
         (Some(tab_bar), content)
     }

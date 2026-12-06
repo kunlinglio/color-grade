@@ -15,8 +15,10 @@ struct CurveDrag {
     point: Option<usize>,
 }
 
+/// A single-channel curve graph
 pub struct CurveEditor {
     points: Vec<CurvePoint>,
+    curve_color: Rgba,
     /// Index of the point being dragged, tracked across reordering.
     dragging: Option<usize>,
     bounds: Option<Bounds<Pixels>>,
@@ -24,9 +26,10 @@ pub struct CurveEditor {
 }
 
 impl CurveEditor {
-    pub fn new(points: Vec<CurvePoint>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(curve_color: Rgba, _cx: &mut Context<Self>) -> Self {
         Self {
-            points,
+            points: vec![[0.0, 0.0], [1.0, 1.0]],
+            curve_color,
             dragging: None,
             bounds: None,
             on_change: None,
@@ -69,8 +72,8 @@ impl CurveEditor {
         let ny = local[1].clamp(0.0, 1.0);
         self.points[idx] = [nx, ny];
 
+        // Swap with neighbors to keep x monotonically increasing.
         let mut idx = idx;
-        // Swap with neighbors to keep monotonous
         while idx > 0 && self.points[idx][0] < self.points[idx - 1][0] {
             self.points.swap(idx, idx - 1);
             idx -= 1;
@@ -95,7 +98,7 @@ impl Render for CurveEditor {
         let entity_id = cx.entity_id();
         let points = self.points.clone();
         let theme = get_theme(cx);
-        let curve_color = theme.colors.accent;
+        let curve_color = self.curve_color;
         let point_color = theme.colors.text.primary;
         let dragging = self.dragging;
 
@@ -126,7 +129,11 @@ impl Render for CurveEditor {
                             .relative()
                             .size_full()
                             .child(draw_grid(theme).absolute().inset_0())
-                            .child(draw_splide(theme, points.clone()).absolute().inset_0()),
+                            .child(
+                                draw_splide(curve_color, points.clone())
+                                    .absolute()
+                                    .inset_0(),
+                            ),
                     ),
             )
             // Draw handlers
@@ -273,8 +280,7 @@ fn draw_grid(theme: Theme) -> Canvas<()> {
     )
 }
 
-fn draw_splide(theme: Theme, points: Vec<CurvePoint>) -> Canvas<()> {
-    let curve_color = theme.colors.accent;
+fn draw_splide(curve_color: Rgba, points: Vec<CurvePoint>) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _cx| {

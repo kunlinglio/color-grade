@@ -168,8 +168,9 @@ impl BasicTab {
             .update(cx, |field, cx| field.set_value(attr.exposure, window, cx));
         self.contrast
             .update(cx, |field, cx| field.set_value(attr.contrast, window, cx));
-        self.contrast_pivot
-            .update(cx, |field, cx| field.set_value(attr.contrast_pivot, window, cx));
+        self.contrast_pivot.update(cx, |field, cx| {
+            field.set_value(attr.contrast_pivot, window, cx)
+        });
         self.saturation
             .update(cx, |field, cx| field.set_value(attr.saturation, window, cx));
         self.temperature.update(cx, |field, cx| {
