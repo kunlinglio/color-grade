@@ -275,6 +275,7 @@ fn panel_header() -> Div {
         .flex()
         .w_full()
         .px_2()
+        .py_1()
         .items_center()
         .justify_between()
 }

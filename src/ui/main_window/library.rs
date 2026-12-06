@@ -335,8 +335,6 @@ impl Render for Library {
         div()
             .v_flex()
             .size_full()
-            .p_1()
-            .gap_1()
             .child(
                 panel_header()
                     .child(Text::new("Library").title())
@@ -474,7 +472,7 @@ fn media_list(
             .collect()
     })
     .track_scroll(&scroll_handle)
-    .p_2()
+    .px_3()
     .size_full();
 
     div()

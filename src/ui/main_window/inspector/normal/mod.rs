@@ -70,6 +70,8 @@ impl NormalPanel {
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let current = self.active;
         let tab_bar = div()
+            .p_1()
+            .pt_1p5()
             .w_full()
             .flex()
             .justify_center()

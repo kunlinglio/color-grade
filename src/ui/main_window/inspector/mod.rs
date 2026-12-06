@@ -15,8 +15,6 @@ use crate::project::{NodeId, NodeKind, WorkflowDiff};
 use crate::ui::components::{SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
 
-use super::panel_header;
-
 /// Color grading panel
 pub struct Inspector {
     edit_state: Entity<EditState>,
@@ -148,8 +146,7 @@ impl Render for Inspector {
         div()
             .v_flex()
             .size_full()
-            .p_1()
-            .child(panel_header().child(Text::new("Inspector").title()))
+            // .child(panel_header().child(Text::new("Inspector").title()))
             .when_some(header, |div, header| div.child(header))
             .child(
                 // Wrapper container to avoid overflow
@@ -157,23 +154,23 @@ impl Render for Inspector {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        // container for items
                         div()
                             .id("inspector-scroll")
-                            .pt_2()
                             .size_full()
                             .v_flex()
                             .track_scroll(&self.scroll_handle)
                             .overflow_y_scroll()
                             .child(
+                                // container for items
                                 div()
                                     .flex_none()
                                     .min_h_full()
                                     .w_full()
                                     .v_flex()
+                                    .pt_2() // To avoid first item touch the header bar
+                                    .px_4()
+                                    .pb_4()
                                     .gap_2()
-                                    .p_4()
-                                    .pt_0()
                                     .children(content),
                             ),
                     )

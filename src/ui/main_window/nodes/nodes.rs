@@ -431,17 +431,19 @@ impl Render for Nodes {
         div()
             .v_flex()
             .size_full()
-            .p_1()
             .child(
-                panel_header().child(Text::new("Nodes").title()).child(
-                    Button::new("add-generator")
-                        .normal()
-                        .p_1()
-                        .child(Icon::new(IconName::Plus))
-                        .on_click(cx.listener(|this, _event, _window, cx| {
-                            this.add_generator(cx);
-                        })),
-                ),
+                panel_header()
+                    .pb_0() // Override bottom padding to avoid too wide gap between header and node graph
+                    .child(Text::new("Nodes").title())
+                    .child(
+                        Button::new("add-generator")
+                            .normal()
+                            .p_1()
+                            .child(Icon::new(IconName::Plus))
+                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                this.add_generator(cx);
+                            })),
+                    ),
             )
             .child(
                 ResizeSensitive::new()

@@ -47,7 +47,7 @@ impl WheelsTab {
                 div().flex().w_full().justify_center().child(
                     div()
                         .w(relative(0.5))
-                        .px(px(10.0))
+                        .px(px(15.0))
                         .child(render_color_wheel(&self.global, "Global")),
                 ),
             )
@@ -59,13 +59,13 @@ impl WheelsTab {
                     .child(
                         div()
                             .w(relative(0.5))
-                            .px(px(10.0))
+                            .px(px(15.0))
                             .child(render_color_wheel(&self.shadows, "Shadows")),
                     )
                     .child(
                         div()
                             .w(relative(0.5))
-                            .px(px(10.0))
+                            .px(px(15.0))
                             .child(render_color_wheel(&self.highlights, "Highlights")),
                     ),
             )
@@ -74,7 +74,7 @@ impl WheelsTab {
                 div().flex().w_full().justify_center().child(
                     div()
                         .w(relative(0.5))
-                        .px(px(10.0))
+                        .px(px(15.0))
                         .child(render_color_wheel(&self.midtones, "Midtones")),
                 ),
             );

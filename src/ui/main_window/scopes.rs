@@ -194,7 +194,6 @@ impl Render for Scopes {
         div()
             .v_flex()
             .size_full()
-            .p_1()
             .child(
                 panel_header().child(Text::new("Scopes").title()).child(
                     HorizontalSelect::<ChosenScope>::new()
@@ -211,7 +210,7 @@ impl Render for Scopes {
                 ),
             )
             .child(
-                div().p_1().v_flex().flex_1().min_h_0().child(
+                div().p_1().pt_0().v_flex().flex_1().min_h_0().child(
                     ResizeSensitive::new()
                         .v_flex()
                         .w_full()
