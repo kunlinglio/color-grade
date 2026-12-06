@@ -325,103 +325,100 @@ impl RenderBackend for CPUBackend {
             progress.begin(OpenStage::Preparing, tile_count as u32);
         }
 
-        let (source, mut event) =
-            match get_settings()
-                .memory_expectation
-                .source_cache_compression_level()
-            {
-                Some(level) => {
-                    let prepare_begin = Instant::now();
-                    let (chunks, mut event) = self.thread_pool.install(|| {
-                        let prepared = (0..tile_count)
-                            .into_par_iter()
-                            .map(|tile_idx| {
-                                let mut event =
-                                    TraceEvent::begin_at("Prepare chunk", prepare_begin);
-                                event.mark("Pool wait");
-                                let start_row = tile_idx * chunk_rows;
-                                let rows = chunk_rows.min(height - start_row);
-                                let mut tile = vec![0.0f32; rows * width * 4];
-                                cpu_kernel::gather_tile(
-                                    &mut tile, start_row, width, src, transform, in_w, in_h,
-                                );
-                                event.mark("Gather & convert");
-                                color_pipe.apply_input(&mut tile, icc);
-                                event.mark("Input transform");
-                                if let Some(progress) = progress {
-                                    progress.tick();
-                                }
-                                let mut compressor =
-                                    Compressor::new(level).expect("create zstd compressor");
-                                let mut data = compressor
-                                    .compress(cast_slice(&tile))
-                                    .expect("compress source chunk");
-                                data.shrink_to_fit();
-                                event.mark("Compress");
-                                (
-                                    SourceChunk {
-                                        len: tile.len(),
-                                        data,
-                                    },
-                                    event,
-                                )
-                            })
-                            .collect::<Vec<_>>();
+        let (source, mut event) = match get_settings()
+            .memory_expectation
+            .source_cache_compression_level()
+        {
+            Some(level) => {
+                let prepare_begin = Instant::now();
+                let (chunks, mut event) = self.thread_pool.install(|| {
+                    let prepared = (0..tile_count)
+                        .into_par_iter()
+                        .map(|tile_idx| {
+                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
+                            event.mark("Pool wait");
+                            let start_row = tile_idx * chunk_rows;
+                            let rows = chunk_rows.min(height - start_row);
+                            let mut tile = vec![0.0f32; rows * width * 4];
+                            cpu_kernel::gather_tile(
+                                &mut tile, start_row, width, src, transform, in_w, in_h,
+                            );
+                            event.mark("Gather & convert");
+                            color_pipe.apply_input(&mut tile, icc);
+                            event.mark("Input transform");
+                            if let Some(progress) = progress {
+                                progress.tick();
+                            }
+                            let mut compressor =
+                                Compressor::new(level).expect("create zstd compressor");
+                            let mut data = compressor
+                                .compress(cast_slice(&tile))
+                                .expect("compress source chunk");
+                            data.shrink_to_fit();
+                            event.mark("Compress");
+                            (
+                                SourceChunk {
+                                    len: tile.len(),
+                                    data,
+                                },
+                                event,
+                            )
+                        })
+                        .collect::<Vec<_>>();
 
-                        let mut event = prepared
-                            .iter()
-                            .max_by_key(|(_, event)| event.total())
-                            .map(|(_, event)| event.clone())
-                            .expect("at least one source chunk");
-                        event.set_param("chunk_count", tile_count);
-                        let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
-                        (chunks, event)
-                    });
-                    event.set_param("variant", "compressed");
-                    event.set_param("compression", level);
-                    (
-                        PreparedSource::Compressed(CompressedSource {
-                            compression_level: level,
-                            width,
-                            height,
-                            chunk_rows,
-                            chunks,
-                        }),
-                        event,
-                    )
-                }
-                None => {
-                    let prepare_begin = Instant::now();
-                    let mut frame = CPUFrame::new(width, height);
-                    let mut event = self.thread_pool.install(|| {
-                        frame
-                            .rgba
-                            .par_chunks_mut(tile_len)
-                            .enumerate()
-                            .map(|(tile_idx, tile)| {
-                                let mut event =
-                                    TraceEvent::begin_at("Prepare chunk", prepare_begin);
-                                event.mark("Pool wait");
-                                let start_row = tile_idx * chunk_rows;
-                                cpu_kernel::gather_tile(
-                                    tile, start_row, width, src, transform, in_w, in_h,
-                                );
-                                event.mark("Gather & convert");
-                                color_pipe.apply_input(tile, icc);
-                                event.mark("Input transform");
-                                if let Some(progress) = progress {
-                                    progress.tick();
-                                }
-                                event
-                            })
-                            .max_by_key(|event| event.total())
-                            .expect("at least one source chunk")
-                    });
-                    event.set_param("variant", "plain");
+                    let mut event = prepared
+                        .iter()
+                        .max_by_key(|(_, event)| event.total())
+                        .map(|(_, event)| event.clone())
+                        .expect("at least one source chunk");
                     event.set_param("chunk_count", tile_count);
-                    (PreparedSource::Plain(frame), event)
-                }
-            };
+                    let chunks = prepared.into_iter().map(|(chunk, _)| chunk).collect();
+                    (chunks, event)
+                });
+                event.set_param("variant", "compressed");
+                event.set_param("compression", level);
+                (
+                    PreparedSource::Compressed(CompressedSource {
+                        compression_level: level,
+                        width,
+                        height,
+                        chunk_rows,
+                        chunks,
+                    }),
+                    event,
+                )
+            }
+            None => {
+                let prepare_begin = Instant::now();
+                let mut frame = CPUFrame::new(width, height);
+                let mut event = self.thread_pool.install(|| {
+                    frame
+                        .rgba
+                        .par_chunks_mut(tile_len)
+                        .enumerate()
+                        .map(|(tile_idx, tile)| {
+                            let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
+                            event.mark("Pool wait");
+                            let start_row = tile_idx * chunk_rows;
+                            cpu_kernel::gather_tile(
+                                tile, start_row, width, src, transform, in_w, in_h,
+                            );
+                            event.mark("Gather & convert");
+                            color_pipe.apply_input(tile, icc);
+                            event.mark("Input transform");
+                            if let Some(progress) = progress {
+                                progress.tick();
+                            }
+                            event
+                        })
+                        .max_by_key(|event| event.total())
+                        .expect("at least one source chunk")
+                });
+                event.set_param("variant", "plain");
+                event.set_param("chunk_count", tile_count);
+                (PreparedSource::Plain(frame), event)
+            }
+        };
 
         event.set_param("backend", "cpu");
         event.set_param("threads", self.thread_pool.current_num_threads());
@@ -453,25 +450,59 @@ impl RenderBackend for CPUBackend {
         width: usize,
         height: usize,
     ) -> (ScopeGraph, TraceEvent) {
-        let mut detail = TraceEvent::new("Scope graphs");
-        detail.set_param("backend", "cpu");
-        detail.set_param("width", width);
-        detail.set_param("height", height);
         let frame = from.downcast::<CPUFrame>();
-        let waveform = Arc::new(cpu_kernel::waveform(frame.as_ref(), width, height));
-        detail.mark("Waveform");
-        let vectorscope = Arc::new(cpu_kernel::vectorscope(frame.as_ref(), width, height));
-        detail.mark("Vectorscope");
-        let (y_histogram, rgb_histogram) = cpu_kernel::histogram(frame.as_ref(), width, height);
-        detail.mark("Histogram");
+        let spawn_at = Instant::now();
+        let (
+            ((waveform, waveform_event), (vectorscope, vectorscope_event)),
+            ((y_histogram, rgb_histogram), histogram_event),
+        ) = self.thread_pool.install(|| {
+            rayon::join(
+                || {
+                    rayon::join(
+                        || {
+                            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+                            event.set_param("task", "Waveform");
+                            event.mark("Pool wait");
+                            let waveform = cpu_kernel::waveform(frame.as_ref(), width, height);
+                            event.mark("Draw");
+                            (waveform, event)
+                        },
+                        || {
+                            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+                            event.set_param("task", "Vectorscope");
+                            event.mark("Pool wait");
+                            let vectorscope =
+                                cpu_kernel::vectorscope(frame.as_ref(), width, height);
+                            event.mark("Draw");
+                            (vectorscope, event)
+                        },
+                    )
+                },
+                || {
+                    let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+                    event.set_param("task", "Histogram");
+                    event.mark("Pool wait");
+                    let histograms = cpu_kernel::histogram(frame.as_ref(), width, height);
+                    event.mark("Draw");
+                    (histograms, event)
+                },
+            )
+        });
+        let mut slowest = [waveform_event, vectorscope_event, histogram_event]
+            .into_iter()
+            .max_by_key(|event| event.total())
+            .expect("at least one scope task");
+        slowest.set_param("backend", "cpu");
+        slowest.set_param("width", width);
+        slowest.set_param("height", height);
         (
             ScopeGraph {
-                waveform,
-                vectorscope,
+                waveform: Arc::new(waveform),
+                vectorscope: Arc::new(vectorscope),
                 y_histogram: Arc::new(y_histogram),
                 rgb_histogram: Arc::new(rgb_histogram),
             },
-            detail,
+            slowest,
         )
     }
 

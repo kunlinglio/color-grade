@@ -44,6 +44,15 @@ impl ColorGradeApp {
                 })?;
                 Ok(())
             });
+        info!(
+            "Color Grade Started. \nMode: {}, Version: {}",
+            if cfg!(debug_assertions) {
+                "Debug"
+            } else {
+                "Release"
+            },
+            env!("CARGO_PKG_VERSION")
+        );
         ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
             project_manager: ProjectManager::new(),

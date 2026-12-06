@@ -83,18 +83,6 @@ pub fn init(level: LogLevel) {
         color: color_enabled(),
         sinks: Mutex::new(Vec::new()),
     });
-    log(
-        LogLevel::Info,
-        format!(
-            "Color Grade Started. \nMode: {}, Version: {}",
-            if cfg!(debug_assertions) {
-                "Debug"
-            } else {
-                "Release"
-            },
-            env!("CARGO_PKG_VERSION")
-        ),
-    );
 }
 
 pub fn add_file_sink(path: impl AsRef<Path>) -> std::io::Result<()> {
@@ -189,6 +177,7 @@ macro_rules! trace{
 }
 
 #[doc(hidden)]
+#[macro_export]
 macro_rules! info {
     ($($arg:tt)*) => {
         $crate::logger::__info(format!($($arg)*))
