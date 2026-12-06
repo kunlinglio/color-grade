@@ -105,6 +105,12 @@ pub struct NormalNodeAttr {
     pub temperature: f32,
     /// Absolute offset from the Planckian locus in CIE 1960 UCS (Duv).
     pub tint: f32,
+
+    // Color Wheel Attrs in (x, y)
+    pub global: [f32; 2],
+    pub shadows: [f32; 2],
+    pub highlights: [f32; 2],
+    pub midtones: [f32; 2],
 }
 
 impl Default for NormalNodeAttr {
@@ -116,6 +122,11 @@ impl Default for NormalNodeAttr {
             saturation: 1.0,
             temperature: ACES_WHITE_POINT.0 as f32,
             tint: ACES_WHITE_POINT.1 as f32,
+
+            global: [0.0, 0.0],
+            shadows: [0.0, 0.0],
+            highlights: [0.0, 0.0],
+            midtones: [0.0, 0.0],
         }
     }
 }

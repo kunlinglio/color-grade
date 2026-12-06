@@ -8,7 +8,7 @@ mod scheduler;
 
 pub use cpu_color_pipe::CompilerColorPipe;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
-pub use render_list::{BlendMode, Generator, Op, PointwiseOp, RenderList, Slot};
+pub use render_list::{BlendMode, BrightnessMask, Generator, Op, PointwiseOp, RenderList, Slot};
 pub use scheduler::{FrameStream, Scheduler};
 
 use std::sync::Arc;

@@ -103,6 +103,20 @@ pub enum PointwiseOp {
         /// The real used payload
         matrix: [[f32; 3]; 3],
     },
+    ColorOffset {
+        dr: f32,
+        dg: f32,
+        db: f32,
+        mask: BrightnessMask,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BrightnessMask {
+    Global,
+    Shadows,
+    Midtones,
+    Highlights,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +222,33 @@ impl RenderList {
     }
 }
 
+impl fmt::Display for PointwiseOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PointwiseOp::Exposure(value) => write!(f, "exposure({value:?})"),
+            PointwiseOp::Contrast { contrast, pivot } => {
+                write!(f, "contrast({contrast:?}, pivot={pivot:?})")
+            }
+            PointwiseOp::Saturation(value) => write!(f, "saturation({value:?})"),
+            PointwiseOp::WhiteBalance {
+                temperature, tint, ..
+            } => write!(f, "white_balance(temp={temperature:?}, tint={tint:?})"),
+            PointwiseOp::ColorOffset { dr, dg, db, mask } => {
+                write!(
+                    f,
+                    "color_offset(dr={dr}, dg={dg}, db={db}, mask={})",
+                    match mask {
+                        BrightnessMask::Global => "global",
+                        BrightnessMask::Highlights => "highlights",
+                        BrightnessMask::Midtones => "midtones",
+                        BrightnessMask::Shadows => "shadows",
+                    }
+                )
+            }
+        }
+    }
+}
+
 impl fmt::Display for RenderList {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
@@ -227,16 +268,7 @@ impl fmt::Display for RenderList {
                         if index != 0 {
                             write!(f, ", ")?;
                         }
-                        match operation {
-                            PointwiseOp::Exposure(value) => write!(f, "exposure({value:?})")?,
-                            PointwiseOp::Contrast { contrast, pivot } => {
-                                write!(f, "contrast({contrast:?}, pivot={pivot:?})")?
-                            }
-                            PointwiseOp::Saturation(value) => write!(f, "saturation({value:?})")?,
-                            PointwiseOp::WhiteBalance {
-                                temperature, tint, ..
-                            } => write!(f, "white_balance(temp={temperature:?}, tint={tint:?})")?,
-                        }
+                        write!(f, "{operation}")?;
                     }
                     writeln!(f, "] {from}")?;
                 }

@@ -92,10 +92,10 @@ pub(crate) fn offset_to_delta(offset: [f32; 2]) -> [f32; 3] {
 
     let dx = offset[0] as f64;
     let dy = -offset[1] as f64; // screen-down -> math-up
-    let project = |axis: [f64; 2]| dx * axis[0] + dy * axis[1];
+    let dot_offset = |axis: [f64; 2]| dx * axis[0] + dy * axis[1];
     [
-        project(RED_OFFSET) as f32,
-        project(GREEN_OFFSET) as f32,
-        project(BLUE_OFFSET) as f32,
+        dot_offset(RED_OFFSET) as f32,
+        dot_offset(GREEN_OFFSET) as f32,
+        dot_offset(BLUE_OFFSET) as f32,
     ]
 }

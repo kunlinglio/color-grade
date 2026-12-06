@@ -1,7 +1,8 @@
+use anyhow::Context as _;
 use gpui_kit::base::StyledExt;
 use gpui_kit::*;
 
-use crate::project::NormalNodeAttr;
+use crate::project::{NodeKind, NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::ui::components::{ColorWheel, Text};
 
 use super::super::Inspector;
@@ -14,11 +15,137 @@ pub(super) struct WheelsTab {
 }
 
 impl WheelsTab {
-    pub(super) fn new(cx: &mut Context<Inspector>) -> Self {
-        let global = cx.new(|cx| ColorWheel::new("global", [0.0, 0.0], cx));
-        let shadows = cx.new(|cx| ColorWheel::new("shadows", [0.0, 0.0], cx));
-        let highlights = cx.new(|cx| ColorWheel::new("highlights", [0.0, 0.0], cx));
-        let midtones = cx.new(|cx| ColorWheel::new("midtones", [0.0, 0.0], cx));
+    pub(super) fn new(attr: NormalNodeAttr, cx: &mut Context<Inspector>) -> Self {
+        let father = cx.weak_entity();
+        let global = cx.new(|cx| {
+            ColorWheel::new("global", attr.global, cx).on_change({
+                let father = father.clone();
+                move |new, window, cx| {
+                    log_if_err!(
+                        father
+                            .update(cx, |this, cx| {
+                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
+                                else {
+                                    return;
+                                };
+                                let diff = WorkflowDiff::NormalAttr(
+                                    node_id,
+                                    NormalNodeAttrDiff {
+                                        global: Some(new),
+                                        ..Default::default()
+                                    },
+                                );
+                                let edit_state = this.edit_state.clone();
+                                let id = cx.entity_id();
+                                if let Err(e) =
+                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                {
+                                    warn!("Failed to apply color wheel: {e:#}");
+                                    this.sync(window, cx);
+                                }
+                            })
+                            .context("Failed to apply the color wheel")
+                    );
+                }
+            })
+        });
+        let shadows = cx.new(|cx| {
+            ColorWheel::new("shadows", attr.shadows, cx).on_change({
+                let father = father.clone();
+                move |new, window, cx| {
+                    log_if_err!(
+                        father
+                            .update(cx, |this, cx| {
+                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
+                                else {
+                                    return;
+                                };
+                                let diff = WorkflowDiff::NormalAttr(
+                                    node_id,
+                                    NormalNodeAttrDiff {
+                                        shadows: Some(new),
+                                        ..Default::default()
+                                    },
+                                );
+                                let edit_state = this.edit_state.clone();
+                                let id = cx.entity_id();
+                                if let Err(e) =
+                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                {
+                                    warn!("Failed to apply color wheel: {e:#}");
+                                    this.sync(window, cx);
+                                }
+                            })
+                            .context("Failed to apply the color wheel")
+                    );
+                }
+            })
+        });
+        let highlights = cx.new(|cx| {
+            ColorWheel::new("highlights", attr.highlights, cx).on_change({
+                let father = father.clone();
+                move |new, window, cx| {
+                    log_if_err!(
+                        father
+                            .update(cx, |this, cx| {
+                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
+                                else {
+                                    return;
+                                };
+                                let diff = WorkflowDiff::NormalAttr(
+                                    node_id,
+                                    NormalNodeAttrDiff {
+                                        highlights: Some(new),
+                                        ..Default::default()
+                                    },
+                                );
+                                let edit_state = this.edit_state.clone();
+                                let id = cx.entity_id();
+                                if let Err(e) =
+                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                {
+                                    warn!("Failed to apply color wheel: {e:#}");
+                                    this.sync(window, cx);
+                                }
+                            })
+                            .context("Failed to apply the color wheel")
+                    );
+                }
+            })
+        });
+        let midtones = cx.new(|cx| {
+            ColorWheel::new("midtones", attr.midtones, cx).on_change({
+                let father = father.clone();
+                move |new, window, cx| {
+                    log_if_err!(
+                        father
+                            .update(cx, |this, cx| {
+                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
+                                else {
+                                    return;
+                                };
+
+                                let diff = WorkflowDiff::NormalAttr(
+                                    node_id,
+                                    NormalNodeAttrDiff {
+                                        midtones: Some(new),
+                                        ..Default::default()
+                                    },
+                                );
+                                let edit_state = this.edit_state.clone();
+                                let id = cx.entity_id();
+                                if let Err(e) =
+                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                {
+                                    warn!("Failed to apply color wheel: {e:#}");
+                                    this.sync(window, cx);
+                                }
+                            })
+                            .context("Failed to apply the color wheel")
+                    );
+                }
+            })
+        });
         Self {
             global,
             shadows,
@@ -27,12 +154,19 @@ impl WheelsTab {
         }
     }
 
-    pub(super) fn sync(
-        &mut self,
-        _attr: NormalNodeAttr,
-        _cx: &mut Context<Inspector>,
-        _window: &mut Window,
-    ) {
+    pub(super) fn sync(&mut self, attr: NormalNodeAttr, cx: &mut Context<Inspector>) {
+        self.global.update(cx, |this, cx| {
+            this.set_value(attr.global, cx);
+        });
+        self.shadows.update(cx, |this, cx| {
+            this.set_value(attr.shadows, cx);
+        });
+        self.highlights.update(cx, |this, cx| {
+            this.set_value(attr.highlights, cx);
+        });
+        self.midtones.update(cx, |this, cx| {
+            this.set_value(attr.midtones, cx);
+        });
     }
 
     pub(super) fn render(&self) -> impl IntoIterator<Item = AnyElement> {

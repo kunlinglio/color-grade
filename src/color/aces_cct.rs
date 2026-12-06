@@ -60,6 +60,10 @@ pub(crate) fn luma(r: f32, g: f32, b: f32) -> f32 {
     LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
 }
 
+pub(crate) const fn cct_from_stops(stops: f32) -> f32 {
+    MIDDLE_GRAY + stops * LOG_SLOPE
+}
+
 /// ACES white point D60 in XYZ, Y = 1.
 const ACES_WHITE_XYZ: [f64; 3] = cie::xy_to_xyz(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
 /// (cct, duv)

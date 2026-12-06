@@ -3,10 +3,11 @@ use std::fmt;
 
 use anyhow::Context;
 
-use super::{GeneratorNodeKind, NodeKind, Source, Workflow};
-use crate::color::aces_cct::{ACES_WHITE_POINT, white_balance_matrix};
+use super::{GeneratorNodeKind, NodeKind, NormalNodeAttr, Source, Workflow};
+use crate::color::aces_cct::{self, white_balance_matrix};
+use crate::color::hsv;
 use crate::project::workflow::MergeNodeKind;
-use crate::render::{self, BlendMode, Op, PointwiseOp, RenderList, Slot};
+use crate::render::{self, BlendMode, BrightnessMask, Op, PointwiseOp, RenderList, Slot};
 
 pub(super) struct Compiler {
     optimize: bool,
@@ -462,22 +463,7 @@ impl fmt::Display for IR {
                         if operation_index != 0 {
                             write!(f, ", ")?;
                         }
-                        match operation {
-                            PointwiseOp::Exposure(value) => {
-                                write!(f, "exposure({value:?})")?;
-                            }
-                            PointwiseOp::Contrast { contrast, pivot } => {
-                                write!(f, "contrast({contrast:?}, pivot={pivot:?})")?;
-                            }
-                            PointwiseOp::Saturation(value) => {
-                                write!(f, "saturation({value:?})")?;
-                            }
-                            PointwiseOp::WhiteBalance {
-                                temperature, tint, ..
-                            } => {
-                                write!(f, "white_balance(temp={temperature:?}, tint={tint:?})")?;
-                            }
-                        }
+                        write!(f, "{operation}")?;
                     }
                     write!(f, "]")?;
                     true
@@ -567,9 +553,8 @@ impl<'workflow> Lowerer<'workflow> {
         let output = match &node.kind {
             NodeKind::Normal { source, attr } => {
                 let mut current = self.value_of(source.expect("Normal source must be reachable"));
-                if attr.temperature != ACES_WHITE_POINT.0 as f32
-                    || attr.tint != ACES_WHITE_POINT.1 as f32
-                {
+                let default_attr = NormalNodeAttr::default();
+                if attr.temperature != default_attr.temperature || attr.tint != default_attr.tint {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::WhiteBalance {
@@ -582,7 +567,7 @@ impl<'workflow> Lowerer<'workflow> {
                     });
                     current = output;
                 }
-                if attr.exposure != 0.0 {
+                if attr.exposure != default_attr.exposure {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Exposure(attr.exposure)],
@@ -591,7 +576,7 @@ impl<'workflow> Lowerer<'workflow> {
                     });
                     current = output;
                 }
-                if attr.contrast != 1.0 {
+                if attr.contrast != default_attr.contrast {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Contrast {
@@ -603,10 +588,80 @@ impl<'workflow> Lowerer<'workflow> {
                     });
                     current = output;
                 }
-                if attr.saturation != 1.0 {
+                if attr.saturation != default_attr.saturation {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Saturation(attr.saturation)],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                fn color_delta(offset: [f32; 2]) -> [f32; 3] {
+                    const WHEEL_STRENGTH: f32 = 0.35;
+                    let [dr, dg, db] = hsv::offset_to_delta(offset);
+                    let dy = aces_cct::luma(dr, dg, db);
+                    [
+                        (dr - dy) * WHEEL_STRENGTH,
+                        (dg - dy) * WHEEL_STRENGTH,
+                        (db - dy) * WHEEL_STRENGTH,
+                    ]
+                }
+                if attr.global != default_attr.global {
+                    let output = self.ir.new_value();
+                    let [dr, dg, db] = color_delta(attr.global);
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::ColorOffset {
+                            dr,
+                            dg,
+                            db,
+                            mask: BrightnessMask::Global,
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                if attr.shadows != default_attr.shadows {
+                    let output = self.ir.new_value();
+                    let [dr, dg, db] = color_delta(attr.shadows);
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::ColorOffset {
+                            dr,
+                            dg,
+                            db,
+                            mask: BrightnessMask::Shadows,
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                if attr.midtones != default_attr.midtones {
+                    let output = self.ir.new_value();
+                    let [dr, dg, db] = color_delta(attr.midtones);
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::ColorOffset {
+                            dr,
+                            dg,
+                            db,
+                            mask: BrightnessMask::Midtones,
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+                if attr.highlights != default_attr.highlights {
+                    let output = self.ir.new_value();
+                    let [dr, dg, db] = color_delta(attr.highlights);
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::ColorOffset {
+                            dr,
+                            dg,
+                            db,
+                            mask: BrightnessMask::Highlights,
+                        }],
                         from: current,
                         to: output,
                     });

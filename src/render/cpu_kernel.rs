@@ -3,6 +3,7 @@ use xxhash_rust::xxh3::xxh3_64;
 use super::{BlendMode, Generator, PointwiseOp, RenderedFrame};
 use crate::color::{aces_cct, display_p3};
 use crate::media::DecodedImage;
+use crate::render::BrightnessMask;
 
 /// Intermediate frame representation used between processing steps.
 #[derive(Clone, Debug)]
@@ -79,9 +80,55 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     px[1] = aces_cct::from_linear(out[1]);
                     px[2] = aces_cct::from_linear(out[2]);
                 }
+                PointwiseOp::ColorOffset { dr, dg, db, mask } => {
+                    // Edges in stops
+                    const SHADOW_EDGE: f32 = -2.5;
+                    const HIGHLIGHT_EDGE: f32 = 2.0;
+                    const FALLOFF: f32 = 1.5;
+                    // Edges under linear in [0, 1]
+                    // 0                                                               1
+                    // [                                                               ]
+                    //              ^      ^                  ^        ^
+                    //            s lo    s hi               h lo     h hi
+                    // [------------|      ]                                              Shadow Mask
+                    //              [      |------------------|        ]                  Midtone Mask
+                    //                                        [        |---------------]  Midtone Mask
+                    const SHADOW_LO: f32 = aces_cct::cct_from_stops(SHADOW_EDGE - FALLOFF);
+                    const SHADOW_HI: f32 = aces_cct::cct_from_stops(SHADOW_EDGE + FALLOFF);
+                    const HIGHLIGHT_LO: f32 = aces_cct::cct_from_stops(HIGHLIGHT_EDGE - FALLOFF);
+                    const HIGHLIGHT_HI: f32 = aces_cct::cct_from_stops(HIGHLIGHT_EDGE + FALLOFF);
+
+                    let lin = [
+                        aces_cct::to_linear(px[0]),
+                        aces_cct::to_linear(px[1]),
+                        aces_cct::to_linear(px[2]),
+                    ];
+                    let value = aces_cct::from_linear(aces_cct::luma(lin[0], lin[1], lin[2]));
+
+                    let s1 = 1.0 - smoothstep(SHADOW_LO, SHADOW_HI, value);
+                    let s2 = smoothstep(HIGHLIGHT_LO, HIGHLIGHT_HI, value);
+
+                    let weight = match mask {
+                        BrightnessMask::Global => 1.0,
+                        BrightnessMask::Highlights => s2,
+                        BrightnessMask::Midtones => (1.0 - s1 - s2).max(0.0),
+                        BrightnessMask::Shadows => s1,
+                    };
+                    if weight > 0.0 {
+                        px[0] = aces_cct::from_linear(lin[0] + dr * weight);
+                        px[1] = aces_cct::from_linear(lin[1] + dg * weight);
+                        px[2] = aces_cct::from_linear(lin[2] + db * weight);
+                    }
+                }
             }
         }
     }
+}
+
+#[inline(always)]
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 pub(super) fn generate(generator: &Generator, buffer: &mut [f32]) {
