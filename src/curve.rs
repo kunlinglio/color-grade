@@ -1,5 +1,9 @@
 //! PCHIP (Fritsch–Carlson) monotone cubic interpolation for tone curves.
 
+use std::sync::Arc;
+
+use crate::color::aces_cct;
+
 /// A control point `[x, y]` in normalized [0, 1] × [0, 1] curve space.
 pub type CurvePoint = [f32; 2];
 
@@ -73,4 +77,30 @@ pub fn hermite(points: &[CurvePoint], tangents: &[f32], x: f32) -> f32 {
         + (t3 - 2.0 * t2 + t) * dx * tangents[i]
         + (-2.0 * t3 + 3.0 * t2) * p1[1]
         + (t3 - t2) * dx * tangents[i + 1]
+}
+
+/// The curve's x-axis spans `±MAX_STOPS` stops around middle gray.
+pub const MAX_STOPS: f32 = 8.0;
+
+/// The ACEScct range the curve's x-axis covers, as `(min, max)`.
+pub fn domain() -> (f32, f32) {
+    (
+        aces_cct::cct_from_stops(-MAX_STOPS),
+        aces_cct::cct_from_stops(MAX_STOPS),
+    )
+}
+
+/// Bake the spline into a composite lookup table mapping ACEScct -> ACEScct over [`domain`]
+pub fn bake(points: &[CurvePoint], size: usize) -> Arc<[f32]> {
+    assert!(size >= 2, "LUT size must be at least 2");
+    let (min, max) = domain();
+    let m = fc_tangents(points);
+    let lut: Vec<f32> = (0..size)
+        .map(|i| {
+            let x = i as f32 / (size - 1) as f32;
+            let y = hermite(points, &m, x);
+            min + y * (max - min)
+        })
+        .collect();
+    lut.into()
 }

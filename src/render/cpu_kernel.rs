@@ -168,9 +168,54 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     px[1] = aces_cct::from_linear(adjusted[1]);
                     px[2] = aces_cct::from_linear(adjusted[2]);
                 }
+                PointwiseOp::ToneCurve {
+                    min,
+                    step,
+                    r,
+                    g,
+                    b,
+                    w,
+                } => {
+                    let min = *min;
+                    let step = *step;
+                    if let Some(lut) = r {
+                        px[0] = lut_lookup(lut, min, step, px[0]);
+                    }
+                    if let Some(lut) = g {
+                        px[1] = lut_lookup(lut, min, step, px[1]);
+                    }
+                    if let Some(lut) = b {
+                        px[2] = lut_lookup(lut, min, step, px[2]);
+                    }
+
+                    if let Some(lut) = w {
+                        let lin = [
+                            aces_cct::to_linear(px[0]),
+                            aces_cct::to_linear(px[1]),
+                            aces_cct::to_linear(px[2]),
+                        ];
+                        let y = aces_cct::luma(lin[0], lin[1], lin[2]);
+                        if y > 0.0 {
+                            let y_cct = aces_cct::from_linear(y);
+                            let mapped = lut_lookup(lut, min, step, y_cct);
+                            let scale = aces_cct::to_linear(mapped) / y;
+                            px[0] = aces_cct::from_linear(lin[0] * scale);
+                            px[1] = aces_cct::from_linear(lin[1] * scale);
+                            px[2] = aces_cct::from_linear(lin[2] * scale);
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+#[inline(always)]
+fn lut_lookup(lut: &[f32], min: f32, step: f32, x: f32) -> f32 {
+    let t = ((x - min) / step).clamp(0.0, (lut.len() - 1) as f32);
+    let i = (t as usize).min(lut.len() - 2);
+    let f = t - i as f32;
+    lut[i] + (lut[i + 1] - lut[i]) * f
 }
 
 #[inline(always)]

@@ -55,8 +55,8 @@ impl NormalPanel {
     ) -> Self {
         Self {
             active: TabTag::Basic,
-            basic: BasicTab::new(attr, cx, window),
-            wheels: WheelsTab::new(attr, window, cx),
+            basic: BasicTab::new(attr.clone(), cx, window),
+            wheels: WheelsTab::new(attr.clone(), window, cx),
             curves: CurvesTab::new(attr, window, cx),
         }
     }
@@ -67,8 +67,8 @@ impl NormalPanel {
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
-        self.basic.sync(attr, cx, window);
-        self.wheels.sync(attr, cx, window);
+        self.basic.sync(attr.clone(), cx, window);
+        self.wheels.sync(attr.clone(), cx, window);
         self.curves.sync(attr, cx, window);
     }
 

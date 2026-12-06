@@ -1,8 +1,12 @@
+use std::sync::Arc;
+
+use anyhow::Context as _;
 use gpui_kit::base::StyledExt;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::project::NormalNodeAttr;
+use crate::curve::CurvePoint;
+use crate::project::{NodeKind, NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::ui::components::{CurveEditor, HorizontalSelect, SelectOption, Text};
 
 use super::super::{Inspector, Panel, single_line_item};
@@ -63,27 +67,91 @@ pub(super) struct CurvesTab {
     w: Entity<CurveEditor>,
 }
 
+fn curve_on_change(
+    father: WeakEntity<Inspector>,
+    channel: usize,
+) -> impl Fn(Vec<CurvePoint>, &mut Window, &mut App) + 'static {
+    move |points: Vec<CurvePoint>, window, cx| {
+        log_if_err!(
+            father
+                .update(cx, |this, cx| {
+                    let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
+                        return;
+                    };
+                    let rgbw = {
+                        let Some(workflow) = this.edit_state.read(cx).get_workflow() else {
+                            return;
+                        };
+                        let Some(node) = workflow.get_node(node_id) else {
+                            return;
+                        };
+                        let NodeKind::Normal { attr, .. } = &node.kind else {
+                            return;
+                        };
+                        let mut rgbw = attr.rgbw.clone();
+                        rgbw[channel] = Arc::from(points);
+                        rgbw
+                    };
+                    let diff = WorkflowDiff::NormalAttr(
+                        node_id,
+                        NormalNodeAttrDiff {
+                            rgbw: Some(rgbw),
+                            ..Default::default()
+                        },
+                    );
+                    let edit_state = this.edit_state.clone();
+                    let id = cx.entity_id();
+                    if let Err(e) = edit_state.update(cx, |this, cx| this.update(diff, id, cx)) {
+                        warn!("Failed to apply curve: {e:#}");
+                        this.sync(window, cx);
+                    }
+                })
+                .context("Failed to apply the curve")
+        );
+    }
+}
+
 impl CurvesTab {
     pub(super) fn new(
-        _attr: NormalNodeAttr,
+        attr: NormalNodeAttr,
         _window: &mut Window,
         cx: &mut Context<Inspector>,
     ) -> Self {
+        let father = cx.weak_entity();
+        let [r, g, b, w] = attr.rgbw.map(|points| points.to_vec());
+
         Self {
             channel: CurveChannel::W,
-            r: cx.new(|cx| CurveEditor::new(CurveChannel::R.color(), cx)),
-            g: cx.new(|cx| CurveEditor::new(CurveChannel::G.color(), cx)),
-            b: cx.new(|cx| CurveEditor::new(CurveChannel::B.color(), cx)),
-            w: cx.new(|cx| CurveEditor::new(CurveChannel::W.color(), cx)),
+            r: cx.new(|cx| {
+                CurveEditor::new(r, CurveChannel::R.color(), cx)
+                    .on_change(curve_on_change(father.clone(), 0))
+            }),
+            g: cx.new(|cx| {
+                CurveEditor::new(g, CurveChannel::G.color(), cx)
+                    .on_change(curve_on_change(father.clone(), 1))
+            }),
+            b: cx.new(|cx| {
+                CurveEditor::new(b, CurveChannel::B.color(), cx)
+                    .on_change(curve_on_change(father.clone(), 2))
+            }),
+            w: cx.new(|cx| {
+                CurveEditor::new(w, CurveChannel::W.color(), cx)
+                    .on_change(curve_on_change(father, 3))
+            }),
         }
     }
 
     pub(super) fn sync(
         &mut self,
-        _attr: NormalNodeAttr,
-        _cx: &mut Context<Inspector>,
+        attr: NormalNodeAttr,
+        cx: &mut Context<Inspector>,
         _window: &mut Window,
     ) {
+        let [r, g, b, w] = attr.rgbw.map(|points| points.to_vec());
+        self.r.update(cx, |editor, cx| editor.set_points(r, cx));
+        self.g.update(cx, |editor, cx| editor.set_points(g, cx));
+        self.b.update(cx, |editor, cx| editor.set_points(b, cx));
+        self.w.update(cx, |editor, cx| editor.set_points(w, cx));
     }
 
     pub(super) fn render(

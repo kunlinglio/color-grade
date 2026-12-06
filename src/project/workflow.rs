@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use anyhow::Context;
 use struct_patch::Patch;
 
 use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
+use crate::curve::CurvePoint;
 use crate::project::compiler::Compiler;
 use crate::render::{BlendMode, RenderList};
 
@@ -88,11 +90,8 @@ pub enum NodeKind {
 
 /// Since there are too many field under [`NodeKind::Normal`], we add this struct
 /// to put them together.
-#[derive(Clone, Debug, Copy, Patch)]
-#[patch(
-    name = "NormalNodeAttrDiff",
-    attribute(derive(Clone, Copy, Debug, Default))
-)]
+#[derive(Clone, Debug, Patch)]
+#[patch(name = "NormalNodeAttrDiff", attribute(derive(Clone, Debug, Default)))]
 pub struct NormalNodeAttr {
     // Basic Attrs
     pub exposure: f32,
@@ -117,6 +116,9 @@ pub struct NormalNodeAttr {
     pub highlight_stop: f32,
     /// Width of each zone's smooth transition, in stops.
     pub falloff_stop: f32,
+
+    // Curve attrs
+    pub rgbw: [Arc<[CurvePoint]>; 4],
 }
 
 impl Default for NormalNodeAttr {
@@ -136,6 +138,8 @@ impl Default for NormalNodeAttr {
             shadow_stop: -2.5,
             highlight_stop: 2.0,
             falloff_stop: 1.5,
+
+            rgbw: std::array::from_fn(|_| Arc::from(vec![[0.0, 0.0], [1.0, 1.0]])),
         }
     }
 }
@@ -298,7 +302,7 @@ impl Workflow {
                 let NodeKind::Normal { attr, .. } = &mut node.kind else {
                     anyhow::bail!("Cannot apply diff: node {node_id} is not a Normal node");
                 };
-                attr.apply(*diff);
+                attr.apply(diff.clone());
                 true
             }
             WorkflowDiff::NodePos(node_id, new_pos) => {
@@ -856,7 +860,7 @@ impl WorkflowGraph {
 
 /// Store a diff for incremental update
 /// Only support update one node in a time
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum WorkflowDiff {
     NormalAttr(NodeId, NormalNodeAttrDiff),
     // Use full size replace for Merge Node and Generator node for now.

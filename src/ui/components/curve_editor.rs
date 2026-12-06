@@ -26,9 +26,9 @@ pub struct CurveEditor {
 }
 
 impl CurveEditor {
-    pub fn new(curve_color: Rgba, _cx: &mut Context<Self>) -> Self {
+    pub fn new(points: Vec<CurvePoint>, curve_color: Rgba, _cx: &mut Context<Self>) -> Self {
         Self {
-            points: vec![[0.0, 0.0], [1.0, 1.0]],
+            points,
             curve_color,
             dragging: None,
             bounds: None,

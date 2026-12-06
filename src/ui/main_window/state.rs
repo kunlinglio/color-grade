@@ -84,7 +84,7 @@ impl EditState {
             EditState::Empty => anyhow::bail!("No media opened"),
             EditState::Opened { client, .. } => {
                 let trace = TraceEvent::new("Subsequent Render");
-                client.update_workflow(diff, trace)?;
+                client.update_workflow(diff.clone(), trace)?;
                 match diff {
                     WorkflowDiff::NormalAttr(..)
                     | WorkflowDiff::MergeAttr(..)

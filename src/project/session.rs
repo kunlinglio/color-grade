@@ -21,7 +21,7 @@ type PrepareRequest = (
     Option<Arc<OpenProgress>>,
     Arc<DecodedImage>,
 );
-type PrepareResult = (BackendFrame, TraceEvent, Option<Arc<OpenProgress>>);
+type PrepareResult = (BackendFrame, TraceEvent);
 
 /// A opened or edited media inside a project.
 pub(super) struct Session {
@@ -36,6 +36,10 @@ pub(super) struct Session {
     prepare_service: Scheduler<PrepareRequest, PrepareResult>,
     /// I know this name is kinda strange, but we are hacking it, right?
     prepare_stream: FrameStream<PrepareResult>,
+    /// The open-progress carried through to the first render. Held here rather
+    /// than in `PrepareResult`, so the scheduler's `last_published` does not keep
+    /// the progress alive after the first render completes.
+    progress: Option<Arc<OpenProgress>>,
 
     // Caches
     /// Cached decoded image to avoid expensive decoding.
@@ -73,10 +77,10 @@ impl Session {
                 let (source, event) =
                     backend.prepare_source(decoded, &transform, progress.as_deref());
                 trace.mark_with_event("Prepare Source", event);
-                (source, trace, progress)
+                (source, trace)
             }
         });
-        prepare_service.submit((transform, trace, Some(progress), decoded.clone()));
+        prepare_service.submit((transform, trace, Some(progress.clone()), decoded.clone()));
         let prepare_stream = prepare_service.subscribe();
 
         let workflow = Workflow::default();
@@ -88,6 +92,7 @@ impl Session {
             prepare_stream,
             decoded,
             source: None,
+            progress: Some(progress),
         };
         let client = SessionClient {
             cmd_tx,
@@ -109,6 +114,7 @@ impl Session {
             prepare_stream,
             decoded,
             source,
+            progress,
         } = self;
 
         futures::select! {
@@ -138,10 +144,11 @@ impl Session {
                 }
             }
             frame = prepare_stream.next_frame().fuse() => {
-                let Some((new_source, trace, progress)) = frame else {
+                let Some((new_source, trace)) = frame else {
                     return;
                 };
                 *source = Some(new_source);
+                let progress = progress.take();
                 self.render(trace, &on_render, progress);
             }
         }

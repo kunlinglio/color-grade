@@ -1,11 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use anyhow::Context;
 
 use super::{GeneratorNodeKind, NodeKind, NormalNodeAttr, Source, Workflow};
 use crate::color::aces_cct;
 use crate::color::hsv;
+use crate::curve::{self, CurvePoint};
 use crate::project::workflow::MergeNodeKind;
 use crate::render::{self, BlendMode, BrightnessMask, Op, PointwiseOp, RenderList, Slot};
 
@@ -679,6 +681,39 @@ impl<'workflow> Lowerer<'workflow> {
                     });
                     current = output;
                 }
+
+                /// Resolution of a baked tone-curve LUT
+                const CURVE_LUT_SIZE: usize = 4096;
+
+                let (min, max) = curve::domain();
+                let step = (max - min) / (CURVE_LUT_SIZE - 1) as f32;
+                let [r, g, b, w] = &attr.rgbw;
+                let [dr, dg, db, dw] = &default_attr.rgbw;
+                let bake = |points: &Arc<[CurvePoint]>, identity: &Arc<[CurvePoint]>| {
+                    (points != identity).then(|| curve::bake(points.as_ref(), CURVE_LUT_SIZE))
+                };
+                let r = bake(r, dr);
+                let g = bake(g, dg);
+                let b = bake(b, db);
+                let w = bake(w, dw);
+
+                if r.is_some() || g.is_some() || b.is_some() || w.is_some() {
+                    let output = self.ir.new_value();
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::ToneCurve {
+                            min,
+                            step,
+                            r,
+                            g,
+                            b,
+                            w,
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+
                 current
             }
             NodeKind::Merge { sources, kind } => match kind {

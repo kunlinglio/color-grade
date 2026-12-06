@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::Arc;
 
 use anyhow::Context;
 use strum::EnumIter;
@@ -87,7 +88,7 @@ impl fmt::Display for BlendMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PointwiseOp {
     Exposure(f32),
     Contrast {
@@ -114,6 +115,18 @@ pub enum PointwiseOp {
         highlight_stop: f32,
         /// Width of each zone's smooth transition, in stops.
         falloff_stop: f32,
+    },
+    /// Per-channel tone curves, baked into composite lookup tables mapping
+    /// ACEScct -> ACEScct over a fixed stops range
+    ToneCurve {
+        /// ACEScct value mapped to the curve's x = 0
+        min: f32,
+        /// ACEScct per LUT entry: `(max - min) / (len - 1)`.
+        step: f32,
+        r: Option<Arc<[f32]>>,
+        g: Option<Arc<[f32]>>,
+        b: Option<Arc<[f32]>>,
+        w: Option<Arc<[f32]>>,
     },
 }
 
@@ -257,6 +270,23 @@ impl fmt::Display for PointwiseOp {
                         BrightnessMask::Midtones => "midtones",
                         BrightnessMask::Shadows => "shadows",
                     }
+                )
+            }
+            PointwiseOp::ToneCurve {
+                min,
+                step,
+                r,
+                g,
+                b,
+                w,
+            } => {
+                write!(
+                    f,
+                    "tone_curve(min={min}, step={step}, r={}, g={}, b={}, w={})",
+                    r.as_deref().map_or(0, |s| s.len()),
+                    g.as_deref().map_or(0, |s| s.len()),
+                    b.as_deref().map_or(0, |s| s.len()),
+                    w.as_deref().map_or(0, |s| s.len()),
                 )
             }
         }
