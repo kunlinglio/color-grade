@@ -111,6 +111,12 @@ pub struct NormalNodeAttr {
     pub shadows: [f32; 2],
     pub highlights: [f32; 2],
     pub midtones: [f32; 2],
+    /// Shadow/midtone boundary, in stops relative to middle gray.
+    pub shadow_stop: f32,
+    /// Midtone/highlight boundary, in stops relative to middle gray.
+    pub highlight_stop: f32,
+    /// Width of each zone's smooth transition, in stops.
+    pub falloff_stop: f32,
 }
 
 impl Default for NormalNodeAttr {
@@ -127,6 +133,9 @@ impl Default for NormalNodeAttr {
             shadows: [0.0, 0.0],
             highlights: [0.0, 0.0],
             midtones: [0.0, 0.0],
+            shadow_stop: -2.5,
+            highlight_stop: 2.0,
+            falloff_stop: 1.5,
         }
     }
 }

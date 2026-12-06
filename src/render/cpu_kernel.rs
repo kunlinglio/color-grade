@@ -80,12 +80,15 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     px[1] = aces_cct::from_linear(out[1]);
                     px[2] = aces_cct::from_linear(out[2]);
                 }
-                PointwiseOp::ColorOffset { dr, dg, db, mask } => {
-                    // Edges in stops
-                    const SHADOW_EDGE: f32 = -2.5;
-                    const HIGHLIGHT_EDGE: f32 = 2.0;
-                    const FALLOFF: f32 = 1.5;
-                    // Edges under linear in [0, 1]
+                PointwiseOp::ColorOffset {
+                    dr,
+                    dg,
+                    db,
+                    mask,
+                    shadow_stop,
+                    highlight_stop,
+                    falloff_stop,
+                } => {
                     // 0                                                               1
                     // [                                                               ]
                     //              ^      ^                  ^        ^
@@ -93,10 +96,10 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     // [------------|      ]                                              Shadow Mask
                     //              [      |------------------|        ]                  Midtone Mask
                     //                                        [        |---------------]  Midtone Mask
-                    const SHADOW_LO: f32 = aces_cct::cct_from_stops(SHADOW_EDGE - FALLOFF);
-                    const SHADOW_HI: f32 = aces_cct::cct_from_stops(SHADOW_EDGE + FALLOFF);
-                    const HIGHLIGHT_LO: f32 = aces_cct::cct_from_stops(HIGHLIGHT_EDGE - FALLOFF);
-                    const HIGHLIGHT_HI: f32 = aces_cct::cct_from_stops(HIGHLIGHT_EDGE + FALLOFF);
+                    let shadow_lo = aces_cct::cct_from_stops(shadow_stop - falloff_stop);
+                    let shadow_hi = aces_cct::cct_from_stops(shadow_stop + falloff_stop);
+                    let highlight_lo = aces_cct::cct_from_stops(highlight_stop - falloff_stop);
+                    let highlight_hi = aces_cct::cct_from_stops(highlight_stop + falloff_stop);
 
                     let lin = [
                         aces_cct::to_linear(px[0]),
@@ -105,8 +108,8 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                     ];
                     let value = aces_cct::from_linear(aces_cct::luma(lin[0], lin[1], lin[2]));
 
-                    let s1 = 1.0 - smoothstep(SHADOW_LO, SHADOW_HI, value);
-                    let s2 = smoothstep(HIGHLIGHT_LO, HIGHLIGHT_HI, value);
+                    let s1 = 1.0 - smoothstep(shadow_lo, shadow_hi, value);
+                    let s2 = smoothstep(highlight_lo, highlight_hi, value);
 
                     let weight = match mask {
                         BrightnessMask::Global => 1.0,

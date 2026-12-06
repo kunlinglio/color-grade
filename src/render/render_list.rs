@@ -108,6 +108,12 @@ pub enum PointwiseOp {
         dg: f32,
         db: f32,
         mask: BrightnessMask,
+        /// Shadow/midtone boundary in stops relative to middle gray.
+        shadow_stop: f32,
+        /// Midtone/highlight boundary in stops relative to middle gray.
+        highlight_stop: f32,
+        /// Width of each zone's smooth transition, in stops.
+        falloff_stop: f32,
     },
 }
 
@@ -233,10 +239,18 @@ impl fmt::Display for PointwiseOp {
             PointwiseOp::WhiteBalance {
                 temperature, tint, ..
             } => write!(f, "white_balance(temp={temperature:?}, tint={tint:?})"),
-            PointwiseOp::ColorOffset { dr, dg, db, mask } => {
+            PointwiseOp::ColorOffset {
+                dr,
+                dg,
+                db,
+                mask,
+                shadow_stop,
+                highlight_stop,
+                falloff_stop,
+            } => {
                 write!(
                     f,
-                    "color_offset(dr={dr}, dg={dg}, db={db}, mask={})",
+                    "color_offset(dr={dr}, dg={dg}, db={db}, mask={}, shadow_stop={shadow_stop}, highlight_stop={highlight_stop}, falloff_stop={falloff_stop})",
                     match mask {
                         BrightnessMask::Global => "global",
                         BrightnessMask::Highlights => "highlights",

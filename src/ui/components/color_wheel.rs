@@ -2,12 +2,12 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
+use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::color::hsv;
 use crate::trace::TraceEvent;
-use crate::ui::get_theme;
 
 use super::ResizeSensitive;
 
@@ -105,7 +105,6 @@ impl ColorWheel {
 
 impl Render for ColorWheel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = get_theme(cx);
         let this = cx.weak_entity();
         let drag = WheelDrag {
             source: self.id.clone(),
@@ -188,6 +187,19 @@ impl Render for ColorWheel {
                     this.update_from_drag(event.event.position, window, cx);
                 }),
             )
+            // Double-click resets the wheel to neutral.
+            .on_double_click(cx.listener(|this, _event: &ClickEvent, window, cx| {
+                if this.value == [0.0, 0.0] {
+                    return;
+                }
+                this.value = [0.0, 0.0];
+                this.last_cursor = None;
+                this.dragging = false;
+                if let Some(on_change) = &this.on_change {
+                    on_change([0.0, 0.0], window, cx);
+                }
+                cx.notify();
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _event: &MouseUpEvent, _window, cx| {
@@ -255,7 +267,7 @@ fn clamp(v: [f32; 2]) -> [f32; 2] {
 
 #[inline(always)]
 fn wheel_value(radius: f32) -> f32 {
-    const MIN: f32 = 0.65;
-    const GAMMA: f32 = 4.0;
+    const MIN: f32 = 0.70;
+    const GAMMA: f32 = 2.0;
     MIN + (1.0 - MIN) * radius.clamp(0.0, 1.0).powf(GAMMA)
 }

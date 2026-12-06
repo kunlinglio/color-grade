@@ -2,20 +2,27 @@ use anyhow::Context as _;
 use gpui_kit::base::StyledExt;
 use gpui_kit::*;
 
-use crate::project::{NodeKind, NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
-use crate::ui::components::{ColorWheel, Text};
+use crate::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
+use crate::ui::components::{ColorWheel, SliderRange, SliderWithField, Text};
 
-use super::super::Inspector;
+use super::super::{Inspector, new_slider_field};
 
 pub(super) struct WheelsTab {
     global: Entity<ColorWheel>,
     shadows: Entity<ColorWheel>,
     highlights: Entity<ColorWheel>,
     midtones: Entity<ColorWheel>,
+    shadow_stop: Entity<SliderWithField>,
+    highlight_stop: Entity<SliderWithField>,
+    falloff_stop: Entity<SliderWithField>,
 }
 
 impl WheelsTab {
-    pub(super) fn new(attr: NormalNodeAttr, cx: &mut Context<Inspector>) -> Self {
+    pub(super) fn new(
+        attr: NormalNodeAttr,
+        window: &mut Window,
+        cx: &mut Context<Inspector>,
+    ) -> Self {
         let father = cx.weak_entity();
         let global = cx.new(|cx| {
             ColorWheel::new("global", attr.global, cx).on_change({
@@ -146,15 +153,86 @@ impl WheelsTab {
                 }
             })
         });
+        let shadow_stop = new_slider_field(
+            "Shadow Edge",
+            attr.shadow_stop,
+            SliderRange {
+                min: -8.0,
+                max: -0.1,
+                step: 0.1,
+            },
+            Some("stops"),
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        shadow_stop: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
+            window,
+            cx,
+        );
+        let highlight_stop = new_slider_field(
+            "Highlight Edge",
+            attr.highlight_stop,
+            SliderRange {
+                min: 0.1,
+                max: 8.0,
+                step: 0.1,
+            },
+            Some("stops"),
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        highlight_stop: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
+            window,
+            cx,
+        );
+        let falloff_stop = new_slider_field(
+            "Falloff",
+            attr.falloff_stop,
+            SliderRange {
+                min: 0.1,
+                max: 4.0,
+                step: 0.1,
+            },
+            Some("stops"),
+            |node_id, value| {
+                WorkflowDiff::NormalAttr(
+                    node_id,
+                    NormalNodeAttrDiff {
+                        falloff_stop: Some(value),
+                        ..Default::default()
+                    },
+                )
+            },
+            window,
+            cx,
+        );
         Self {
             global,
             shadows,
             highlights,
             midtones,
+            shadow_stop,
+            highlight_stop,
+            falloff_stop,
         }
     }
 
-    pub(super) fn sync(&mut self, attr: NormalNodeAttr, cx: &mut Context<Inspector>) {
+    pub(super) fn sync(
+        &mut self,
+        attr: NormalNodeAttr,
+        cx: &mut Context<Inspector>,
+        window: &mut Window,
+    ) {
         self.global.update(cx, |this, cx| {
             this.set_value(attr.global, cx);
         });
@@ -166,6 +244,15 @@ impl WheelsTab {
         });
         self.midtones.update(cx, |this, cx| {
             this.set_value(attr.midtones, cx);
+        });
+        self.shadow_stop.update(cx, |field, cx| {
+            field.set_value(attr.shadow_stop, window, cx)
+        });
+        self.highlight_stop.update(cx, |field, cx| {
+            field.set_value(attr.highlight_stop, window, cx)
+        });
+        self.falloff_stop.update(cx, |field, cx| {
+            field.set_value(attr.falloff_stop, window, cx)
         });
     }
 
@@ -213,7 +300,12 @@ impl WheelsTab {
                 ),
             );
 
-        [content.into_any_element()]
+        [
+            content.into_any_element(),
+            self.shadow_stop.clone().into_any_element(),
+            self.highlight_stop.clone().into_any_element(),
+            self.falloff_stop.clone().into_any_element(),
+        ]
     }
 }
 
