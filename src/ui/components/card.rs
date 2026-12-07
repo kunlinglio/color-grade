@@ -108,9 +108,9 @@ impl RenderOnce for SectionCard {
                         .w_full()
                         .v_flex()
                         .gap_2()
-                        .px_2()
+                        .px_3()
                         .pt_1()
-                        .pb_2()
+                        .pb_3()
                         .children(children),
                 )
             })

@@ -121,6 +121,7 @@ pub struct NormalNodeAttr {
     pub rgbw: [Arc<[CurvePoint]>; 4],
 
     // VFX attrs
+    pub vignette_enabled: bool,
     /// Corner exposure change in stops.
     pub vignette_amount: f32,
     /// Falloff start as a fraction of the distance to the frame corner.
@@ -151,6 +152,7 @@ impl Default for NormalNodeAttr {
 
             rgbw: std::array::from_fn(|_| Arc::from(vec![[0.0, 0.0], [1.0, 1.0]])),
 
+            vignette_enabled: false,
             vignette_amount: 0.0,
             vignette_inner_radius: 0.5,
             vignette_softness: 0.5,

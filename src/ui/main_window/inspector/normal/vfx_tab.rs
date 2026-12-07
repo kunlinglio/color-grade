@@ -7,7 +7,7 @@ use crate::ui::components::{SectionCard, SliderRange, SliderWithField};
 use super::super::{Inspector, Panel, new_slider_field};
 
 pub(super) struct VfxTab {
-    vignette_expanded: bool,
+    vignette_enabled: bool,
     vignette_amount: Entity<SliderWithField>,
     vignette_inner_radius: Entity<SliderWithField>,
     vignette_softness: Entity<SliderWithField>,
@@ -106,7 +106,7 @@ impl VfxTab {
         );
 
         Self {
-            vignette_expanded: false,
+            vignette_enabled: attr.vignette_enabled,
             vignette_amount,
             vignette_inner_radius,
             vignette_softness,
@@ -120,6 +120,7 @@ impl VfxTab {
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
+        self.vignette_enabled = attr.vignette_enabled;
         self.vignette_amount.update(cx, |field, cx| {
             field.set_value(attr.vignette_amount, window, cx)
         });
@@ -140,15 +141,34 @@ impl VfxTab {
     ) -> impl IntoIterator<Item = AnyElement> {
         let vignette = SectionCard::new("vfx-vignette", "Vignette")
             .icon(IconName::Aperture)
-            .select(self.vignette_expanded)
+            .select(self.vignette_enabled)
             .on_selected_change({
                 let father = father.clone();
-                move |expanded, _window, app| {
+                move |enabled, window, app| {
                     log_if_err!(father.update(app, |this, cx| {
+                        let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
+                            return;
+                        };
+                        let diff = WorkflowDiff::NormalAttr(
+                            node_id,
+                            NormalNodeAttrDiff {
+                                vignette_enabled: Some(enabled),
+                                ..Default::default()
+                            },
+                        );
+                        let edit_state = this.edit_state.clone();
+                        let id = cx.entity_id();
+                        if let Err(e) =
+                            edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                        {
+                            warn!("Failed to apply vignette enabled state: {e:#}");
+                            this.sync(window, cx);
+                            return;
+                        }
                         let Panel::Normal(panel) = &mut this.panel else {
                             return;
                         };
-                        panel.vfx.vignette_expanded = expanded;
+                        panel.vfx.vignette_enabled = enabled;
                         cx.notify();
                     }));
                 }

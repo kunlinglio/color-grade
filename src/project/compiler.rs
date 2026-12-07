@@ -714,7 +714,7 @@ impl<'workflow> Lowerer<'workflow> {
                     current = output;
                 }
 
-                if attr.vignette_amount != default_attr.vignette_amount {
+                if attr.vignette_enabled && attr.vignette_amount != default_attr.vignette_amount {
                     let output = self.ir.new_value();
                     self.ir.push(IRInstruction::Pointwise {
                         ops: vec![PointwiseOp::Vignette {
