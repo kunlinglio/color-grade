@@ -39,19 +39,19 @@ impl SelectOption for TabTag {
             .map(|div| match self {
                 TabTag::UI => div
                     .child(Icon::new(IconName::Brush).size(theme.typography.title))
-                    .child(Text::new("UI").title().font_normal()),
+                    .child(Text::new("UI").subtitle()),
                 TabTag::Colors => div
                     .flex()
                     .child(Icon::new(IconName::Axis3d).size(theme.typography.title))
-                    .child(Text::new("Colors").title().font_normal()),
+                    .child(Text::new("Colors").subtitle()),
                 TabTag::Performance => div
                     .flex()
                     .child(Icon::new(IconName::Gauge).size(theme.typography.title))
-                    .child(Text::new("Performance").title().font_normal()),
+                    .child(Text::new("Performance").subtitle()),
                 TabTag::About => div
                     .flex()
                     .child(Icon::new(IconName::Info).size(theme.typography.title))
-                    .child(Text::new("About").title().font_normal()),
+                    .child(Text::new("About").subtitle()),
             })
     }
     fn id(self) -> &'static str {
@@ -99,7 +99,7 @@ impl SettingsWindow {
             app_owns_titlebar_drag: true,
             kind: WindowKind::Floating,
             is_movable: true,
-            is_resizable: false,
+            is_resizable: true,
             ..Default::default()
         };
         gpui_kit::open_window(options, app, |_window: &mut Window, app| {
@@ -177,7 +177,7 @@ impl Render for SettingsWindow {
                     .top_0()
                     .left_0()
                     .w_full()
-                    .child(Text::new("Settings").title().ml_3()),
+                    .child(Text::new("Settings").title().ml_4()),
             )
     }
 }

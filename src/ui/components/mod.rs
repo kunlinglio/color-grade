@@ -30,3 +30,6 @@ pub use color_wheel::*;
 
 mod curve_editor;
 pub use curve_editor::*;
+
+mod scroll_area;
+pub use scroll_area::*;

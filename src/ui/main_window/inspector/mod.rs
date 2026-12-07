@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use generator::GeneratorPanel;
-use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -18,7 +17,7 @@ use normal::NormalPanel;
 use crate::media::Media;
 use crate::project::{NodeId, NodeKind, WorkflowDiff};
 use crate::render::MediaTransform;
-use crate::ui::components::{SliderRange, SliderWithField, Text};
+use crate::ui::components::{ScrollArea, SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
 
 /// Color grading panel
@@ -177,7 +176,8 @@ impl Render for Inspector {
             .when_some(header, |div, header| div.child(header))
             .child(
                 // Wrapper container to avoid overflow
-                div()
+                ScrollArea::new(self.scroll_handle.clone())
+                    .id("inspector-scrollbar")
                     .flex_1()
                     .min_h_0()
                     .child(
@@ -200,8 +200,7 @@ impl Render for Inspector {
                                     .gap_2()
                                     .children(content),
                             ),
-                    )
-                    .child(Scrollbar::vertical(&self.scroll_handle).mode(ScrollbarMode::Always)),
+                    ),
             )
     }
 }

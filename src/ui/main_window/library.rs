@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::base::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use strum::EnumIter;
 
@@ -15,7 +15,9 @@ use crate::progress::ProgressFactory;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::trace::TraceEvent;
-use crate::ui::components::{Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Text};
+use crate::ui::components::{
+    Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
+};
 use crate::ui::main_window::{EditState, state};
 use crate::ui::{Theme, get_theme};
 
@@ -277,22 +279,6 @@ impl Library {
         self.media_list.change_sort_by(new);
     }
 
-    fn scroll_to_selected_media(&self, cx: &App) {
-        let Some(selected) = self.edit_state.read(cx).get_selected_media() else {
-            return;
-        };
-        let Some(index) = self
-            .media_list
-            .list
-            .iter()
-            .position(|media| *media == selected)
-        else {
-            return;
-        };
-        self.list_scroll_handle
-            .scroll_to_item_strict(index, ScrollStrategy::Center);
-    }
-
     fn change_thumbnail_size(
         &mut self,
         new: ThumbnailSize,
@@ -380,15 +366,6 @@ impl Render for Library {
                                     })
                                     .context("Failed to update Library panel width")
                             );
-                            let this = this_for_resize.clone();
-                            window.defer(app, move |_window, app| {
-                                log_if_err!(
-                                    this.update(app, |library, cx| {
-                                        library.scroll_to_selected_media(cx);
-                                    })
-                                    .context("Failed to anchor Library scroll to selected media")
-                                );
-                            });
                         }
                         if !needs_update {
                             return;
@@ -469,17 +446,9 @@ fn media_list(
             .map(|(media, thumb)| {
                 let is_selected = selected_media.as_ref() == Some(&media);
                 let this = this.clone();
-                let card_width = (width - px(24.0)).max(px(1.0));
-                let card_height = card_width * PICTURE_RATIO;
 
-                let mut card = div()
+                media_card(theme, width, is_selected)
                     .id(format!("media-{}", media.path.display()))
-                    .h(card_height)
-                    .p_1()
-                    .w_full()
-                    .flex()
-                    .justify_center()
-                    .rounded(theme.radii.large)
                     .on_click(move |_event, window, app| {
                         let media = media.clone();
                         log_if_err!(
@@ -489,18 +458,7 @@ fn media_list(
                             .context("Failed to select media in Library")
                         );
                     })
-                    .child(render_thumb(theme, thumb));
-
-                if is_selected {
-                    card = card.bg(theme.colors.accent);
-                }
-
-                div()
-                    .w_full()
-                    .p_1()
-                    .flex()
-                    .justify_center()
-                    .child(card)
+                    .child(render_thumb(theme, thumb))
                     .into_any_element()
             })
             .collect()
@@ -509,11 +467,45 @@ fn media_list(
     .px_3()
     .size_full();
 
-    div()
+    ScrollArea::new(scroll_handle)
+        .id("library-scrollbar")
         .size_full()
+        .keep_view_center(medias_len, move |width, window, cx| {
+            measure_media_item_height(theme, width, window, cx)
+        })
         .child(list)
-        .child(Scrollbar::vertical(&scroll_handle).mode(ScrollbarMode::Always))
         .into_any_element()
+}
+
+fn media_card(theme: Theme, width: Pixels, selected: bool) -> Div {
+    let card_width = (width - px(24.0)).max(px(1.0));
+    div().w_full().p_1().flex().justify_center().child(
+        div()
+            .h(card_width * PICTURE_RATIO)
+            .p_1()
+            .w_full()
+            .flex()
+            .justify_center()
+            .rounded(theme.radii.large)
+            .when(selected, |div| div.bg(theme.colors.accent)),
+    )
+}
+
+/// Measures an item the same way the uniform list does, for the given width.
+fn measure_media_item_height(
+    theme: Theme,
+    width: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pixels {
+    let mut probe = media_card(theme, width, false).into_any_element();
+    probe
+        .layout_as_root(
+            size(AvailableSpace::MaxContent, AvailableSpace::MinContent),
+            window,
+            cx,
+        )
+        .height
 }
 
 fn render_thumb(theme: Theme, thumb: Option<ThumbnailState>) -> AnyElement {
