@@ -714,6 +714,21 @@ impl<'workflow> Lowerer<'workflow> {
                     current = output;
                 }
 
+                if attr.vignette_amount != default_attr.vignette_amount {
+                    let output = self.ir.new_value();
+                    self.ir.push(IRInstruction::Pointwise {
+                        ops: vec![PointwiseOp::Vignette {
+                            amount: attr.vignette_amount,
+                            inner_radius: attr.vignette_inner_radius,
+                            softness: attr.vignette_softness,
+                            ratio: attr.vignette_ratio,
+                        }],
+                        from: current,
+                        to: output,
+                    });
+                    current = output;
+                }
+
                 current
             }
             NodeKind::Merge { sources, kind } => match kind {

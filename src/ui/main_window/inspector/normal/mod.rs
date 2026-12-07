@@ -1,5 +1,6 @@
 mod basic_tab;
 mod curves_tab;
+mod vfx_tab;
 mod wheels_tab;
 
 use gpui_kit::assets::IconName;
@@ -11,6 +12,7 @@ use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 
 use basic_tab::BasicTab;
 use curves_tab::CurvesTab;
+use vfx_tab::VfxTab;
 use wheels_tab::WheelsTab;
 
 use super::{Inspector, Panel};
@@ -20,6 +22,7 @@ enum TabTag {
     Basic,
     Wheels,
     Curves,
+    Vfx,
 }
 
 impl SelectOption for TabTag {
@@ -28,6 +31,7 @@ impl SelectOption for TabTag {
             Self::Basic => "normal-inspector-basic",
             Self::Wheels => "normal-inspector-wheels",
             Self::Curves => "normal-inspector-curves",
+            Self::Vfx => "normal-inspector-vfx",
         }
     }
 
@@ -36,6 +40,7 @@ impl SelectOption for TabTag {
             Self::Basic => Icon::new(IconName::SlidersHorizontal),
             Self::Wheels => Icon::new(IconName::CircleDot),
             Self::Curves => Icon::new(IconName::Spline),
+            Self::Vfx => Icon::new(IconName::Sparkles),
         }
     }
 }
@@ -45,6 +50,7 @@ pub(super) struct NormalPanel {
     basic: BasicTab,
     wheels: WheelsTab,
     curves: CurvesTab,
+    vfx: VfxTab,
 }
 
 impl NormalPanel {
@@ -57,7 +63,8 @@ impl NormalPanel {
             active: TabTag::Basic,
             basic: BasicTab::new(attr.clone(), cx, window),
             wheels: WheelsTab::new(attr.clone(), window, cx),
-            curves: CurvesTab::new(attr, window, cx),
+            curves: CurvesTab::new(attr.clone(), window, cx),
+            vfx: VfxTab::new(attr, cx, window),
         }
     }
 
@@ -69,7 +76,8 @@ impl NormalPanel {
     ) {
         self.basic.sync(attr.clone(), cx, window);
         self.wheels.sync(attr.clone(), cx, window);
-        self.curves.sync(attr, cx, window);
+        self.curves.sync(attr.clone(), cx, window);
+        self.vfx.sync(attr, cx, window);
     }
 
     pub(super) fn render(
@@ -104,6 +112,7 @@ impl NormalPanel {
             TabTag::Basic => self.basic.render().into_iter().collect(),
             TabTag::Wheels => self.wheels.render().into_iter().collect(),
             TabTag::Curves => self.curves.render(father).into_iter().collect(),
+            TabTag::Vfx => self.vfx.render().into_iter().collect(),
         };
         (Some(tab_bar), content)
     }

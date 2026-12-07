@@ -119,6 +119,16 @@ pub struct NormalNodeAttr {
 
     // Curve attrs
     pub rgbw: [Arc<[CurvePoint]>; 4],
+
+    // VFX attrs
+    /// Corner exposure change in stops.
+    pub vignette_amount: f32,
+    /// Falloff start as a fraction of the distance to the frame corner.
+    pub vignette_inner_radius: f32,
+    /// Falloff width as a fraction of the distance to the frame corner.
+    pub vignette_softness: f32,
+    /// Falloff ellipse's width:height in pixel space. `1.0` is a circle.
+    pub vignette_ratio: f32,
 }
 
 impl Default for NormalNodeAttr {
@@ -140,6 +150,11 @@ impl Default for NormalNodeAttr {
             falloff_stop: 1.5,
 
             rgbw: std::array::from_fn(|_| Arc::from(vec![[0.0, 0.0], [1.0, 1.0]])),
+
+            vignette_amount: 0.0,
+            vignette_inner_radius: 0.5,
+            vignette_softness: 0.5,
+            vignette_ratio: 1.0,
         }
     }
 }

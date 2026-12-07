@@ -70,6 +70,8 @@ impl CPUBackend {
         from: &[f32],
         cpu_frame: &mut [f32],
         rendered: &mut [u8],
+        width: usize,
+        height: usize,
         pixel_offset: usize,
         detail: &mut TraceEvent,
     ) -> anyhow::Result<()> {
@@ -102,12 +104,24 @@ impl CPUBackend {
                     operations,
                 } => {
                     if from == to {
-                        cpu_kernel::apply_pointwise(&mut slots[from.to_index()], operations);
+                        cpu_kernel::apply_pointwise(
+                            &mut slots[from.to_index()],
+                            operations,
+                            width,
+                            height,
+                            pixel_offset,
+                        );
                     } else {
                         let (target, remains) = get_mut_slot(&mut slots, to.to_index());
                         let source = get_slot(&remains, to.to_index(), from.to_index());
                         target.copy_from_slice(source);
-                        cpu_kernel::apply_pointwise(target, operations);
+                        cpu_kernel::apply_pointwise(
+                            target,
+                            operations,
+                            width,
+                            height,
+                            pixel_offset,
+                        );
                     }
                 }
                 Op::Merge { fg, bg, to, mode } => {
@@ -215,11 +229,18 @@ impl CPUBackend {
                     detail.set_param("image_h", height);
                     detail.mark("Pool wait");
                     let pixel_offset = i * tile_pixels;
-                    self.execute_tile(&list, from, cpu_frame, rendered, pixel_offset, &mut detail)
-                        .with_context(|| {
-                            format!("Failed to render render list on CPUBackend: {list}")
-                        })
-                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    self.execute_tile(
+                        &list,
+                        from,
+                        cpu_frame,
+                        rendered,
+                        width,
+                        height,
+                        pixel_offset,
+                        &mut detail,
+                    )
+                    .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
+                    .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
                     if let Some(progress) = tile_progress {
                         progress.tick();
                     }
@@ -282,11 +303,18 @@ impl CPUBackend {
                     detail.mark("Decompress");
 
                     let pixel_offset = i * tile_pixels;
-                    self.execute_tile(&list, &tile, cpu_frame, rendered, pixel_offset, &mut detail)
-                        .with_context(|| {
-                            format!("Failed to render render list on CPUBackend: {list}")
-                        })
-                        .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                    self.execute_tile(
+                        &list,
+                        &tile,
+                        cpu_frame,
+                        rendered,
+                        width,
+                        height,
+                        pixel_offset,
+                        &mut detail,
+                    )
+                    .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
+                    .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
                     if let Some(progress) = tile_progress {
                         progress.tick();
                     }

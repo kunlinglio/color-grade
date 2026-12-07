@@ -128,6 +128,13 @@ pub enum PointwiseOp {
         b: Option<Arc<[f32]>>,
         w: Option<Arc<[f32]>>,
     },
+    /// Darken pixels toward the frame edges.
+    Vignette {
+        amount: f32,
+        inner_radius: f32,
+        softness: f32,
+        ratio: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -289,6 +296,15 @@ impl fmt::Display for PointwiseOp {
                     w.as_deref().map_or(0, |s| s.len()),
                 )
             }
+            PointwiseOp::Vignette {
+                amount,
+                inner_radius,
+                softness,
+                ratio,
+            } => write!(
+                f,
+                "vignette(amount={amount}, inner_radius={inner_radius}, softness={softness}, ratio={ratio})"
+            ),
         }
     }
 }

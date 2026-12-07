@@ -54,13 +54,23 @@ impl ScalarBackend {
                     operations,
                 } => {
                     if from == to {
+                        let frame = slot_mut(&mut slots, *to, op_index, "to")?;
                         cpu_kernel::apply_pointwise(
-                            &mut slot_mut(&mut slots, *to, op_index, "to")?.rgba,
+                            &mut frame.rgba,
                             operations,
+                            frame.width,
+                            frame.height,
+                            0,
                         );
                     } else {
                         let mut value = read_slot(&slots, *from, op_index, "from")?.clone();
-                        cpu_kernel::apply_pointwise(&mut value.rgba, operations);
+                        cpu_kernel::apply_pointwise(
+                            &mut value.rgba,
+                            operations,
+                            value.width,
+                            value.height,
+                            0,
+                        );
                         write_slot(&mut slots, *to, value, op_index)?;
                     }
                 }

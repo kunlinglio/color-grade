@@ -72,8 +72,17 @@ pub(super) fn gather_tile(
     }
 }
 
-pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
-    for px in buffer.chunks_exact_mut(4) {
+pub(super) fn apply_pointwise(
+    buffer: &mut [f32],
+    operations: &[PointwiseOp],
+    width: usize,
+    height: usize,
+    // The first pixel's index in the whole pixture
+    start_index: usize,
+) {
+    let half_w = width as f32 * 0.5;
+    let half_h = height as f32 * 0.5;
+    for (local_index, px) in buffer.chunks_exact_mut(4).enumerate() {
         for operation in operations {
             match operation {
                 PointwiseOp::Exposure(exposure) => {
@@ -203,6 +212,27 @@ pub(super) fn apply_pointwise(buffer: &mut [f32], operations: &[PointwiseOp]) {
                             px[1] = aces_cct::from_linear(lin[1] * scale);
                             px[2] = aces_cct::from_linear(lin[2] * scale);
                         }
+                    }
+                }
+                PointwiseOp::Vignette {
+                    amount,
+                    inner_radius,
+                    softness,
+                    ratio,
+                } => {
+                    let (amount, inner_radius, softness, ratio) =
+                        (*amount, *inner_radius, *softness, *ratio);
+                    let ratio = ratio.max(1e-3);
+                    let d_max = (half_w / ratio).hypot(half_h);
+                    let index = start_index + local_index;
+                    let x = (index % width) as f32 + 0.5;
+                    let y = (index / width) as f32 + 0.5;
+                    let d = ((x - half_w) / ratio).hypot(y - half_h) / d_max;
+                    let end = inner_radius + softness.max(1e-4);
+                    let t = smoothstep(inner_radius, end, d);
+                    let factor = (-amount * t).exp2();
+                    for c in &mut px[0..3] {
+                        *c = aces_cct::from_linear(aces_cct::to_linear(*c) * factor);
                     }
                 }
             }
