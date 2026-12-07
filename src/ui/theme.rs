@@ -43,6 +43,8 @@ pub struct ColorTheme {
 pub struct BackgroundColors {
     pub canvas: Rgba,
     pub surface: Rgba,
+    /// Fill of grouped sections on a surface, below interactive controls.
+    pub card: Rgba,
     pub elevated: Rgba,
     /// Background of elements that invert against the surface, e.g. primary buttons.
     pub inverse: Rgba,
@@ -91,6 +93,7 @@ impl ColorTheme {
             background: BackgroundColors {
                 canvas: rgb(0x090909),
                 surface: rgb(0x1a1a1a),
+                card: rgb(0x242424),
                 elevated: rgb(0x2a2a2a),
                 selected: rgb(0x343434),
                 inverse: rgb(0xffffff),
@@ -120,6 +123,7 @@ impl ColorTheme {
             background: BackgroundColors {
                 canvas: rgb(0xf4f4f4),
                 surface: rgb(0xffffff),
+                card: rgb(0xf0f0f0),
                 elevated: rgb(0xe4e4e4),
                 inverse: rgb(0x000000),
                 selected: rgb(0xdedede),
@@ -149,6 +153,7 @@ impl ColorTheme {
 #[derive(Clone, Copy)]
 pub struct Typography {
     pub title: Pixels,
+    pub subtitle: Pixels,
     pub content: Pixels,
     pub hint: Pixels,
 }
@@ -159,6 +164,7 @@ impl Default for Theme {
             colors: ColorTheme::dark(),
             typography: Typography {
                 title: px(18.),
+                subtitle: px(16.),
                 content: px(14.),
                 hint: px(12.),
             },

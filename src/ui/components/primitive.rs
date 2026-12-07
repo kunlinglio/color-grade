@@ -19,6 +19,7 @@ pub struct Text {
 enum TextPreset {
     Content,
     Title,
+    Subtitle,
     Hint,
 }
 
@@ -33,6 +34,10 @@ impl Text {
     }
     pub fn title(mut self) -> Self {
         self.preset = Some(TextPreset::Title);
+        self
+    }
+    pub fn subtitle(mut self) -> Self {
+        self.preset = Some(TextPreset::Subtitle);
         self
     }
     pub fn content(mut self) -> Self {
@@ -65,6 +70,10 @@ impl RenderOnce for Text {
                     .text_color(theme.colors.text.primary)
                     .text_size(theme.typography.title)
                     .font_bold(),
+                Some(TextPreset::Subtitle) => div
+                    .text_color(theme.colors.text.primary)
+                    .text_size(theme.typography.subtitle)
+                    .font_medium(),
                 Some(TextPreset::Hint) => div
                     .text_color(theme.colors.text.hint)
                     .text_size(theme.typography.hint),

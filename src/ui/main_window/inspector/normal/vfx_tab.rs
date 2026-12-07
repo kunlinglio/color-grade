@@ -1,11 +1,13 @@
+use gpui_kit::assets::IconName;
 use gpui_kit::*;
 
 use crate::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
-use crate::ui::components::{SliderRange, SliderWithField};
+use crate::ui::components::{SectionCard, SliderRange, SliderWithField};
 
-use super::super::{Inspector, new_slider_field};
+use super::super::{Inspector, Panel, new_slider_field};
 
 pub(super) struct VfxTab {
+    vignette_expanded: bool,
     vignette_amount: Entity<SliderWithField>,
     vignette_inner_radius: Entity<SliderWithField>,
     vignette_softness: Entity<SliderWithField>,
@@ -102,7 +104,9 @@ impl VfxTab {
             window,
             cx,
         );
+
         Self {
+            vignette_expanded: false,
             vignette_amount,
             vignette_inner_radius,
             vignette_softness,
@@ -130,12 +134,33 @@ impl VfxTab {
         });
     }
 
-    pub(super) fn render(&self) -> impl IntoIterator<Item = AnyElement> {
-        [
-            self.vignette_amount.clone().into_any_element(),
-            self.vignette_inner_radius.clone().into_any_element(),
-            self.vignette_softness.clone().into_any_element(),
-            self.vignette_ratio.clone().into_any_element(),
-        ]
+    pub(super) fn render(
+        &self,
+        father: WeakEntity<Inspector>,
+    ) -> impl IntoIterator<Item = AnyElement> {
+        let vignette = SectionCard::new("vfx-vignette", "Vignette")
+            .icon(IconName::Aperture)
+            .select(self.vignette_expanded)
+            .on_selected_change({
+                let father = father.clone();
+                move |expanded, _window, app| {
+                    log_if_err!(father.update(app, |this, cx| {
+                        let Panel::Normal(panel) = &mut this.panel else {
+                            return;
+                        };
+                        panel.vfx.vignette_expanded = expanded;
+                        cx.notify();
+                    }));
+                }
+            })
+            .children([
+                self.vignette_amount.clone().into_any_element(),
+                self.vignette_inner_radius.clone().into_any_element(),
+                self.vignette_softness.clone().into_any_element(),
+                self.vignette_ratio.clone().into_any_element(),
+            ])
+            .into_any_element();
+
+        [vignette]
     }
 }

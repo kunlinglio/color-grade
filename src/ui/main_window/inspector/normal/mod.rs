@@ -112,7 +112,7 @@ impl NormalPanel {
             TabTag::Basic => self.basic.render().into_iter().collect(),
             TabTag::Wheels => self.wheels.render().into_iter().collect(),
             TabTag::Curves => self.curves.render(father).into_iter().collect(),
-            TabTag::Vfx => self.vfx.render().into_iter().collect(),
+            TabTag::Vfx => self.vfx.render(father).into_iter().collect(),
         };
         (Some(tab_bar), content)
     }

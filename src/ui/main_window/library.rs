@@ -277,6 +277,22 @@ impl Library {
         self.media_list.change_sort_by(new);
     }
 
+    fn scroll_to_selected_media(&self, cx: &App) {
+        let Some(selected) = self.edit_state.read(cx).get_selected_media() else {
+            return;
+        };
+        let Some(index) = self
+            .media_list
+            .list
+            .iter()
+            .position(|media| *media == selected)
+        else {
+            return;
+        };
+        self.list_scroll_handle
+            .scroll_to_item_strict(index, ScrollStrategy::Center);
+    }
+
     fn change_thumbnail_size(
         &mut self,
         new: ThumbnailSize,
@@ -347,21 +363,37 @@ impl Render for Library {
                     .size_full()
                     .on_resize(move |bounds, window, app| {
                         let width = f32::from(bounds.size.width);
-                        log_if_err!(
-                            this_for_resize
-                                .update(app, |library, cx| {
-                                    library.width = px(width);
-                                    cx.notify();
-                                })
-                                .context("Failed to update Library panel width")
-                        );
-                        let size = ThumbnailSize::from_width(width);
-                        let needs_update = this_for_resize
-                            .read_with(app, |library, _cx| library.thumbnail_size != size)
-                            .unwrap_or(false);
+                        let (width_changed, needs_update) = this_for_resize
+                            .read_with(app, |library, _cx| {
+                                (
+                                    library.width != px(width),
+                                    library.thumbnail_size != ThumbnailSize::from_width(width),
+                                )
+                            })
+                            .unwrap_or((false, false));
+                        if width_changed {
+                            log_if_err!(
+                                this_for_resize
+                                    .update(app, |library, cx| {
+                                        library.width = px(width);
+                                        cx.notify();
+                                    })
+                                    .context("Failed to update Library panel width")
+                            );
+                            let this = this_for_resize.clone();
+                            window.defer(app, move |_window, app| {
+                                log_if_err!(
+                                    this.update(app, |library, cx| {
+                                        library.scroll_to_selected_media(cx);
+                                    })
+                                    .context("Failed to anchor Library scroll to selected media")
+                                );
+                            });
+                        }
                         if !needs_update {
                             return;
                         }
+                        let size = ThumbnailSize::from_width(width);
                         let this = this_for_resize.clone();
                         window.defer(app, move |window, app| {
                             log_if_err!(
