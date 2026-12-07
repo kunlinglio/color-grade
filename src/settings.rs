@@ -65,13 +65,4 @@ impl MemoryExpectation {
             MemoryExpectation::High => 512,
         }
     }
-
-    pub fn source_cache_compression_level(&self) -> Option<i32> {
-        match self {
-            MemoryExpectation::ExtremeLow => Some(15),
-            MemoryExpectation::Low => Some(9),
-            MemoryExpectation::Middle => Some(3),
-            MemoryExpectation::High => None,
-        }
-    }
 }

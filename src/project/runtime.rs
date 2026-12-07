@@ -25,9 +25,11 @@ use super::session::Session;
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
     opened: Option<Session>,
+
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
     render_backend: Arc<dyn RenderBackend>,
+
     // Services
     media_manager: MediaManager,
     thumbnail_manager: ThumbnailManager,

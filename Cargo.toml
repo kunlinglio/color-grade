@@ -8,7 +8,6 @@ rust-version = "1.98"
 anyhow = "1.0.104"
 async-channel = "2.5.0"
 atomic_enum = "0.3.0"
-bytemuck = "1"
 chrono = "0.4.45"
 clap = { version = "4.6.10", features = ["derive"] }
 futures = "0.3.34"
@@ -26,7 +25,6 @@ struct-patch = "0.14.5"
 strum = { version = "0.28.0", features = ["derive"] }
 windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
-zstd = "0.13"
 
 [profile.dev]
 opt-level = 0

@@ -12,7 +12,7 @@ use crate::progress::Progress;
 pub enum OpenStage {
     Pending,
     Decoding,
-    /// Color space transforming and compressing
+    /// Color space transforming
     Preparing,
     /// First full render, producing the initial frame for the UI
     Rendering,
