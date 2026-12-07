@@ -10,10 +10,13 @@ use crate::{settings, ui};
 pub struct ColorGradeApp {
     thread_pool: Arc<ThreadPool>,
     project_manager: ProjectManager,
+
+    /// Project passed on the command line, opened automatically on startup.
+    startup_project: Option<PathBuf>,
 }
 
 impl ColorGradeApp {
-    pub fn new() -> Self {
+    pub fn new(startup_project: Option<PathBuf>) -> Self {
         heifer::image_crate::register_image_decoder_hooks()
             .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
         settings::init_settings();
@@ -45,7 +48,7 @@ impl ColorGradeApp {
                 Ok(())
             });
         info!(
-            "Color Grade Started. \nMode: {}, Version: {}",
+            "   Color Grade Started. \nMode: {}, Version: {}",
             if cfg!(debug_assertions) {
                 "Debug"
             } else {
@@ -56,6 +59,7 @@ impl ColorGradeApp {
         ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
             project_manager: ProjectManager::new(),
+            startup_project,
         }
     }
 
@@ -78,7 +82,12 @@ impl ColorGradeApp {
                 .detach();
 
                 ColorGradeApp::update_global(app, |cg_app, app| {
-                    cg_app.open_project_manager(app);
+                    match &cg_app.startup_project.take() {
+                        Some(project_path) => cg_app.open_project(project_path.clone(), app),
+                        None => {
+                            cg_app.open_project_manager(app);
+                        }
+                    }
                 });
 
                 // Get focus
