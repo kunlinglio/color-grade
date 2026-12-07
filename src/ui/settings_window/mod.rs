@@ -38,19 +38,19 @@ impl SelectOption for TabTag {
             .justify_center()
             .map(|div| match self {
                 TabTag::UI => div
-                    .child(Icon::new(IconName::Brush).size(theme.typography.title))
+                    .child(Icon::new(IconName::Brush).size(theme.typography.subtitle))
                     .child(Text::new("UI").subtitle()),
                 TabTag::Colors => div
                     .flex()
-                    .child(Icon::new(IconName::Axis3d).size(theme.typography.title))
+                    .child(Icon::new(IconName::Axis3d).size(theme.typography.subtitle))
                     .child(Text::new("Colors").subtitle()),
                 TabTag::Performance => div
                     .flex()
-                    .child(Icon::new(IconName::Gauge).size(theme.typography.title))
+                    .child(Icon::new(IconName::Gauge).size(theme.typography.subtitle))
                     .child(Text::new("Performance").subtitle()),
                 TabTag::About => div
                     .flex()
-                    .child(Icon::new(IconName::Info).size(theme.typography.title))
+                    .child(Icon::new(IconName::Info).size(theme.typography.subtitle))
                     .child(Text::new("About").subtitle()),
             })
     }
@@ -92,7 +92,7 @@ impl SettingsWindow {
                 app,
             )),
             titlebar: Some(TitlebarOptions {
-                title: Some("Corlor Grade Settings".into()),
+                title: Some("Color Grade Settings".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(14.), px(14.))),
             }),
@@ -131,7 +131,7 @@ impl Render for SettingsWindow {
                         // left panel
                         div()
                             .p_2()
-                            .pt(px(TITLE_BAR_HEIGHT))
+                            .pt(px(TITLE_BAR_HEIGHT - 10.0))
                             .w(px(240.))
                             .flex_shrink_0()
                             .h_full()
@@ -159,7 +159,7 @@ impl Render for SettingsWindow {
                             .flex_1()
                             .min_w_0()
                             .p_2()
-                            .pt(px(TITLE_BAR_HEIGHT))
+                            .pt(px(TITLE_BAR_HEIGHT - 10.0))
                             .child(match self.active {
                                 TabTag::UI => self.ui_tab.clone().into_any_element(),
                                 TabTag::Colors => self.colors_tab.clone().into_any_element(),

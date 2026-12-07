@@ -447,7 +447,7 @@ fn media_list(
                 let is_selected = selected_media.as_ref() == Some(&media);
                 let this = this.clone();
 
-                media_card(theme, width, is_selected)
+                media_item(theme, width, is_selected, render_thumb(theme, thumb))
                     .id(format!("media-{}", media.path.display()))
                     .on_click(move |_event, window, app| {
                         let media = media.clone();
@@ -458,7 +458,6 @@ fn media_list(
                             .context("Failed to select media in Library")
                         );
                     })
-                    .child(render_thumb(theme, thumb))
                     .into_any_element()
             })
             .collect()
@@ -477,7 +476,7 @@ fn media_list(
         .into_any_element()
 }
 
-fn media_card(theme: Theme, width: Pixels, selected: bool) -> Div {
+fn media_item(theme: Theme, width: Pixels, selected: bool, child: impl IntoElement) -> Div {
     let card_width = (width - px(24.0)).max(px(1.0));
     div().w_full().p_1().flex().justify_center().child(
         div()
@@ -487,7 +486,8 @@ fn media_card(theme: Theme, width: Pixels, selected: bool) -> Div {
             .flex()
             .justify_center()
             .rounded(theme.radii.large)
-            .when(selected, |div| div.bg(theme.colors.accent)),
+            .when(selected, |div| div.bg(theme.colors.accent))
+            .child(child),
     )
 }
 
@@ -498,7 +498,8 @@ fn measure_media_item_height(
     window: &mut Window,
     cx: &mut App,
 ) -> Pixels {
-    let mut probe = media_card(theme, width, false).into_any_element();
+    // The card height is explicit, so the child does not affect the measurement.
+    let mut probe = media_item(theme, width, false, div()).into_any_element();
     probe
         .layout_as_root(
             size(AvailableSpace::MaxContent, AvailableSpace::MinContent),
