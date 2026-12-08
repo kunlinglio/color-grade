@@ -11,9 +11,9 @@ use super::cpu_kernel::{self, CPUFrame};
 use super::{
     BackendFrame, MediaTransform, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
 };
+use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
-use crate::trace::TraceEvent;
 
 /// The high-performance CPU backend implementation.
 /// Different with ScalarBackend, this implementation introduced many optimization

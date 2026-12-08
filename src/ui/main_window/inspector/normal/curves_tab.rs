@@ -5,7 +5,7 @@ use gpui_kit::base::StyledExt;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::curve::CurvePoint;
+use crate::math::spline;
 use crate::project::{NodeKind, NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::ui::components::{CurveEditor, HorizontalSelect, SelectOption, Text};
 
@@ -70,8 +70,8 @@ pub(super) struct CurvesTab {
 fn curve_on_change(
     father: WeakEntity<Inspector>,
     channel: usize,
-) -> impl Fn(Vec<CurvePoint>, &mut Window, &mut App) + 'static {
-    move |points: Vec<CurvePoint>, window, cx| {
+) -> impl Fn(Vec<spline::CurvePoint>, &mut Window, &mut App) + 'static {
+    move |points: Vec<spline::CurvePoint>, window, cx| {
         log_if_err!(
             father
                 .update(cx, |this, cx| {

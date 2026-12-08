@@ -9,14 +9,13 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use strum::EnumIter;
 
+use crate::diagnostics::TraceEvent;
 use crate::media;
 use crate::media::Media;
-use crate::progress::ProgressFactory;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
-use crate::trace::TraceEvent;
 use crate::ui::components::{
-    Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
+    Icon, Loading, PopupButton, ProgressFactory, ResizeSensitive, ScrollArea, SelectOption, Text,
 };
 use crate::ui::main_window::{EditState, state};
 use crate::ui::{Theme, get_theme};

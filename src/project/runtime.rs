@@ -8,16 +8,15 @@ use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use rayon::ThreadPool;
 
+use crate::diagnostics::TraceEvent;
 use crate::media::MediaManager;
 use crate::media::MediaSubscription;
 use crate::project::session::SessionClient;
 use crate::render;
-use crate::render::{
-    BackendFrame, FrameStream, RenderBackend, RenderList, RenderedFrame, Scheduler, ScopeGraph,
-};
+use crate::render::{BackendFrame, RenderBackend, RenderList, RenderedFrame, ScopeGraph};
+use crate::task::{FrameStream, Scheduler};
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
-use crate::trace::TraceEvent;
 
 use super::OpenProgress;
 use super::session::Session;

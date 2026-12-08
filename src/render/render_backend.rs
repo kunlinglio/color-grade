@@ -1,9 +1,9 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::OpenProgress;
-use crate::trace::TraceEvent;
 
 use super::render_list::RenderList;
 use super::{MediaTransform, RenderedFrame};

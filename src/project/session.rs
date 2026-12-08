@@ -6,11 +6,10 @@ use futures::FutureExt;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
 
+use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
-use crate::render::{
-    BackendFrame, FrameStream, MediaTransform, RenderBackend, RenderList, Scheduler,
-};
-use crate::trace::TraceEvent;
+use crate::render::{BackendFrame, MediaTransform, RenderBackend, RenderList};
+use crate::task::{FrameStream, Scheduler};
 
 use super::open_progress::OpenStage;
 use super::{OpenProgress, Workflow, WorkflowDiff};

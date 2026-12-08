@@ -3,7 +3,7 @@
 
 use std::f64::consts::TAU;
 
-use super::compile_time;
+use crate::math::compile_time;
 
 const SECTOR: f64 = TAU / 6.0;
 

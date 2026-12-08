@@ -1,12 +1,28 @@
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use anyhow::Context as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::*;
 
-use crate::progress::Progress;
+use crate::task::Progress;
 use crate::ui::get_theme;
+
+pub struct ProgressFactory<P: Progress> {
+    produce: Box<dyn Fn(&mut App) -> Arc<P>>,
+}
+
+impl<P: Progress> ProgressFactory<P> {
+    pub fn new(produce: impl Fn(&mut App) -> Arc<P> + 'static) -> Self {
+        Self {
+            produce: Box::new(produce),
+        }
+    }
+
+    pub fn create(&self, cx: &mut App) -> Arc<P> {
+        (self.produce)(cx)
+    }
+}
 
 enum Phase {
     /// Nothing on display.

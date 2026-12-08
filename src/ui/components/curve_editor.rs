@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::curve::{self, CurvePoint};
+use crate::math::spline;
 use crate::ui::{Theme, get_theme};
 
 use super::ResizeSensitive;
@@ -17,16 +17,20 @@ struct CurveDrag {
 
 /// A single-channel curve graph
 pub struct CurveEditor {
-    points: Vec<CurvePoint>,
+    points: Vec<spline::CurvePoint>,
     curve_color: Rgba,
     /// Index of the point being dragged, tracked across reordering
     dragging: Option<usize>,
     bounds: Option<Bounds<Pixels>>,
-    on_change: Option<Rc<dyn Fn(Vec<CurvePoint>, &mut Window, &mut App)>>,
+    on_change: Option<Rc<dyn Fn(Vec<spline::CurvePoint>, &mut Window, &mut App)>>,
 }
 
 impl CurveEditor {
-    pub fn new(points: Vec<CurvePoint>, curve_color: Rgba, _cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        points: Vec<spline::CurvePoint>,
+        curve_color: Rgba,
+        _cx: &mut Context<Self>,
+    ) -> Self {
         Self {
             points,
             curve_color,
@@ -38,13 +42,13 @@ impl CurveEditor {
 
     pub fn on_change(
         mut self,
-        cb: impl Fn(Vec<CurvePoint>, &mut Window, &mut App) + 'static,
+        cb: impl Fn(Vec<spline::CurvePoint>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_change = Some(Rc::new(cb));
         self
     }
 
-    pub fn set_points(&mut self, points: Vec<CurvePoint>, cx: &mut Context<Self>) {
+    pub fn set_points(&mut self, points: Vec<spline::CurvePoint>, cx: &mut Context<Self>) {
         self.points = points;
         cx.notify();
     }
@@ -280,7 +284,7 @@ fn draw_grid(theme: Theme) -> Canvas<()> {
     )
 }
 
-fn draw_splide(curve_color: Rgba, points: Vec<CurvePoint>) -> Canvas<()> {
+fn draw_splide(curve_color: Rgba, points: Vec<spline::CurvePoint>) -> Canvas<()> {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _cx| {
@@ -295,11 +299,11 @@ fn draw_splide(curve_color: Rgba, points: Vec<CurvePoint>) -> Canvas<()> {
 
             // PCHIP curve
             assert!(points.len() >= 2);
-            let tangents = curve::fc_tangents(&points);
+            let tangents = spline::fc_tangents(&points);
             let mut path = PathBuilder::stroke(px(2.0));
             for i in 0..=DRAW_POINT {
                 let x = i as f32 / DRAW_POINT as f32;
-                let pt = to_px(x, curve::hermite(&points, &tangents, x));
+                let pt = to_px(x, spline::hermite(&points, &tangents, x));
                 if i == 0 {
                     path.move_to(pt);
                 } else {

@@ -5,7 +5,7 @@ use anyhow::Context;
 use struct_patch::Patch;
 
 use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
-use crate::curve::CurvePoint;
+use crate::math::spline;
 use crate::project::compiler::Compiler;
 use crate::render::{BlendMode, RenderList};
 
@@ -118,7 +118,7 @@ pub struct NormalNodeAttr {
     pub falloff_stop: f32,
 
     // Curve attrs
-    pub rgbw: [Arc<[CurvePoint]>; 4],
+    pub rgbw: [Arc<[spline::CurvePoint]>; 4],
 
     // VFX attrs
     pub vignette_enabled: bool,

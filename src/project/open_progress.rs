@@ -5,7 +5,7 @@ use atomic_enum::atomic_enum;
 use strum::EnumIter;
 use strum::IntoEnumIterator;
 
-use crate::progress::Progress;
+use crate::task::Progress;
 
 #[atomic_enum]
 #[derive(PartialEq, EnumIter)]

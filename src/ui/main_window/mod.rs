@@ -14,12 +14,12 @@ use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
 use crate::app::ColorGradeApp;
-use crate::progress::{Progress, ProgressFactory};
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
+use crate::task::Progress;
 
 use super::components::{
-    Button, Icon, ProgressBar, Text, TitleBar, h_floating_resizable, resizable_panel,
-    v_floating_resizable, v_resizable,
+    Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
+    resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::state::EditState;
 use super::theme::ColorTheme;

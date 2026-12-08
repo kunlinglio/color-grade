@@ -1,5 +1,5 @@
 use super::cie;
-use super::la;
+use crate::math::linalg;
 
 // Display P3 (DCI-P3 primaries + D65 white). ICC Display P3 v1.0.
 // See https://registry.color.org/rgb-registry/displayp3.
@@ -8,7 +8,7 @@ const P3_GREEN_XY: (f64, f64) = (0.265, 0.690);
 const P3_BLUE_XY: (f64, f64) = (0.150, 0.060);
 const D65_WHITE_XY: (f64, f64) = (0.3127, 0.3290);
 
-const P3_TO_XYZ: la::Mat3 = cie::rgb_to_xyz(P3_RED_XY, P3_GREEN_XY, P3_BLUE_XY, D65_WHITE_XY);
+const P3_TO_XYZ: linalg::Mat3 = cie::rgb_to_xyz(P3_RED_XY, P3_GREEN_XY, P3_BLUE_XY, D65_WHITE_XY);
 
 const LUMA: [f32; 3] = [
     P3_TO_XYZ[1][0] as f32,

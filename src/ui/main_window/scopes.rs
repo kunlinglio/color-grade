@@ -6,9 +6,10 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use strum::EnumIter;
 
+use crate::diagnostics::TraceEvent;
 use crate::project::ProjectRuntimeHandler;
-use crate::render::{BackendFrame, FrameStream, RenderedFrame, ScopeGraph};
-use crate::trace::TraceEvent;
+use crate::render::{BackendFrame, RenderedFrame, ScopeGraph};
+use crate::task::FrameStream;
 use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 

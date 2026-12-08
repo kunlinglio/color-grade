@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use gpui_kit::{Context, EntityId, EventEmitter};
 
+use crate::diagnostics::TraceEvent;
 use crate::media::Media;
 use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
 use crate::render::MediaTransform;
-use crate::trace::TraceEvent;
 
 /// A edit state shared by multiple panel inside mainwindow.
 /// Since they all need to edit on same data structure, so a unified

@@ -8,9 +8,9 @@ use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
 use super::{BackendFrame, MediaTransform, RenderedFrame};
+use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
-use crate::trace::TraceEvent;
 
 /// The most basic render backend. It deliberately favors prioritize over
 /// performance and serves as the reference implementation for regression tests

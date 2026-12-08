@@ -1,5 +1,4 @@
-use super::compile_time;
-use super::la;
+use crate::math::{compile_time, linalg};
 
 /// CIE xy -> XYZ. CIE 15:2004 Colorimetry.
 /// See https://cie.co.at/publications/colorimetry-3rd-edition.
@@ -16,13 +15,13 @@ pub const fn rgb_to_xyz(
     green: (f64, f64),
     blue: (f64, f64),
     white: (f64, f64),
-) -> la::Mat3 {
+) -> linalg::Mat3 {
     let r = xy_to_xyz(red.0, red.1);
     let g = xy_to_xyz(green.0, green.1);
     let b = xy_to_xyz(blue.0, blue.1);
     // Columns are the primaries' XYZ coordinates.
     let primaries = [[r[0], g[0], b[0]], [r[1], g[1], b[1]], [r[2], g[2], b[2]]];
-    let scale = la::mul3_vec(la::inverse3(primaries), xy_to_xyz(white.0, white.1));
+    let scale = linalg::mul3_vec(linalg::inverse3(primaries), xy_to_xyz(white.0, white.1));
     let mut m = primaries;
     let mut i = 0;
     while i < 3 {
@@ -58,22 +57,22 @@ pub const PLANCKIAN_MAX_CCT: f64 = 15_000.0;
 /// Bradford chromatic adaptation. Lam (1985); ICC.1 Annex E.
 /// See https://www.color.org/ICC1-V41.pdf.
 #[inline(always)]
-pub fn adaption_under_bradford(source: [f64; 3], target: [f64; 3]) -> la::Mat3 {
-    const BRADFORD: la::Mat3 = [
+pub fn adaption_under_bradford(source: [f64; 3], target: [f64; 3]) -> linalg::Mat3 {
+    const BRADFORD: linalg::Mat3 = [
         [0.8951, 0.2664, -0.1614],
         [-0.7502, 1.7135, 0.0367],
         [0.0389, -0.0685, 1.0296],
     ];
-    const BRADFORD_INV: la::Mat3 = la::inverse3(BRADFORD);
+    const BRADFORD_INV: linalg::Mat3 = linalg::inverse3(BRADFORD);
 
-    let source_cone = la::mul3_vec(BRADFORD, source);
-    let target_cone = la::mul3_vec(BRADFORD, target);
+    let source_cone = linalg::mul3_vec(BRADFORD, source);
+    let target_cone = linalg::mul3_vec(BRADFORD, target);
     let scale = [
         [target_cone[0] / source_cone[0], 0.0, 0.0],
         [0.0, target_cone[1] / source_cone[1], 0.0],
         [0.0, 0.0, target_cone[2] / source_cone[2]],
     ];
-    la::mul3(BRADFORD_INV, la::mul3(scale, BRADFORD))
+    linalg::mul3(BRADFORD_INV, linalg::mul3(scale, BRADFORD))
 }
 
 /// Krystek (1985) Planckian locus coefficients.

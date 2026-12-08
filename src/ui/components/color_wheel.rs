@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::color::hsv;
-use crate::trace::TraceEvent;
+use crate::diagnostics::TraceEvent;
 
 use super::ResizeSensitive;
 
