@@ -1,6 +1,5 @@
 #[macro_use]
 mod diagnostics;
-pub mod app;
 mod color;
 mod math;
 mod media;
@@ -13,3 +12,4 @@ mod thumbnail;
 mod ui;
 
 pub use diagnostics::logger;
+pub use ui::ColorGradeApp;

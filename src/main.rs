@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use color_grade::app::ColorGradeApp;
+use color_grade::ColorGradeApp;
 use color_grade::logger;
 
 use mimalloc::MiMalloc;

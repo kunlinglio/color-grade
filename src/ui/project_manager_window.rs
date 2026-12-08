@@ -1,7 +1,7 @@
 use gpui_kit::component::*;
 use gpui_kit::*;
 
-use crate::app::ColorGradeApp;
+use super::app::ColorGradeApp;
 use crate::ui::components::{Button, Icon, Text, TitleBar};
 use crate::ui::get_theme;
 

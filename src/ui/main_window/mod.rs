@@ -13,7 +13,7 @@ use futures::channel::mpsc;
 use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
-use crate::app::ColorGradeApp;
+use super::app::ColorGradeApp;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::task::Progress;
 

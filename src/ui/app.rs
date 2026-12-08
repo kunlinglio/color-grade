@@ -5,7 +5,9 @@ use gpui_kit::*;
 use rayon::ThreadPool;
 
 use crate::project_manager::ProjectManager;
-use crate::{settings, ui};
+use crate::settings;
+
+use super::{MainWindow, ProjectManagerWindow, init_theme};
 
 pub struct ColorGradeApp {
     thread_pool: Arc<ThreadPool>,
@@ -71,7 +73,7 @@ impl ColorGradeApp {
                 gpui_kit::init(app);
 
                 app.set_global(self);
-                ui::init_theme(app);
+                init_theme(app);
 
                 // Quit the app once the last window has been closed.
                 app.on_window_closed(|cx, _window_id| {
@@ -98,7 +100,7 @@ impl ColorGradeApp {
     }
 
     fn open_project_manager(&self, app: &mut App) {
-        ui::ProjectManagerWindow::open(app).expect("Failed to open Project Manager Window");
+        ProjectManagerWindow::open(app).expect("Failed to open Project Manager Window");
     }
 
     pub fn open_project(&mut self, path: PathBuf, app: &mut App) {
@@ -106,7 +108,7 @@ impl ColorGradeApp {
             .project_manager
             .open_project(path.clone(), self.thread_pool.clone());
         if let Ok(project_handler) = project_handler {
-            ui::MainWindow::open(app, project_handler, path);
+            MainWindow::open(app, project_handler, path);
         } else {
             error!("Failed to open project!")
         }
