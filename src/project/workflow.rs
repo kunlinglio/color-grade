@@ -162,7 +162,7 @@ impl Default for NormalNodeAttr {
 }
 
 impl NormalNodeAttr {
-    pub fn basic_is_default(&self) -> bool {
+    pub fn is_basic_effect(&self) -> bool {
         let default = Self::default();
         self.exposure == default.exposure
             && self.contrast == default.contrast
@@ -172,7 +172,7 @@ impl NormalNodeAttr {
             && self.tint == default.tint
     }
 
-    pub fn wheels_is_default(&self) -> bool {
+    pub fn is_wheel_effect(&self) -> bool {
         let default = Self::default();
         self.global == default.global
             && self.shadows == default.shadows
@@ -183,17 +183,17 @@ impl NormalNodeAttr {
             && self.falloff_stop == default.falloff_stop
     }
 
-    pub fn curves_is_default(&self) -> bool {
+    pub fn is_curves_effect(&self) -> bool {
         self.rgbw == Self::default().rgbw
     }
 
-    pub fn vfx_is_default(&self) -> bool {
+    pub fn is_vfx_effect(&self) -> bool {
         let default = Self::default();
         self.vignette_enabled == default.vignette_enabled
-            && self.vignette_amount == default.vignette_amount
-            && self.vignette_inner_radius == default.vignette_inner_radius
-            && self.vignette_softness == default.vignette_softness
-            && self.vignette_ratio == default.vignette_ratio
+            || (self.vignette_amount == default.vignette_amount
+                && self.vignette_inner_radius == default.vignette_inner_radius
+                && self.vignette_softness == default.vignette_softness
+                && self.vignette_ratio == default.vignette_ratio)
     }
 }
 

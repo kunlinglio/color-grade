@@ -28,10 +28,10 @@ enum TabTag {
 impl TabTag {
     fn is_edited(self, attr: &NormalNodeAttr) -> bool {
         match self {
-            Self::Basic => !attr.basic_is_default(),
-            Self::Wheels => !attr.wheels_is_default(),
-            Self::Curves => !attr.curves_is_default(),
-            Self::Vfx => !attr.vfx_is_default(),
+            Self::Basic => !attr.is_basic_effect(),
+            Self::Wheels => !attr.is_wheel_effect(),
+            Self::Curves => !attr.is_curves_effect(),
+            Self::Vfx => !attr.is_vfx_effect(),
         }
     }
 }
