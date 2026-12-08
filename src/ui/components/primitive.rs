@@ -263,6 +263,69 @@ impl RenderOnce for Outline {
     }
 }
 
+/// A small accent-colored dot centered on the top-right corner of its parent
+#[derive(IntoElement)]
+pub struct Dot {
+    size: Pixels,
+    color: Option<Rgba>,
+    offset: Pixels,
+    style: StyleRefinement,
+}
+
+impl Dot {
+    pub fn new() -> Self {
+        Self {
+            size: px(6.),
+            color: None,
+            offset: px(0.),
+            style: StyleRefinement::default(),
+        }
+    }
+
+    pub fn size(mut self, size: impl Into<Pixels>) -> Self {
+        self.size = size.into();
+        self
+    }
+
+    pub fn color(mut self, color: impl Into<Rgba>) -> Self {
+        self.color = Some(color.into());
+        self
+    }
+
+    /// How far the dot is pushed further out of the parent's corner.
+    pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
+        self.offset = offset.into();
+        self
+    }
+}
+
+impl Default for Dot {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Styled for Dot {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for Dot {
+    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+        let theme = get_theme(app);
+        let inset = -(self.size / 2.0 + self.offset);
+        div()
+            .absolute()
+            .top(inset)
+            .right(inset)
+            .size(self.size)
+            .rounded_full()
+            .bg(Hsla::from(self.color.unwrap_or(theme.colors.accent)))
+            .refine_style(&self.style)
+    }
+}
+
 #[derive(IntoElement)]
 pub struct TextInput {
     state: Entity<InputState>,

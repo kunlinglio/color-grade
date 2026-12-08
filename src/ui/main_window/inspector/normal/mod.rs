@@ -25,6 +25,17 @@ enum TabTag {
     Vfx,
 }
 
+impl TabTag {
+    fn is_edited(self, attr: &NormalNodeAttr) -> bool {
+        match self {
+            Self::Basic => !attr.basic_is_default(),
+            Self::Wheels => !attr.wheels_is_default(),
+            Self::Curves => !attr.curves_is_default(),
+            Self::Vfx => !attr.vfx_is_default(),
+        }
+    }
+}
+
 impl SelectOption for TabTag {
     fn id(self) -> &'static str {
         match self {
@@ -83,6 +94,7 @@ impl NormalPanel {
     pub(super) fn render(
         &self,
         father: WeakEntity<Inspector>,
+        attr: Option<NormalNodeAttr>,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let current = self.active;
         let tab_bar = div()
@@ -94,6 +106,7 @@ impl NormalPanel {
             .child(
                 HorizontalSelect::<TabTag>::new()
                     .select(current)
+                    .dot_if(move |tag| attr.as_ref().is_some_and(|attr| tag.is_edited(attr)))
                     .on_select({
                         let father = father.clone();
                         move |tag, _window, app| {

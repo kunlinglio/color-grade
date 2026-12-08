@@ -72,6 +72,7 @@ impl MediaPanel {
     pub(super) fn render(
         &self,
         father: WeakEntity<Inspector>,
+        transform: MediaTransform,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let current = self.active;
         let tab_bar = div()
@@ -83,6 +84,7 @@ impl MediaPanel {
             .child(
                 HorizontalSelect::<TabTag>::new()
                     .select(current)
+                    .dot_if(move |tag| tag == TabTag::Transform && !transform.is_identity())
                     .on_select({
                         let father = father.clone();
                         move |tag, _window, app| {

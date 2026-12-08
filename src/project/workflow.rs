@@ -161,6 +161,42 @@ impl Default for NormalNodeAttr {
     }
 }
 
+impl NormalNodeAttr {
+    pub fn basic_is_default(&self) -> bool {
+        let default = Self::default();
+        self.exposure == default.exposure
+            && self.contrast == default.contrast
+            && self.contrast_pivot == default.contrast_pivot
+            && self.saturation == default.saturation
+            && self.temperature == default.temperature
+            && self.tint == default.tint
+    }
+
+    pub fn wheels_is_default(&self) -> bool {
+        let default = Self::default();
+        self.global == default.global
+            && self.shadows == default.shadows
+            && self.highlights == default.highlights
+            && self.midtones == default.midtones
+            && self.shadow_stop == default.shadow_stop
+            && self.highlight_stop == default.highlight_stop
+            && self.falloff_stop == default.falloff_stop
+    }
+
+    pub fn curves_is_default(&self) -> bool {
+        self.rgbw == Self::default().rgbw
+    }
+
+    pub fn vfx_is_default(&self) -> bool {
+        let default = Self::default();
+        self.vignette_enabled == default.vignette_enabled
+            && self.vignette_amount == default.vignette_amount
+            && self.vignette_inner_radius == default.vignette_inner_radius
+            && self.vignette_softness == default.vignette_softness
+            && self.vignette_ratio == default.vignette_ratio
+    }
+}
+
 #[derive(Clone, Debug, Copy, Default)]
 pub enum MergeNodeKind {
     /// Normal layer blend, just like ps.

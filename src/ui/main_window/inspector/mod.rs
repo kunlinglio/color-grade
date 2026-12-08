@@ -15,7 +15,7 @@ use merge::MergePanel;
 use normal::NormalPanel;
 
 use crate::media::Media;
-use crate::project::{NodeId, NodeKind, WorkflowDiff};
+use crate::project::{NodeId, NodeKind, NormalNodeAttr, WorkflowDiff};
 use crate::render::MediaTransform;
 use crate::ui::components::{ScrollArea, SliderRange, SliderWithField, Text};
 use crate::ui::main_window::{EditState, state};
@@ -74,7 +74,12 @@ impl Panel {
             *self = Panel::MediaInfo(MediaPanel::new(media, transform, cx, window));
         }
     }
-    fn render(&self, father: WeakEntity<Inspector>) -> (Option<AnyElement>, Vec<AnyElement>) {
+    fn render(
+        &self,
+        father: WeakEntity<Inspector>,
+        normal_attr: Option<NormalNodeAttr>,
+        transform: MediaTransform,
+    ) -> (Option<AnyElement>, Vec<AnyElement>) {
         match self {
             Panel::Empty => (
                 None,
@@ -88,8 +93,8 @@ impl Panel {
                         .into_any_element(),
                 ],
             ),
-            Panel::MediaInfo(panel) => panel.render(father),
-            Panel::Normal(panel) => panel.render(father),
+            Panel::MediaInfo(panel) => panel.render(father, transform),
+            Panel::Normal(panel) => panel.render(father, normal_attr),
             Panel::Merge(panel) => panel.render(father),
             Panel::Generator(panel) => panel.render(father),
         }
@@ -162,12 +167,23 @@ impl Inspector {
         self.panel.sync(window, node.kind.clone(), cx);
         cx.notify();
     }
+
+    fn selected_normal_attr(&self, cx: &App) -> Option<NormalNodeAttr> {
+        let state = self.edit_state.read(cx);
+        let node_id = state.get_selected_node()?;
+        match &state.get_workflow()?.get_node(node_id)?.kind {
+            NodeKind::Normal { attr, .. } => Some(attr.clone()),
+            _ => None,
+        }
+    }
 }
 
 impl Render for Inspector {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
-        let (header, content) = self.panel.render(this.clone());
+        let normal_attr = self.selected_normal_attr(cx);
+        let transform = self.edit_state.read(cx).get_transform().unwrap_or_default();
+        let (header, content) = self.panel.render(this.clone(), normal_attr, transform);
 
         div()
             .v_flex()
