@@ -71,8 +71,8 @@ impl Logger {
     }
 }
 
-/// Colors are enabled only for an interactive stderr and unless `NO_COLOR` is
-/// set (https://no-color.org).
+/// Colors are enabled only for an interactive stderr and unless `NO_COLOR` is set
+/// See https://no-color.org.
 fn color_enabled() -> bool {
     std::env::var_os("NO_COLOR").is_none() && std::io::stderr().is_terminal()
 }
