@@ -66,7 +66,7 @@ pub(super) struct NormalPanel {
 
 impl NormalPanel {
     pub(super) fn new(
-        attr: NormalNodeAttr,
+        attr: &NormalNodeAttr,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {

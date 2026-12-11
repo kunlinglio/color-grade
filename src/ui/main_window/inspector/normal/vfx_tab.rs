@@ -16,7 +16,7 @@ pub(super) struct VfxTab {
 
 impl VfxTab {
     pub(super) fn new(
-        attr: NormalNodeAttr,
+        attr: &NormalNodeAttr,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {

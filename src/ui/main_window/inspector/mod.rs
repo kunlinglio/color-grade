@@ -51,10 +51,30 @@ impl Panel {
         cx: &mut Context<Inspector>,
     ) -> Self {
         let editor = editor.read(cx);
-        let media = editor.get_selected_media();
-        let transform = editor.get_transform();
-        Panel::MediaInfo(MediaPanel::new(media, transform, cx, window))
+        let Some(node_id) = editor.get_selected_node() else {
+            let media = editor.get_selected_media();
+            let transform = editor.get_transform();
+            return Panel::MediaInfo(MediaPanel::new(media, transform, cx, window));
+        };
+        let workflow = editor.get_workflow();
+        let node = workflow.get_node(node_id).unwrap_or_else(|| {
+            panic!(
+                "Cannot find node id {} inside workflow {:?}, the workflow may be corrupted",
+                node_id, workflow
+            )
+        });
+        let node_kind = node.kind.clone();
+        match node_kind {
+            NodeKind::Normal { attr, source: _ } => {
+                Panel::Normal(NormalPanel::new(&attr, cx, window))
+            }
+            NodeKind::Merge { kind, .. } => Panel::Merge(MergePanel::new(&kind, cx)),
+            NodeKind::Generator { kind } => {
+                Panel::Generator(GeneratorPanel::new(&kind, cx, window))
+            }
+        }
     }
+
     fn sync(&mut self, editor: &Entity<Editor>, window: &mut Window, cx: &mut Context<Inspector>) {
         let editor = editor.read(cx);
         let Some(node_id) = editor.get_selected_node() else {
@@ -70,7 +90,6 @@ impl Panel {
                 node_id, workflow
             )
         });
-        // TODO: Remove this sync
         self.sync_node(window, node.kind.clone(), cx);
         cx.notify();
     }
@@ -80,7 +99,7 @@ impl Panel {
                 if let Panel::Normal(panel) = self {
                     panel.sync(attr, cx, window);
                 } else {
-                    *self = Panel::Normal(NormalPanel::new(attr, cx, window));
+                    *self = Panel::Normal(NormalPanel::new(&attr, cx, window));
                 }
             }
             NodeKind::Merge { kind, .. } => {
@@ -90,11 +109,11 @@ impl Panel {
                     *self = Panel::Merge(MergePanel::new(&kind, cx));
                 }
             }
-            NodeKind::Generator { kind: mode } => {
+            NodeKind::Generator { kind } => {
                 if let Panel::Generator(panel) = self {
-                    panel.sync(mode, cx, window);
+                    panel.sync(kind, cx, window);
                 } else {
-                    *self = Panel::Generator(GeneratorPanel::new(mode, cx, window));
+                    *self = Panel::Generator(GeneratorPanel::new(&kind, cx, window));
                 }
             }
         }
@@ -156,8 +175,7 @@ impl Inspector {
                 );
             },
         );
-        let mut panel = Panel::from_editor(&editor, window, cx);
-        panel.sync(&editor, window, cx);
+        let panel = Panel::from_editor(&editor, window, cx);
         self.state = InspectorState::Active {
             panel,
             editor,

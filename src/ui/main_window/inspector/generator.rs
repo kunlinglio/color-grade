@@ -18,11 +18,11 @@ pub(super) struct GeneratorPanel {
 
 impl GeneratorPanel {
     pub(super) fn new(
-        kind: GeneratorNodeKind,
+        kind: &GeneratorNodeKind,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {
-        let shared = Rc::new(Cell::new(kind));
+        let shared = Rc::new(Cell::new(*kind));
         let mut make = |channel: usize, label: &'static str, value: u8| {
             let shared = shared.clone();
             new_slider_field(
