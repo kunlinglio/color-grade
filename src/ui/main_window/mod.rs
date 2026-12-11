@@ -15,9 +15,10 @@ use gpui_kit::*;
 
 use super::app::ColorGradeApp;
 use crate::diagnostics::TraceEvent;
-use crate::media::Media;
+use crate::media::{Media, MediaSubscription};
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::task::Progress;
+use crate::thumbnail::ThumbnailManagerClient;
 
 use super::components::{
     Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
@@ -43,7 +44,13 @@ pub struct MainWindow {
 }
 
 impl MainWindow {
-    fn new(cx: &mut Context<Self>, runtime: ProjectRuntimeHandler, project_path: PathBuf) -> Self {
+    fn new(
+        cx: &mut Context<Self>,
+        runtime: ProjectRuntimeHandler,
+        project_path: PathBuf,
+        media_sub: MediaSubscription,
+        thumb_client: ThumbnailManagerClient,
+    ) -> Self {
         let path = project_path.clone();
 
         cx.on_release(move |_, app| {
@@ -82,7 +89,7 @@ impl MainWindow {
         let weak_this = cx.weak_entity();
 
         let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
-        let library = cx.new(|cx| library::Library::new(runtime.clone(), weak_this, cx));
+        let library = cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, cx));
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
@@ -100,7 +107,13 @@ impl MainWindow {
         }
     }
 
-    pub fn open(app: &mut App, runtime: ProjectRuntimeHandler, project_path: PathBuf) {
+    pub fn open(
+        app: &mut App,
+        runtime: ProjectRuntimeHandler,
+        project_path: PathBuf,
+        media_sub: MediaSubscription,
+        thumb_client: ThumbnailManagerClient,
+    ) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds {
                 origin: Point {
@@ -123,7 +136,8 @@ impl MainWindow {
             ..Default::default()
         };
         gpui_kit::open_window(options, app, |_window, app| {
-            let main_window_handler = app.new(|cx| MainWindow::new(cx, runtime, project_path));
+            let main_window_handler =
+                app.new(|cx| MainWindow::new(cx, runtime, project_path, media_sub, thumb_client));
             main_window_handler
         })
         .expect("Failed to open MainWindow");

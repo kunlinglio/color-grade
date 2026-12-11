@@ -9,9 +9,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::media;
 use crate::media::Media;
-use crate::project::ProjectRuntimeHandler;
+use crate::media::{self, MediaSubscription};
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::ui::components::{
     Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
@@ -111,7 +110,6 @@ pub struct Library {
     ///     Here we cached GPU texture instead of CPU buffer "Thumbnail" to avoid expensive copy.
     thumbnails: HashMap<Arc<Media>, ThumbnailState>,
     father: WeakEntity<MainWindow>,
-    runtime: ProjectRuntimeHandler,
     client: Option<ThumbnailManagerClient>,
     list_scroll_handle: UniformListScrollHandle,
     thumbnail_size: ThumbnailSize,
@@ -124,25 +122,21 @@ pub struct Library {
 
 impl Library {
     pub fn new(
-        runtime: ProjectRuntimeHandler,
+        mut media_sub: MediaSubscription,
+        thumb_client: ThumbnailManagerClient,
         father: WeakEntity<MainWindow>,
         cx: &mut Context<Self>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
-            let runtime = this
-                .read_with(cx, |this, _cx| this.runtime.clone())
-                .unwrap();
             // Begin scanning media
-            let mut rx = runtime.listen_on_media().await;
-            let thumbnail_client = runtime.subscribe_thumbnails().await;
             let updated = this.update(cx, |library, _cx| {
-                library.client = Some(thumbnail_client);
+                library.client = Some(thumb_client);
             });
             if updated.is_err() {
                 // The library has dropped
                 return;
             }
-            while let Some(e) = rx.get().await {
+            while let Some(e) = media_sub.get().await {
                 match e {
                     media::Event::Sync(list) => {
                         log_if_err!(
@@ -183,7 +177,6 @@ impl Library {
             sort_popup,
             thumbnails: HashMap::new(),
             father,
-            runtime,
             client: None,
             list_scroll_handle: UniformListScrollHandle::new(),
             thumbnail_size: ThumbnailSize::Px256,

@@ -8,6 +8,7 @@ use rayon::ThreadPool;
 
 use super::media_type::Media;
 
+/// TODO: Support notify directory using Notifier crate
 pub struct MediaManager {
     root: PathBuf,
     thread_pool: Arc<ThreadPool>,

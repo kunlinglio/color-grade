@@ -104,11 +104,11 @@ impl ColorGradeApp {
     }
 
     pub fn open_project(&mut self, path: PathBuf, app: &mut App) {
-        let project_handler = self
+        let project_res = self
             .project_manager
             .open_project(path.clone(), self.thread_pool.clone());
-        if let Ok(project_handler) = project_handler {
-            MainWindow::open(app, project_handler, path);
+        if let Ok((project_handler, media_sub, thumb_client)) = project_res {
+            MainWindow::open(app, project_handler, path, media_sub, thumb_client);
         } else {
             error!("Failed to open project!")
         }

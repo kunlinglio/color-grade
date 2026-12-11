@@ -4,8 +4,10 @@ use std::sync::Arc;
 
 use rayon::ThreadPool;
 
+use crate::media::MediaSubscription;
 use crate::project::ProjectRuntimeHandler;
 use crate::project::{ProjectRuntime, ProjectRuntimeThread};
+use crate::thumbnail::ThumbnailManagerClient;
 
 pub struct ProjectManager {
     /// Project Name -> Project Runtime Handler
@@ -23,18 +25,25 @@ impl ProjectManager {
         &mut self,
         path: PathBuf,
         thread_pool: Arc<ThreadPool>,
-    ) -> Result<ProjectRuntimeHandler, ()> {
+    ) -> Result<
+        (
+            ProjectRuntimeHandler,
+            MediaSubscription,
+            ThumbnailManagerClient,
+        ),
+        (),
+    > {
         if self
             .opened
             .contains_key(&path.to_string_lossy().into_owned())
         {
             return Err(());
         }
-        let runtime = ProjectRuntime::new(path.clone(), thread_pool);
-        let (thread, handler) = runtime.run();
+        let (thread, handler, media_sub, thumb_client) =
+            ProjectRuntime::new(path.clone(), thread_pool);
         self.opened
             .insert(path.to_string_lossy().into_owned(), thread); // FIXME: Use real project name rather than the path
-        Ok(handler)
+        Ok((handler, media_sub, thumb_client))
     }
     pub fn close_project(&mut self, path: &Path) {
         let rt = self

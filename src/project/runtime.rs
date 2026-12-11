@@ -34,26 +34,35 @@ pub struct ProjectRuntime {
 }
 
 impl ProjectRuntime {
-    pub fn new(project_path: PathBuf, thread_pool: Arc<ThreadPool>) -> Self {
+    pub fn new(
+        project_path: PathBuf,
+        thread_pool: Arc<ThreadPool>,
+    ) -> (
+        ProjectRuntimeThread,
+        ProjectRuntimeHandler,
+        MediaSubscription,
+        ThumbnailManagerClient,
+    ) {
         let render_backend = render::new_backend(thread_pool.clone());
         let media_manager = MediaManager::new(project_path.clone(), thread_pool.clone());
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
-        ProjectRuntime {
+        let mut this = ProjectRuntime {
             opened: None,
             media_manager,
             thumbnail_manager,
             thread_pool,
             render_backend,
-        }
-    }
-
-    pub fn run(mut self) -> (ProjectRuntimeThread, ProjectRuntimeHandler) {
+        };
+        // subscribe
+        let media_sub = this.media_manager.subscribe();
+        let thumb_client = this.thumbnail_manager.client();
+        // start to run
         let (quit_tx, quit_rx) = oneshot::channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
-        self.media_manager.issue_scan();
+        this.media_manager.issue_scan();
         let handler = thread::Builder::new()
             .name(format!("Project Runtime").to_string())
-            .spawn(move || self.main_loop(quit_rx, cmd_rx))
+            .spawn(move || this.main_loop(quit_rx, cmd_rx))
             .expect("Create thread failed!");
         (
             ProjectRuntimeThread {
@@ -61,6 +70,8 @@ impl ProjectRuntime {
                 quit_sender: quit_tx,
             },
             ProjectRuntimeHandler { cmd_sender: cmd_tx },
+            media_sub,
+            thumb_client,
         )
     }
 
@@ -99,13 +110,6 @@ impl ProjectRuntime {
     fn handle_command(&mut self, cmd: Command) {
         // Inside this method, we can ignore all the send/recv failure, since the runtime may lives longer than UI
         match cmd {
-            Command::SubscribeMedia(tx) => {
-                let updater = self.media_manager.subscribe();
-                let _ = tx.send(updater);
-            }
-            Command::SubscribeThumbnailClient(tx) => {
-                let _ = tx.send(self.thumbnail_manager.client());
-            }
             Command::OpenMedia {
                 from,
                 tx,
@@ -151,21 +155,6 @@ pub struct ProjectRuntimeHandler {
 }
 
 impl ProjectRuntimeHandler {
-    pub async fn listen_on_media(&self) -> MediaSubscription {
-        let (tx, rx) = oneshot::channel();
-        self.cmd_sender
-            .unbounded_send(Command::SubscribeMedia(tx))
-            .expect("Project Runtime thread should not quit");
-        let media_updater = rx.await.expect("Project Runtime thread should not quit");
-        media_updater
-    }
-    pub async fn subscribe_thumbnails(&self) -> ThumbnailManagerClient {
-        let (tx, rx) = oneshot::channel();
-        self.cmd_sender
-            .unbounded_send(Command::SubscribeThumbnailClient(tx))
-            .expect("Project Runtime thread should not quit");
-        rx.await.expect("Project Runtime thread should not quit")
-    }
     pub async fn open_media(
         &self,
         path: &Path,
@@ -190,10 +179,6 @@ impl ProjectRuntimeHandler {
 }
 
 enum Command {
-    // Subscribe commands: Bringing a Sender
-    // TODO: Many subscribe only called once, may be we can delete these commands.
-    SubscribeMedia(oneshot::Sender<MediaSubscription>),
-    SubscribeThumbnailClient(oneshot::Sender<ThumbnailManagerClient>),
     /// Open a new media.
     /// NOTE: This will discard old media
     OpenMedia {
