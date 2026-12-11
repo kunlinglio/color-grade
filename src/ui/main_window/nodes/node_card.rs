@@ -5,7 +5,7 @@ use gpui_kit::*;
 use crate::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 use crate::ui::components::{Button, Icon, Outline, Text};
 use crate::ui::get_theme;
-use crate::ui::main_window::state::Editor;
+use crate::ui::main_window::editor::Editor;
 
 use super::edge::Edge;
 use super::hud::{NodePosHud, PosInfo};

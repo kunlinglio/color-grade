@@ -18,7 +18,7 @@ use crate::media::Media;
 use crate::project::{NodeId, NodeKind, NormalNodeAttr, WorkflowDiff};
 use crate::render::MediaTransform;
 use crate::ui::components::{ScrollArea, SliderRange, SliderWithField, Text};
-use crate::ui::main_window::{Editor, state};
+use crate::ui::main_window::{Editor, editor};
 
 /// Color grading panel
 pub struct Inspector {
@@ -138,7 +138,7 @@ impl Inspector {
         let _listen_select_change = cx.subscribe_in(
             &editor,
             window,
-            |this, _editor, _event: &state::SelectedNodeChanged, window, cx| {
+            |this, _editor, _event: &editor::SelectedNodeChanged, window, cx| {
                 let InspectorState::Active { editor, panel, .. } = &mut this.state else {
                     unreachable!();
                 };
@@ -148,7 +148,7 @@ impl Inspector {
         let _listen_node_attr_change = cx.subscribe_in(
             &editor,
             window,
-            |_this, _editor, event: &state::NodeAttrChanged, _window, cx| {
+            |_this, _editor, event: &editor::NodeAttrChanged, _window, cx| {
                 let id = cx.entity_id();
                 assert_eq!(
                     id, event.origin,

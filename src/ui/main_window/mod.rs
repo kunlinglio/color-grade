@@ -1,9 +1,9 @@
+mod editor;
 mod inspector;
 mod library;
 mod monitor;
 mod nodes;
 mod scopes;
-mod state;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use super::components::{
     Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
     resizable_panel, v_floating_resizable, v_resizable,
 };
-use super::main_window::state::Editor;
+use super::main_window::editor::Editor;
 use super::theme::ColorTheme;
 use super::{SettingsWindow, Theme, get_theme, set_theme};
 

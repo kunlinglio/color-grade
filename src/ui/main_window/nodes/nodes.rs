@@ -10,8 +10,8 @@ use crate::project::{
     EdgeTarget, GeneratorNodeKind, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff,
 };
 use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
+use crate::ui::main_window::editor::{self, Editor};
 use crate::ui::main_window::panel_header;
-use crate::ui::main_window::state::{self, Editor};
 
 use super::NODES_PADDING;
 use super::edge::Edge;
@@ -234,8 +234,8 @@ impl Nodes {
     pub fn open(&mut self, cx: &mut Context<Self>, editor: Entity<Editor>) {
         let _listen_select_change = cx.subscribe(
             &editor,
-            |this, _editor, event: &state::SelectedNodeChanged, cx| {
-                let state::SelectedNodeChanged {
+            |this, _editor, event: &editor::SelectedNodeChanged, cx| {
+                let editor::SelectedNodeChanged {
                     previous,
                     current,
                     origin,
@@ -272,7 +272,7 @@ impl Nodes {
         );
         let _listen_node_pos_change = cx.subscribe(
             &editor,
-            |_this, _editor, event: &state::NodePosChanged, cx| {
+            |_this, _editor, event: &editor::NodePosChanged, cx| {
                 let id = cx.entity_id();
                 assert_eq!(
                     id, event.origin,
@@ -283,7 +283,7 @@ impl Nodes {
         );
         let _listen_topo_change = cx.subscribe(
             &editor,
-            |this, _editor, event: &state::WorkflowTopoChanged, cx| {
+            |this, _editor, event: &editor::WorkflowTopoChanged, cx| {
                 assert_eq!(
                     cx.entity_id(),
                     event.origin,

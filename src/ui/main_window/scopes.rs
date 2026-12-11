@@ -11,8 +11,8 @@ use crate::render::{RenderedFrame, ScopeGraph};
 use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 
+use super::editor::Editor;
 use super::panel_header;
-use super::state::Editor;
 
 #[derive(Clone, Copy, PartialEq, Eq, EnumIter)]
 enum ChosenScope {
