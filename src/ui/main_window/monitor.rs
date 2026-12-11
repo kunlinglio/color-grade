@@ -76,7 +76,7 @@ impl Monitor {
         let _listen_frame_task = cx.spawn(async move |this, cx| {
             // Subscribe to the render stream.
             while let Ok((frame, mut trace)) = frame_rx.recv().await {
-                trace.mark("Queue in Scheduler publish channel and UI task queue");
+                trace.mark("Queue in monitor channel and UI task queue");
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
                         monitor.apply_buffer(window, frame);

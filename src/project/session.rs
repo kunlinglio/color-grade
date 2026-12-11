@@ -117,7 +117,7 @@ impl Session {
                 TraceEvent,
                 Option<Arc<OpenProgress>>,
             )| {
-                trace.mark("Queue in Scheduler");
+                trace.mark("Queue in OneFlight");
                 let (frame, rendered, tile_event) =
                     render_backend.handle_render(list, source, progress.as_deref());
                 trace.mark_with_event("Render", tile_event);
@@ -129,7 +129,7 @@ impl Session {
         let (scope_service, scope_receiver) = OneFlight::new(thread_pool.clone(), {
             let render_backend = render_backend.clone();
             move |(from, width, height, mut trace): (BackendFrame, usize, usize, TraceEvent)| {
-                trace.mark("Queue in Scheduler");
+                trace.mark("Queue in OneFlight");
                 let (graph, detail) = render_backend.handle_scope(from, width, height);
                 trace.mark_with_event("Render scopes", detail);
                 (graph, trace)
@@ -210,8 +210,14 @@ impl Session {
                         *transform = new_transform;
                         prepare_service.submit((new_transform, trace, None, Arc::clone(decoded)));
                     }
-                    Command::ScopeResize { new_height, new_width, mut trace } => {
+                    Command::ScopeResize {
+                        new_height,
+                        new_width,
+                        mut trace,
+                    } => {
                         trace.mark("Queue in Session channel");
+                        trace.set_param("gram_w", new_width);
+                        trace.set_param("gram_h", new_height);
                         *scope_size = Some((new_width, new_height));
                         // Wait for the rendered to be finished; the scope render will be  re-triggers a
                         // once it is available.
@@ -228,7 +234,7 @@ impl Session {
                     return;
                 };
                 *source = Some(new_source);
-                self.render(trace,  progress);
+                self.render(trace, progress);
             }
             render_res = render_receiver.recv().fuse() =>{
                 let Some((new_rendered, for_ui, trace)) = render_res else {
@@ -241,11 +247,16 @@ impl Session {
                 let Some((width, height)) = scope_size else {
                     return;
                 };
-                let trace = match pending_scope_trace.take()  {
-                    Some(trace) => trace,
+                let trace = match pending_scope_trace.take() {
+                    Some(mut trace) => {
+                        trace.mark("Wait for rendered frame");
+                        trace
+                    }
                     None => {
-                        let mut trace = TraceEvent::new("Scope");
+                        let mut trace = TraceEvent::new("Scope Render");
                         trace.set_param("trigger", "new render");
+                        trace.set_param("gram_w", *width);
+                        trace.set_param("gram_h", *height);
                         trace
                     }
                 };

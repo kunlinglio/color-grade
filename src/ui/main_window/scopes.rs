@@ -82,7 +82,7 @@ impl Scopes {
     ) {
         let _listen_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok((graph, mut trace)) = scope_receiver.recv().await {
-                trace.mark("Queue in Scheduler publish channel and UI task queue");
+                trace.mark("Queue in scope channel and UI task queue");
                 log_if_err!(
                     this.update_in(cx, move |scopes, window, cx| {
                         scopes.apply(graph, window);
