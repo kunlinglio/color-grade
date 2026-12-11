@@ -82,7 +82,7 @@ impl MainWindow {
         let weak_this = cx.weak_entity();
 
         let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
-        let library = cx.new(|cx| library::Library::new(cx, runtime.clone(), weak_this));
+        let library = cx.new(|cx| library::Library::new(runtime.clone(), weak_this, cx));
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
@@ -140,10 +140,10 @@ impl MainWindow {
                 this.update_in(cx, move |main_window, window, cx| {
                     let editor = cx.new(|_| Editor::new(client, new));
                     main_window.inspector.update(cx, |inspector, cx| {
-                        inspector.open(window, cx, editor.clone());
+                        inspector.open(editor.clone(), cx, window);
                     });
                     main_window.monitor.update(cx, |monitor, cx| {
-                        monitor.open(cx, window, monitor_rx);
+                        monitor.open(monitor_rx, cx, window);
                     });
                     main_window.scopes.update(cx, |scopes, cx| {
                         scopes.open(scope_rx, editor.clone(), cx, window);
@@ -152,7 +152,7 @@ impl MainWindow {
                         library.open(editor.clone(), cx);
                     });
                     main_window.nodes.update(cx, |nodes, cx| {
-                        nodes.open(cx, editor);
+                        nodes.open(editor, cx);
                     });
                     cx.notify();
                 },)

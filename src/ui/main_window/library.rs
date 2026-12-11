@@ -124,9 +124,9 @@ pub struct Library {
 
 impl Library {
     pub fn new(
-        cx: &mut Context<Self>,
         runtime: ProjectRuntimeHandler,
         father: WeakEntity<MainWindow>,
+        cx: &mut Context<Self>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
             let runtime = this

@@ -69,9 +69,9 @@ impl Monitor {
     }
     pub fn open(
         &mut self,
+        frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
         cx: &mut Context<Self>,
         window: &mut Window,
-        frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     ) {
         let _listen_frame_task = cx.spawn(async move |this, cx| {
             // Subscribe to the render stream.

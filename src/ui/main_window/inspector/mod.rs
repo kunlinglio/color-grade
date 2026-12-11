@@ -153,7 +153,7 @@ impl Inspector {
             state: InspectorState::Inactive,
         }
     }
-    pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>, editor: Entity<Editor>) {
+    pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>, window: &mut Window) {
         let _listen_select_change = cx.subscribe_in(
             &editor,
             window,

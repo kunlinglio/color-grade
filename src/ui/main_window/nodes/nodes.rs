@@ -231,7 +231,7 @@ impl Nodes {
         }
     }
 
-    pub fn open(&mut self, cx: &mut Context<Self>, editor: Entity<Editor>) {
+    pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
         let _listen_select_change = cx.subscribe(
             &editor,
             |this, _editor, event: &editor::SelectedNodeChanged, cx| {
