@@ -1,0 +1,7 @@
+[[rules]]
+patterns = ["third_party/LibRaw/**/*", "crates/libraw-sys/**/*"]
+compile_commands = ["crates/libraw-sys/compile_commands.json"]
+
+[[rules]]
+patterns = ["third_party/OpenColorIO/**/*"]
+compile_commands = ["compile_commands.json"]

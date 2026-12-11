@@ -2,6 +2,7 @@
     "recommendations": [
         "rust-lang.rust-analyzer",
         "wgsl-analyzer.wgsl-analyzer",
-        "kamikillerto.vscode-colorize"
+        "kamikillerto.vscode-colorize",
+        "clice-io.clice"
     ],
 }

@@ -1,0 +1,9 @@
+[package]
+name = "libraw-sys"
+version = "0.22.3"
+edition = "2024"
+publish = false
+links = "libraw"
+
+[build-dependencies]
+cc = { version = "1.9", features = ["parallel", "compile-commands"] }

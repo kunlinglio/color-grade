@@ -1,5 +1,5 @@
 default_job = "build"
-grace_period = "100ms"
+grace_period = "150ms"
 
 [jobs.build]
 command = ["cargo", "build"]

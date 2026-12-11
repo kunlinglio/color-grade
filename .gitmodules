@@ -1,3 +1,6 @@
 [submodule "third_party/OpenColorIO"]
 	path = third_party/OpenColorIO
 	url = https://github.com/AcademySoftwareFoundation/OpenColorIO.git
+[submodule "third_party/LibRaw"]
+	path = third_party/LibRaw
+	url = https://github.com/LibRaw/LibRaw.git
