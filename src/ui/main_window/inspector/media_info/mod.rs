@@ -89,7 +89,7 @@ impl MediaPanel {
                         let father = father.clone();
                         move |tag, _window, app| {
                             log_if_err!(father.update(app, |this, cx| {
-                                let Panel::MediaInfo(panel) = &mut this.panel else {
+                                let Some(Panel::MediaInfo(panel)) = this.panel_mut() else {
                                     return;
                                 };
                                 panel.active = tag;

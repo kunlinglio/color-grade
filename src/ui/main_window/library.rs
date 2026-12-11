@@ -9,18 +9,17 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::diagnostics::TraceEvent;
 use crate::media;
 use crate::media::Media;
-use crate::project::{OpenProgress, ProjectRuntimeHandler};
+use crate::project::ProjectRuntimeHandler;
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::ui::components::{
-    Icon, Loading, PopupButton, ProgressFactory, ResizeSensitive, ScrollArea, SelectOption, Text,
+    Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
 };
-use crate::ui::main_window::{EditState, state};
+use crate::ui::main_window::Editor;
 use crate::ui::{Theme, get_theme};
 
-use super::panel_header;
+use super::{MainWindow, panel_header};
 
 /// The constant to control how many thumbnails will be loaded.
 /// prefetched thumbs = PREFETCH_RATIO * number of Visible thumbs
@@ -111,25 +110,23 @@ pub struct Library {
     ///     so we cannot use hash as key.
     ///     Here we cached GPU texture instead of CPU buffer "Thumbnail" to avoid expensive copy.
     thumbnails: HashMap<Arc<Media>, ThumbnailState>,
-    edit_state: Entity<EditState>,
+    father: WeakEntity<MainWindow>,
     runtime: ProjectRuntimeHandler,
     client: Option<ThumbnailManagerClient>,
     list_scroll_handle: UniformListScrollHandle,
     thumbnail_size: ThumbnailSize,
     width: Pixels,
 
-    progress_factory: ProgressFactory<OpenProgress>,
+    editor: Option<Entity<Editor>>,
 
     _listen_media_task: Task<()>,
-    _listen_edit_sub: Subscription,
 }
 
 impl Library {
     pub fn new(
         cx: &mut Context<Self>,
         runtime: ProjectRuntimeHandler,
-        edit_state: Entity<EditState>,
-        progress_factory: ProgressFactory<OpenProgress>,
+        father: WeakEntity<MainWindow>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
             let runtime = this
@@ -168,17 +165,6 @@ impl Library {
                 }
             }
         });
-        let _listen_edit_sub = cx.subscribe(
-            &edit_state,
-            |_this, _edit_state, event: &state::SessionChanged, cx| {
-                let id = cx.entity_id();
-                assert_eq!(
-                    id, event.origin,
-                    "The session should only be changed by Library"
-                )
-                // Nothing to do for now, since we use edit state directly when render
-            },
-        );
         let this = cx.weak_entity();
         let sort_popup = cx.new(|cx| {
             let mut button = PopupButton::new("library-sort-by")
@@ -196,16 +182,20 @@ impl Library {
             media_list: MediaList::new(Vec::new(), MediaSortBy::Path),
             sort_popup,
             thumbnails: HashMap::new(),
-            edit_state,
+            father,
             runtime,
             client: None,
             list_scroll_handle: UniformListScrollHandle::new(),
             thumbnail_size: ThumbnailSize::Px256,
-            progress_factory,
+            editor: None,
             width: px(200.),
             _listen_media_task,
-            _listen_edit_sub,
         }
+    }
+
+    pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
+        self.editor = Some(editor);
+        cx.notify();
     }
 
     fn fetch_thumbs(
@@ -302,29 +292,19 @@ impl Library {
         cx.notify();
     }
 
-    fn select_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>, window: &mut Window) {
-        let old = self.edit_state.read(cx).get_selected_media();
-        if let Some(old) = old {
+    fn select_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            let old = editor.read(cx).get_selected_media();
             if old == new {
                 return;
             }
         }
-        let runtime = self.runtime.clone();
-        let this = cx.entity();
-        let progress = self.progress_factory.create(cx);
-        window
-            .spawn(cx, async move |app| {
-                let trace = TraceEvent::new("First Render");
-                let client = runtime.open_media(&new.path, trace, progress).await;
-                this.update(app, |library, cx| {
-                    let id = cx.entity_id();
-                    library.edit_state.update(cx, |editor, cx| {
-                        editor.open_media(new, client, id, cx);
-                    });
-                    cx.notify();
-                });
-            })
-            .detach();
+        let Some(father) = &self.father.upgrade() else {
+            return;
+        };
+        father.update(cx, |this, cx| {
+            this.open_media(new, cx);
+        })
     }
 }
 
@@ -332,7 +312,10 @@ impl Render for Library {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
         let medias_len = self.media_list.list.len();
-        let selected_media = self.edit_state.read(cx).get_selected_media();
+        let selected_media = self
+            .editor
+            .as_ref()
+            .and_then(|editor| Some(editor.read(cx).get_selected_media()));
         let this = cx.weak_entity();
         let this_for_resize = this.clone();
         div()
@@ -448,11 +431,11 @@ fn media_list(
 
                 media_item(theme, width, is_selected, render_thumb(theme, thumb))
                     .id(format!("media-{}", media.path.display()))
-                    .on_click(move |_event, window, app| {
+                    .on_click(move |_event, _window, app| {
                         let media = media.clone();
                         log_if_err!(
                             this.update(app, |library, cx| {
-                                library.select_media(media, cx, window);
+                                library.select_media(media, cx);
                             })
                             .context("Failed to select media in Library")
                         );

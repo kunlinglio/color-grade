@@ -75,13 +75,15 @@ fn curve_on_change(
         log_if_err!(
             father
                 .update(cx, |this, cx| {
-                    let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
+                    let Some(editor) = this.editor() else {
+                        return;
+                    };
+                    let Some(node_id) = editor.read(cx).get_selected_node() else {
                         return;
                     };
                     let rgbw = {
-                        let Some(workflow) = this.edit_state.read(cx).get_workflow() else {
-                            return;
-                        };
+                        let editor = editor.read(cx);
+                        let workflow = editor.get_workflow();
                         let Some(node) = workflow.get_node(node_id) else {
                             return;
                         };
@@ -99,11 +101,12 @@ fn curve_on_change(
                             ..Default::default()
                         },
                     );
-                    let edit_state = this.edit_state.clone();
                     let id = cx.entity_id();
-                    if let Err(e) = edit_state.update(cx, |this, cx| this.update(diff, id, cx)) {
+                    if let Err(e) = editor.update(cx, |this, cx| this.update(diff, id, cx)) {
                         warn!("Failed to apply curve: {e:#}");
-                        this.sync(window, cx);
+                        if let Some(panel) = this.panel_mut() {
+                            panel.sync(&editor, window, cx);
+                        }
                     }
                 })
                 .context("Failed to apply the curve")
@@ -171,7 +174,7 @@ impl CurvesTab {
                 .select(self.channel)
                 .on_select(move |channel, _window, app| {
                     log_if_err!(father.update(app, |this, cx| {
-                        let Panel::Normal(panel) = &mut this.panel else {
+                        let Some(Panel::Normal(panel)) = this.panel_mut() else {
                             return;
                         };
                         panel.curves.channel = channel;

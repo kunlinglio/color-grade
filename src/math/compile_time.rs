@@ -38,7 +38,7 @@ pub const fn log2(x: f64) -> f64 {
     if x == 0.0 {
         return f64::NEG_INFINITY;
     }
-    if x < 0.0 || x != x {
+    if x < 0.0 || x.is_nan() {
         return f64::NAN;
     }
     if x == f64::INFINITY {

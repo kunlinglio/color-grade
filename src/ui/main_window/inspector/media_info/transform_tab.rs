@@ -58,10 +58,14 @@ impl TransformTab {
                             let mut t = current.get();
                             t.rotation = rotation;
                             current.set(t);
-                            let edit_state = this.edit_state.clone();
-                            if let Err(e) = edit_state.update(cx, |s, _cx| s.update_transform(t)) {
+                            let Some(editor) = this.editor() else {
+                                return;
+                            };
+                            if let Err(e) = editor.update(cx, |s, _cx| s.update_transform(t)) {
                                 warn!("Failed to apply rotation: {:#}", e);
-                                this.sync(window, cx);
+                                if let Some(panel) = this.panel_mut() {
+                                    panel.sync(&editor, window, cx);
+                                }
                             }
                         }));
                     });
@@ -255,10 +259,14 @@ fn new_crop_slider(
                         crop: crop_from_rect(rect, w, h),
                     };
                     current.set(transform);
-                    let edit_state = this.edit_state.clone();
-                    if let Err(e) = edit_state.update(cx, |s, _cx| s.update_transform(transform)) {
+                    let Some(editor) = this.editor() else {
+                        return;
+                    };
+                    if let Err(e) = editor.update(cx, |s, _cx| s.update_transform(transform)) {
                         warn!("Failed to apply {label} transform: {e:#}");
-                        this.sync(window, cx);
+                        if let Some(panel) = this.panel_mut() {
+                            panel.sync(&editor, window, cx);
+                        }
                     }
                 }));
             },

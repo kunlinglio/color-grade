@@ -5,7 +5,7 @@ use gpui_kit::*;
 use crate::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 use crate::ui::components::{Button, Icon, Outline, Text};
 use crate::ui::get_theme;
-use crate::ui::main_window::state::EditState;
+use crate::ui::main_window::state::Editor;
 
 use super::edge::Edge;
 use super::hud::{NodePosHud, PosInfo};
@@ -23,7 +23,7 @@ pub(super) struct NodeCard {
     pos: (f32, f32),
     kind: NodeCardKind,
     /// Used to notify select and pos changed
-    edit_state: Entity<EditState>,
+    editor: Entity<Editor>,
     /// States to support drag
     drag: DragState,
     /// Weak ref to Hud for update
@@ -111,7 +111,7 @@ impl NodeCardKind {
 impl NodeCard {
     pub(super) fn new(
         node: &Node,
-        edit_state: Entity<EditState>,
+        editor: Entity<Editor>,
         selected: bool,
         pos_hud: WeakEntity<NodePosHud>,
         father: WeakEntity<Nodes>,
@@ -126,7 +126,7 @@ impl NodeCard {
             selected: selected,
             pos: node.pos,
             kind,
-            edit_state,
+            editor,
             drag: DragState::Empty,
             pos_hud,
             father,
@@ -207,13 +207,10 @@ impl NodeCard {
 
     fn add_serial_node(&mut self, cx: &mut Context<Self>) {
         let pos = self.clamp_pos((self.pos.0 + self.width() + NODE_ADD_GAP, self.pos.1), cx);
-        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::AddSerialNode {
-            from: self.id,
-            pos,
-        });
+        let diff = WorkflowDiff::Topology(WorkflowTopoDiff::AddSerialNode { from: self.id, pos });
         let father_id = self.father_id();
         if let Err(error) = self
-            .edit_state
+            .editor
             .update(cx, |state, cx| state.update(diff, father_id, cx))
         {
             warn!("Failed to add serial node: {error:#}");
@@ -229,7 +226,7 @@ impl NodeCard {
         });
         let father_id = self.father_id();
         if let Err(error) = self
-            .edit_state
+            .editor
             .update(cx, |state, cx| state.update(diff, father_id, cx))
         {
             warn!("Failed to add parallel node: {error:#}");
@@ -280,7 +277,7 @@ impl NodeCard {
         let diff = WorkflowDiff::NodePos(self.id, self.pos);
         let father_id = self.father_id();
         if let Err(e) = self
-            .edit_state
+            .editor
             .update(cx, |state, cx| state.update(diff, father_id, cx))
         {
             self.pos = start_pos;
@@ -347,7 +344,7 @@ impl Render for NodeCard {
                         start_pos: this.pos,
                         start_cursor: event.position,
                     };
-                    this.edit_state.update(cx, |state, cx| {
+                    this.editor.update(cx, |state, cx| {
                         state.select_node(Some(this.id), this.father_id(), cx);
                     });
                     // The card stops propagation, so the graph has to be

@@ -111,7 +111,7 @@ impl NormalPanel {
                         let father = father.clone();
                         move |tag, _window, app| {
                             log_if_err!(father.update(app, |this, cx| {
-                                let Panel::Normal(panel) = &mut this.panel else {
+                                let Some(Panel::Normal(panel)) = this.panel_mut() else {
                                     return;
                                 };
                                 panel.active = tag;

@@ -79,18 +79,21 @@ impl MergeMode {
                 .on_select_changed(move |new, window, app| {
                     log_if_err!(
                         this.update(app, |this, cx| {
-                            let Some(node_id) = this.edit_state.read(cx).get_selected_node() else {
+                            let Some(editor) = this.editor() else {
+                                return;
+                            };
+                            let Some(node_id) = editor.read(cx).get_selected_node() else {
                                 return;
                             };
                             let diff =
                                 WorkflowDiff::MergeAttr(node_id, MergeNodeKind::LayerBlend(new));
-                            let edit_state = this.edit_state.clone();
                             let id = cx.entity_id();
-                            if let Err(e) =
-                                edit_state.update(cx, |this, cx| this.update(diff, id, cx))
+                            if let Err(e) = editor.update(cx, |this, cx| this.update(diff, id, cx))
                             {
                                 warn!("Failed to apply blend mode: {:#}", e);
-                                this.sync(window, cx);
+                                if let Some(panel) = this.panel_mut() {
+                                    panel.sync(&editor, window, cx);
+                                }
                             }
                         })
                         .context("Failed to apply the new blend mode to the selected node")
@@ -142,25 +145,28 @@ impl MergePanel {
                     log_if_err!(
                         father
                             .update(app, |this, cx| {
-                                let Panel::Merge(panel) = &mut this.panel else {
-                                    panic!("Inspector mode unmatched");
-                                };
-                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
-                                else {
+                                let Some(editor) = this.editor() else {
                                     return;
+                                };
+                                let Some(node_id) = editor.read(cx).get_selected_node() else {
+                                    return;
+                                };
+                                let Some(Panel::Merge(panel)) = this.panel_mut() else {
+                                    unreachable!()
                                 };
                                 let Some(diff) =
                                     panel.mode.change_layer_blend(enabled, node_id, cx)
                                 else {
                                     return;
                                 };
-                                let edit_state = this.edit_state.clone();
                                 let id = cx.entity_id();
                                 if let Err(e) =
-                                    edit_state.update(cx, |this, cx| this.update(diff, id, cx))
+                                    editor.update(cx, |this, cx| this.update(diff, id, cx))
                                 {
                                     warn!("Failed to apply merge mode changes: {:#}", e);
-                                    this.sync(window, cx);
+                                    if let Some(panel) = this.panel_mut() {
+                                        panel.sync(&editor, window, cx);
+                                    }
                                 };
                                 cx.notify();
                             })

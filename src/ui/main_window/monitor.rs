@@ -5,25 +5,28 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
 
-use crate::project::ProjectRuntimeHandler;
+use crate::diagnostics::TraceEvent;
 use crate::render::RenderedFrame;
 use crate::ui::components::{Button, Icon, Loading, ResizeSensitive, Text};
 use crate::ui::get_theme;
-
-use super::state::{self, EditState};
 
 #[derive(Clone)]
 struct MonitorDrag;
 
 pub struct Monitor {
     viewport: Option<Bounds<Pixels>>,
-    frame_state: FrameState,
-    _listen_frame_task: Task<()>,
-    _listen_session_change_sub: Subscription,
+    state: MonitorState,
+}
+
+enum MonitorState {
+    Inactive,
+    Active {
+        _listen_frame_task: Task<()>,
+        frame_state: FrameState,
+    },
 }
 
 enum FrameState {
-    NoSession,
     /// FIXME: Now we do not store the loading media, so if user open one media and
     ///        open another media before it loaded, the loading icon will be covered
     ///        until second media decoded. That's not correct.
@@ -43,7 +46,7 @@ enum FrameState {
 }
 
 impl FrameState {
-    fn new_ready(frame: Arc<RenderImage>, frame_size: (usize, usize)) -> Self {
+    fn ready(frame: Arc<RenderImage>, frame_size: (usize, usize)) -> Self {
         Self::Ready {
             frame,
             frame_size,
@@ -52,19 +55,27 @@ impl FrameState {
             last_cursor: None,
         }
     }
+    fn loading() -> Self {
+        Self::Loading
+    }
 }
 
 impl Monitor {
-    pub fn new(
+    pub fn new_empty() -> Self {
+        Monitor {
+            viewport: None,
+            state: MonitorState::Inactive,
+        }
+    }
+    pub fn open(
+        &mut self,
         cx: &mut Context<Self>,
-        runtime: ProjectRuntimeHandler,
-        edit_state: Entity<EditState>,
         window: &mut Window,
-    ) -> Self {
+        frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
+    ) {
         let _listen_frame_task = cx.spawn(async move |this, cx| {
             // Subscribe to the render stream.
-            let mut frame_stream = runtime.subscribe_frame_stream().await;
-            while let Some((_, frame, mut trace)) = frame_stream.next_frame().await {
+            while let Ok((frame, mut trace)) = frame_rx.recv().await {
                 trace.mark("Queue in Scheduler publish channel and UI task queue");
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
@@ -77,30 +88,25 @@ impl Monitor {
                 );
             }
         });
-        let _listen_session_change_sub = cx.subscribe_in(
-            &edit_state,
-            window,
-            |this, _edit_state, evt: &state::SessionChanged, window, cx| {
-                let old_state = match evt.new {
-                    Some(_) => std::mem::replace(&mut this.frame_state, FrameState::Loading),
-                    None => std::mem::replace(&mut this.frame_state, FrameState::NoSession),
-                };
-                if let FrameState::Ready { frame, .. } = old_state {
-                    log_if_err!(
-                        window
-                            .drop_image(frame)
-                            .context("Failed to drop old frame texture in Monitor")
-                    )
-                }
-                cx.notify()
+        let previous = std::mem::replace(
+            &mut self.state,
+            MonitorState::Active {
+                _listen_frame_task,
+                frame_state: FrameState::loading(),
             },
         );
-        Monitor {
-            viewport: None,
-            frame_state: FrameState::NoSession,
-            _listen_session_change_sub,
-            _listen_frame_task,
-        }
+        if let MonitorState::Active {
+            frame_state: FrameState::Ready { frame, .. },
+            ..
+        } = previous
+        {
+            log_if_err!(
+                window
+                    .drop_image(frame)
+                    .context("Failed to drop old frame texture in Monitor")
+            );
+        };
+        cx.notify();
     }
 
     fn apply_buffer(&mut self, window: &mut Window, new_frame: Arc<RenderedFrame>) {
@@ -108,9 +114,12 @@ impl Monitor {
         let new_frame = Arc::new(RenderImage::new(vec![image::Frame::new(
             new_frame.to_image(),
         )]));
+        let MonitorState::Active { frame_state, .. } = &mut self.state else {
+            return;
+        };
         if let FrameState::Ready {
             frame, frame_size, ..
-        } = &mut self.frame_state
+        } = frame_state
         {
             let previous = std::mem::replace(frame, new_frame);
             // `RenderImage::new` assigns a fresh id every frame, and `paint_image`
@@ -123,14 +132,17 @@ impl Monitor {
             );
             *frame_size = size;
         } else {
-            self.frame_state = FrameState::new_ready(new_frame, size);
+            *frame_state = FrameState::ready(new_frame, size);
         }
     }
 
     fn drag_move(&mut self, event: &DragMoveEvent<MonitorDrag>, cx: &mut Context<Self>) {
-        let FrameState::Ready {
-            pan, last_cursor, ..
-        } = &mut self.frame_state
+        let MonitorState::Active {
+            frame_state: FrameState::Ready {
+                pan, last_cursor, ..
+            },
+            ..
+        } = &mut self.state
         else {
             return;
         };
@@ -145,14 +157,22 @@ impl Monitor {
     }
 
     fn drag_finish(&mut self) {
-        let FrameState::Ready { last_cursor, .. } = &mut self.frame_state else {
+        let MonitorState::Active {
+            frame_state: FrameState::Ready { last_cursor, .. },
+            ..
+        } = &mut self.state
+        else {
             return;
         };
         *last_cursor = None;
     }
 
     fn zoom_at(&mut self, cursor: Point<Pixels>, factor: f32) {
-        let FrameState::Ready { zoom, pan, .. } = &mut self.frame_state else {
+        let MonitorState::Active {
+            frame_state: FrameState::Ready { zoom, pan, .. },
+            ..
+        } = &mut self.state
+        else {
             return;
         };
         if *zoom <= 0. {
@@ -179,7 +199,11 @@ impl Monitor {
     }
 
     fn fit_scale(&self) -> Option<f32> {
-        let FrameState::Ready { frame_size, .. } = &self.frame_state else {
+        let MonitorState::Active {
+            frame_state: FrameState::Ready { frame_size, .. },
+            ..
+        } = &self.state
+        else {
             return None;
         };
         let (w, h) = *frame_size;
@@ -191,7 +215,11 @@ impl Monitor {
     }
 
     fn fit(&mut self, cx: &mut Context<Self>) {
-        let FrameState::Ready { zoom, pan, .. } = &mut self.frame_state else {
+        let MonitorState::Active {
+            frame_state: FrameState::Ready { zoom, pan, .. },
+            ..
+        } = &mut self.state
+        else {
             return;
         };
         *zoom = 1.0;
@@ -221,8 +249,8 @@ impl Render for Monitor {
                         );
                     }
                 })
-                .child(match &self.frame_state {
-                    FrameState::NoSession => div()
+                .child(match &self.state {
+                    MonitorState::Inactive => div()
                         .size_full()
                         .v_flex()
                         .flex_1()
@@ -237,18 +265,25 @@ impl Render for Monitor {
                         )
                         .child(Text::new("Open a media to start editing.").content())
                         .into_any_element(),
-                    FrameState::Loading => div()
+                    MonitorState::Active {
+                        frame_state: FrameState::Loading { .. },
+                        ..
+                    } => div()
                         .size_full()
                         .flex()
                         .items_center()
                         .justify_center()
                         .child(Loading::new().size(px(50.)))
                         .into_any_element(),
-                    FrameState::Ready {
-                        frame,
-                        frame_size,
-                        zoom,
-                        pan,
+                    MonitorState::Active {
+                        frame_state:
+                            FrameState::Ready {
+                                frame,
+                                frame_size,
+                                zoom,
+                                pan,
+                                ..
+                            },
                         ..
                     } => {
                         // View port container
@@ -287,8 +322,10 @@ impl Render for Monitor {
                                             this.zoom_at(event.position, (dy * 0.003).exp());
                                         } else {
                                             // move
-                                            if let FrameState::Ready { pan, .. } =
-                                                &mut this.frame_state
+                                            if let MonitorState::Active {
+                                                frame_state: FrameState::Ready { pan, .. },
+                                                ..
+                                            } = &mut this.state
                                             {
                                                 *pan += delta;
                                             }

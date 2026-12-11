@@ -31,8 +31,10 @@ impl WheelsTab {
                     log_if_err!(
                         father
                             .update(cx, |this, cx| {
-                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
-                                else {
+                                let Some(editor) = this.editor() else {
+                                    return;
+                                };
+                                let Some(node_id) = editor.read(cx).get_selected_node() else {
                                     return;
                                 };
                                 let diff = WorkflowDiff::NormalAttr(
@@ -42,13 +44,14 @@ impl WheelsTab {
                                         ..Default::default()
                                     },
                                 );
-                                let edit_state = this.edit_state.clone();
                                 let id = cx.entity_id();
                                 if let Err(e) =
-                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                    editor.update(cx, |state, cx| state.update(diff, id, cx))
                                 {
                                     warn!("Failed to apply color wheel: {e:#}");
-                                    this.sync(window, cx);
+                                    if let Some(panel) = this.panel_mut() {
+                                        panel.sync(&editor, window, cx);
+                                    }
                                 }
                             })
                             .context("Failed to apply the color wheel")
@@ -63,8 +66,10 @@ impl WheelsTab {
                     log_if_err!(
                         father
                             .update(cx, |this, cx| {
-                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
-                                else {
+                                let Some(editor) = this.editor() else {
+                                    return;
+                                };
+                                let Some(node_id) = editor.read(cx).get_selected_node() else {
                                     return;
                                 };
                                 let diff = WorkflowDiff::NormalAttr(
@@ -74,13 +79,14 @@ impl WheelsTab {
                                         ..Default::default()
                                     },
                                 );
-                                let edit_state = this.edit_state.clone();
                                 let id = cx.entity_id();
                                 if let Err(e) =
-                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                    editor.update(cx, |state, cx| state.update(diff, id, cx))
                                 {
                                     warn!("Failed to apply color wheel: {e:#}");
-                                    this.sync(window, cx);
+                                    if let Some(panel) = this.panel_mut() {
+                                        panel.sync(&editor, window, cx);
+                                    }
                                 }
                             })
                             .context("Failed to apply the color wheel")
@@ -95,8 +101,10 @@ impl WheelsTab {
                     log_if_err!(
                         father
                             .update(cx, |this, cx| {
-                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
-                                else {
+                                let Some(editor) = this.editor() else {
+                                    return;
+                                };
+                                let Some(node_id) = editor.read(cx).get_selected_node() else {
                                     return;
                                 };
                                 let diff = WorkflowDiff::NormalAttr(
@@ -106,13 +114,14 @@ impl WheelsTab {
                                         ..Default::default()
                                     },
                                 );
-                                let edit_state = this.edit_state.clone();
                                 let id = cx.entity_id();
                                 if let Err(e) =
-                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                    editor.update(cx, |state, cx| state.update(diff, id, cx))
                                 {
                                     warn!("Failed to apply color wheel: {e:#}");
-                                    this.sync(window, cx);
+                                    if let Some(panel) = this.panel_mut() {
+                                        panel.sync(&editor, window, cx);
+                                    }
                                 }
                             })
                             .context("Failed to apply the color wheel")
@@ -127,8 +136,10 @@ impl WheelsTab {
                     log_if_err!(
                         father
                             .update(cx, |this, cx| {
-                                let Some(node_id) = this.edit_state.read(cx).get_selected_node()
-                                else {
+                                let Some(editor) = this.editor() else {
+                                    return;
+                                };
+                                let Some(node_id) = editor.read(cx).get_selected_node() else {
                                     return;
                                 };
 
@@ -139,13 +150,14 @@ impl WheelsTab {
                                         ..Default::default()
                                     },
                                 );
-                                let edit_state = this.edit_state.clone();
                                 let id = cx.entity_id();
                                 if let Err(e) =
-                                    edit_state.update(cx, |state, cx| state.update(diff, id, cx))
+                                    editor.update(cx, |state, cx| state.update(diff, id, cx))
                                 {
                                     warn!("Failed to apply color wheel: {e:#}");
-                                    this.sync(window, cx);
+                                    if let Some(panel) = this.panel_mut() {
+                                        panel.sync(&editor, window, cx);
+                                    }
                                 }
                             })
                             .context("Failed to apply the color wheel")

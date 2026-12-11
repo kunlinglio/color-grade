@@ -14,6 +14,8 @@ use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
 use super::app::ColorGradeApp;
+use crate::diagnostics::TraceEvent;
+use crate::media::Media;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::task::Progress;
 
@@ -21,13 +23,14 @@ use super::components::{
     Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
     resizable_panel, v_floating_resizable, v_resizable,
 };
-use super::main_window::state::EditState;
+use super::main_window::state::Editor;
 use super::theme::ColorTheme;
 use super::{SettingsWindow, Theme, get_theme, set_theme};
 
 pub struct MainWindow {
     title: String,
     path: PathBuf,
+    open_progress_factory: ProgressFactory<OpenProgress>,
     // Views
     monitor: Entity<monitor::Monitor>,
     library: Entity<library::Library>,
@@ -36,16 +39,11 @@ pub struct MainWindow {
     scopes: Entity<scopes::Scopes>,
     progress_bar: Entity<ProgressBar>,
     /// Handler for communicating with ProjectRuntime
-    _runtime: ProjectRuntimeHandler,
+    runtime: ProjectRuntimeHandler,
 }
 
 impl MainWindow {
-    fn new(
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        runtime: ProjectRuntimeHandler,
-        project_path: PathBuf,
-    ) -> Self {
+    fn new(cx: &mut Context<Self>, runtime: ProjectRuntimeHandler, project_path: PathBuf) -> Self {
         let path = project_path.clone();
 
         cx.on_release(move |_, app| {
@@ -81,21 +79,13 @@ impl MainWindow {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or("Unknown Project".to_string());
 
-        let edit_state = cx.new(|_cx| EditState::new());
+        let weak_this = cx.weak_entity();
 
-        let monitor =
-            cx.new(|cx| monitor::Monitor::new(cx, runtime.clone(), edit_state.clone(), window));
-        let library = cx.new(|cx| {
-            library::Library::new(
-                cx,
-                runtime.clone(),
-                edit_state.clone(),
-                open_progress_factory,
-            )
-        });
-        let nodes = cx.new(|cx| nodes::Nodes::new(cx, edit_state.clone()));
-        let inspector = cx.new(|cx| inspector::Inspector::new(window, cx, edit_state.clone()));
-        let scopes = cx.new(|cx| scopes::Scopes::new(cx, runtime.clone()));
+        let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
+        let library = cx.new(|cx| library::Library::new(cx, runtime.clone(), weak_this));
+        let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
+        let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
+        let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
         MainWindow {
             path,
             title,
@@ -105,7 +95,8 @@ impl MainWindow {
             nodes,
             inspector,
             scopes,
-            _runtime: runtime,
+            runtime,
+            open_progress_factory,
         }
     }
 
@@ -131,12 +122,44 @@ impl MainWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |window, app| {
-            let main_window_handler =
-                app.new(|cx| MainWindow::new(window, cx, runtime, project_path));
+        gpui_kit::open_window(options, app, |_window, app| {
+            let main_window_handler = app.new(|cx| MainWindow::new(cx, runtime, project_path));
             main_window_handler
         })
         .expect("Failed to open MainWindow");
+    }
+
+    fn open_media(&self, new: Arc<Media>, cx: &mut Context<Self>) {
+        let runtime = self.runtime.clone();
+        let progress = self.open_progress_factory.create(cx);
+        cx.spawn(async move |this, cx| {
+            let trace = TraceEvent::new("First Render");
+            let (client, scope_rx, monitor_rx) =
+                runtime.open_media(&new.path, trace, progress).await;
+            log_if_err!(
+                this.update_in(cx, move |main_window, window, cx| {
+                    let editor = cx.new(|_| Editor::new(client, new));
+                    main_window.inspector.update(cx, |inspector, cx| {
+                        inspector.open(window, cx, editor.clone());
+                    });
+                    main_window.monitor.update(cx, |monitor, cx| {
+                        monitor.open(cx, window, monitor_rx);
+                    });
+                    main_window.scopes.update(cx, |scopes, cx| {
+                        scopes.open(scope_rx, editor.clone(), cx, window);
+                    });
+                    main_window.library.update(cx, |library, cx| {
+                        library.open(editor.clone(), cx);
+                    });
+                    main_window.nodes.update(cx, |nodes, cx| {
+                        nodes.open(cx, editor);
+                    });
+                    cx.notify();
+                },)
+                    .context("Failed to install opened media in MainWindow",)
+            );
+        })
+        .detach();
     }
 }
 

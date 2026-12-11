@@ -8,8 +8,10 @@ use rayon::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
-use crate::render::{BackendFrame, MediaTransform, RenderBackend, RenderList};
-use crate::task::{FrameStream, Scheduler};
+use crate::render::{
+    BackendFrame, MediaTransform, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
+};
+use crate::task::{OneFlight, OneFlightReceiver};
 
 use super::open_progress::OpenStage;
 use super::{OpenProgress, Workflow, WorkflowDiff};
@@ -20,7 +22,7 @@ type PrepareRequest = (
     Option<Arc<OpenProgress>>,
     Arc<DecodedImage>,
 );
-type PrepareResult = (BackendFrame, TraceEvent);
+type PrepareResult = (BackendFrame, TraceEvent, Option<Arc<OpenProgress>>);
 
 /// A opened or edited media inside a project.
 pub(super) struct Session {
@@ -31,14 +33,24 @@ pub(super) struct Session {
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
 
+    // Services
     /// Single-flight, latest-wins source prepare service
-    prepare_service: Scheduler<PrepareRequest, PrepareResult>,
-    /// I know this name is kinda strange, but we are hacking it, right?
-    prepare_stream: FrameStream<PrepareResult>,
-    /// The open-progress carried through to the first render. Held here rather
-    /// than in `PrepareResult`, so the scheduler's `last_published` does not keep
-    /// the progress alive after the first render completes.
-    progress: Option<Arc<OpenProgress>>,
+    prepare_service: OneFlight<PrepareRequest, PrepareResult>,
+    prepare_receiver: OneFlightReceiver<PrepareResult>,
+    /// Service to handle frame render requests
+    render_service: OneFlight<
+        (
+            RenderList,
+            BackendFrame,
+            TraceEvent,
+            Option<Arc<OpenProgress>>,
+        ),
+        (BackendFrame, Arc<RenderedFrame>, TraceEvent),
+    >,
+    render_receiver: OneFlightReceiver<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>,
+    /// Service to handle scope render requests
+    scope_service: OneFlight<(BackendFrame, usize, usize, TraceEvent), (ScopeGraph, TraceEvent)>,
+    scope_receiver: OneFlightReceiver<(ScopeGraph, TraceEvent)>,
 
     // Caches
     /// Cached decoded image to avoid expensive decoding.
@@ -47,6 +59,15 @@ pub(super) struct Session {
     /// It is reused by every render of this media, so edits do not pay the
     /// expensive input transform again.
     source: Option<BackendFrame>,
+    /// A frame after whole render and is ready to display on screen. But this is
+    /// used to generate scopes currently.
+    rendered: Option<BackendFrame>,
+
+    // Communications with UI
+    monitor_tx: async_channel::Sender<(Arc<RenderedFrame>, TraceEvent)>,
+    scope_tx: async_channel::Sender<(ScopeGraph, TraceEvent)>,
+    scope_size: Option<(usize, usize)>,
+    pending_scope_trace: Option<TraceEvent>,
 }
 
 impl Session {
@@ -56,7 +77,12 @@ impl Session {
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
         progress: Arc<OpenProgress>,
-    ) -> anyhow::Result<(Self, SessionClient)> {
+    ) -> anyhow::Result<(
+        Self,
+        SessionClient,
+        async_channel::Receiver<(ScopeGraph, TraceEvent)>,
+        async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
+    )> {
         progress.begin(OpenStage::Decoding, 1);
         let decoded = Arc::new(
             DecodedImage::decode_from(&path)
@@ -69,18 +95,49 @@ impl Session {
         trace.mark("Decode Image");
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
+        // prepare service
         let transform = MediaTransform::default();
-        let mut prepare_service = Scheduler::new(thread_pool.clone(), {
+        let (prepare_service, prepare_receiver) = OneFlight::new(thread_pool.clone(), {
             let backend = render_backend.clone();
             move |(transform, mut trace, progress, decoded): PrepareRequest| -> PrepareResult {
                 let (source, event) =
                     backend.prepare_source(decoded, &transform, progress.as_deref());
                 trace.mark_with_event("Prepare Source", event);
-                (source, trace)
+                (source, trace, progress)
             }
         });
         prepare_service.submit((transform, trace, Some(progress.clone()), decoded.clone()));
-        let prepare_stream = prepare_service.subscribe();
+
+        // render service
+        let (render_service, render_receiver) = OneFlight::new(thread_pool.clone(), {
+            let render_backend = render_backend.clone();
+            move |(list, source, mut trace, progress): (
+                RenderList,
+                BackendFrame,
+                TraceEvent,
+                Option<Arc<OpenProgress>>,
+            )| {
+                trace.mark("Queue in Scheduler");
+                let (frame, rendered, tile_event) =
+                    render_backend.handle_render(list, source, progress.as_deref());
+                trace.mark_with_event("Render", tile_event);
+                (frame, rendered, trace)
+            }
+        });
+
+        // scope service
+        let (scope_service, scope_receiver) = OneFlight::new(thread_pool.clone(), {
+            let render_backend = render_backend.clone();
+            move |(from, width, height, mut trace): (BackendFrame, usize, usize, TraceEvent)| {
+                trace.mark("Queue in Scheduler");
+                let (graph, detail) = render_backend.handle_scope(from, width, height);
+                trace.mark_with_event("Render scopes", detail);
+                (graph, trace)
+            }
+        });
+
+        let (scope_tx, scope_rx) = async_channel::bounded(1);
+        let (monitor_tx, monitor_rx) = async_channel::bounded(1);
 
         let workflow = Workflow::default();
         let session = Session {
@@ -88,32 +145,45 @@ impl Session {
             workflow: workflow.clone(),
             transform,
             prepare_service,
-            prepare_stream,
+            prepare_receiver,
+            render_service,
+            render_receiver,
+            scope_service,
+            scope_receiver,
             decoded,
             source: None,
-            progress: Some(progress),
+            rendered: None,
+            scope_tx,
+            monitor_tx,
+            scope_size: None,
+            pending_scope_trace: None,
         };
         let client = SessionClient {
             cmd_tx,
             workflow,
             transform,
         };
-        Ok((session, client))
+        Ok((session, client, scope_rx, monitor_rx))
     }
 
-    pub async fn handle_event(
-        &mut self,
-        on_render: impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
-    ) {
+    pub async fn handle_event(&mut self) {
         let Session {
             cmd_rx,
             transform,
             workflow,
             prepare_service,
-            prepare_stream,
+            prepare_receiver: prepare_stream,
             decoded,
             source,
-            progress,
+            scope_service,
+            scope_receiver,
+            rendered,
+            render_receiver,
+            monitor_tx,
+            scope_tx,
+            scope_size,
+            pending_scope_trace,
+            ..
         } = self;
 
         futures::select! {
@@ -126,7 +196,7 @@ impl Session {
                             .apply_diff(&diff)
                             .expect("The client has checked diff, here should not failed");
                         if need_render {
-                            self.render(trace, &on_render, None);
+                            self.render(trace, None);
                         }
                     }
                     Command::UpdateTransform {
@@ -140,25 +210,60 @@ impl Session {
                         *transform = new_transform;
                         prepare_service.submit((new_transform, trace, None, Arc::clone(decoded)));
                     }
+                    Command::ScopeResize { new_height, new_width, mut trace } => {
+                        trace.mark("Queue in Session channel");
+                        *scope_size = Some((new_width, new_height));
+                        // Wait for the rendered to be finished; the scope render will be  re-triggers a
+                        // once it is available.
+                        let Some(rendered) = rendered else {
+                            *pending_scope_trace = Some(trace);
+                            return;
+                        };
+                        scope_service.submit((rendered.clone(), new_width, new_height, trace));
+                    }
                 }
             }
-            frame = prepare_stream.next_frame().fuse() => {
-                let Some((new_source, trace)) = frame else {
+            frame = prepare_stream.recv().fuse() => {
+                let Some((new_source, trace, progress)) = frame else {
                     return;
                 };
                 *source = Some(new_source);
-                let progress = progress.take();
-                self.render(trace, &on_render, progress);
+                self.render(trace,  progress);
             }
+            render_res = render_receiver.recv().fuse() =>{
+                let Some((new_rendered, for_ui, trace)) = render_res else {
+                    return;
+                };
+                *rendered = Some(new_rendered.clone());
+                if let Err(e) = monitor_tx.force_send(( for_ui, trace))  {
+                    warn!("Failed to send monitor frame to UI: {e:#}");
+                };
+                let Some((width, height)) = scope_size else {
+                    return;
+                };
+                let trace = match pending_scope_trace.take()  {
+                    Some(trace) => trace,
+                    None => {
+                        let mut trace = TraceEvent::new("Scope");
+                        trace.set_param("trigger", "new render");
+                        trace
+                    }
+                };
+                scope_service.submit((new_rendered.clone(), *width, *height, trace));
+            },
+            scope_res = scope_receiver.recv().fuse() =>{
+                let Some((scope_graph, trace)) = scope_res else {
+                    return;
+                };
+                if let Err(e) = scope_tx.force_send((scope_graph, trace))  {
+                    warn!("Failed to send scope to UI: {e:#}");
+                };
+            },
+
         }
     }
 
-    fn render(
-        &self,
-        mut trace: TraceEvent,
-        renderer: &impl Fn(RenderList, BackendFrame, TraceEvent, Option<Arc<OpenProgress>>),
-        progress: Option<Arc<OpenProgress>>,
-    ) {
+    fn render(&self, mut trace: TraceEvent, progress: Option<Arc<OpenProgress>>) {
         // Wait for the source to be prepared; the transform stream re-triggers a
         // render once it is available.
         let Some(source) = &self.source else {
@@ -168,7 +273,8 @@ impl Session {
         match self.workflow.compile(true) {
             Ok(render_list) => {
                 trace.mark("Compile workflow");
-                renderer(render_list, source.clone(), trace, progress);
+                self.render_service
+                    .submit((render_list, source.clone(), trace, progress));
             }
             Err(e) => {
                 warn!("Compile error: {e}, stop render it")
@@ -241,6 +347,16 @@ impl SessionClient {
             .expect("Verified diff should not be illegal");
         Ok(())
     }
+
+    pub fn resize_scope(&self, new_w: usize, new_h: usize, trace: TraceEvent) {
+        if let Err(e) = self.cmd_tx.unbounded_send(Command::ScopeResize {
+            new_width: new_w,
+            new_height: new_h,
+            trace,
+        }) {
+            warn!("Failed to send ScopeResize to Session: {e:#}");
+        };
+    }
 }
 
 enum Command {
@@ -250,6 +366,11 @@ enum Command {
     },
     UpdateTransform {
         transform: MediaTransform,
+        trace: TraceEvent,
+    },
+    ScopeResize {
+        new_width: usize,
+        new_height: usize,
         trace: TraceEvent,
     },
 }

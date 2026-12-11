@@ -7,13 +7,12 @@ use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::diagnostics::TraceEvent;
-use crate::project::ProjectRuntimeHandler;
-use crate::render::{BackendFrame, RenderedFrame, ScopeGraph};
-use crate::task::FrameStream;
+use crate::render::{RenderedFrame, ScopeGraph};
 use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 
 use super::panel_header;
+use super::state::Editor;
 
 #[derive(Clone, Copy, PartialEq, Eq, EnumIter)]
 enum ChosenScope {
@@ -43,77 +42,46 @@ impl SelectOption for ChosenScope {
 }
 
 pub struct Scopes {
+    chosen: ChosenScope,
     waveform: Option<Arc<RenderImage>>,
     vectorscope: Option<Arc<RenderImage>>,
     y_histogram: Option<Arc<RenderImage>>,
     rgb_histogram: Option<Arc<RenderImage>>,
 
-    // Used to re-request after resize
+    state: ScopeState,
     gram_size: Option<(usize, usize)>,
-    last_frame: Option<BackendFrame>,
+}
 
-    runtime: ProjectRuntimeHandler,
-
-    chosen: ChosenScope,
-
-    _frame_listen_task: Option<Task<()>>,
-    _scope_update_task: Option<Task<()>>,
+enum ScopeState {
+    Inactive,
+    Active {
+        _listen_task: Option<Task<()>>,
+        editor: Entity<Editor>,
+    },
 }
 
 impl Scopes {
-    pub fn new(cx: &mut Context<Self>, runtime: ProjectRuntimeHandler) -> Self {
-        cx.spawn(async move |this, cx| {
-            let Ok(runtime) = this.read_with(cx, |this, _cx| this.runtime.clone()) else {
-                return;
-            };
-            let frame_stream = runtime.subscribe_frame_stream().await;
-            let scope_stream = runtime.subscribe_scope().await;
-            log_if_err!(
-                this.update_in(cx, |scopes, window, cx| {
-                    scopes.start(window, cx, frame_stream, scope_stream);
-                })
-                .context("Failed to start scope pipelines in Scopes")
-            );
-        })
-        .detach();
+    pub fn new_empty() -> Self {
         Scopes {
             waveform: None,
             vectorscope: None,
             y_histogram: None,
             rgb_histogram: None,
-            gram_size: None,
-            last_frame: None,
-            runtime,
             chosen: ChosenScope::Waveform,
-            _frame_listen_task: None,
-            _scope_update_task: None,
+            state: ScopeState::Inactive,
+            gram_size: None,
         }
     }
 
-    fn start(
+    pub fn open(
         &mut self,
-        window: &mut Window,
+        scope_receiver: async_channel::Receiver<(ScopeGraph, TraceEvent)>,
+        editor: Entity<Editor>,
         cx: &mut Context<Self>,
-        mut frame_stream: FrameStream<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>,
-        mut scope_stream: FrameStream<(ScopeGraph, TraceEvent)>,
+        window: &Window,
     ) {
-        // Feed the scope pipeline with the latest backend frame.
-        self._frame_listen_task = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some((backend_frame, _, _)) = frame_stream.next_frame().await {
-                let mut trace = TraceEvent::new("Scope Render");
-                log_if_err!(
-                    this.update(cx, move |this, _cx| {
-                        trace.mark("Queue in Scopes task queue");
-                        this.request_update_gram(backend_frame, trace);
-                    })
-                    .context("Failed to request a scope update for a new backend frame")
-                );
-            }
-        }));
-
-        // Display the latest scope graph.
-        self._scope_update_task = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some((graph, mut trace)) = scope_stream.next_frame().await {
+        let _listen_task = Some(cx.spawn_in(window, async move |this, cx| {
+            while let Ok((graph, mut trace)) = scope_receiver.recv().await {
                 trace.mark("Queue in Scheduler publish channel and UI task queue");
                 log_if_err!(
                     this.update_in(cx, move |scopes, window, cx| {
@@ -126,6 +94,14 @@ impl Scopes {
                 );
             }
         }));
+        self.state = ScopeState::Active {
+            _listen_task,
+            editor,
+        };
+        if let Some((new_w, new_h)) = self.gram_size {
+            self.request_update_gram(new_w, new_h, cx);
+        };
+        cx.notify();
     }
 
     fn apply(&mut self, graph: ScopeGraph, window: &mut Window) {
@@ -168,16 +144,13 @@ impl Scopes {
         };
     }
 
-    fn request_update_gram(&mut self, frame: BackendFrame, mut trace: TraceEvent) {
-        self.last_frame = Some(frame.clone());
-        let gram_size = self.gram_size;
-        if let Some((w, h)) = gram_size {
-            trace.set_param("gram_w", w);
-            trace.set_param("gram_h", h);
-            self.runtime.request_scope(frame, w, h, trace);
-        } else {
-            warn!("Get a new frame, but the view hasn't prianted, dropped it!")
-        }
+    fn request_update_gram(&mut self, new_w: usize, new_h: usize, cx: &mut Context<Self>) {
+        let ScopeState::Active { editor, .. } = &self.state else {
+            return;
+        };
+        let mut trace = TraceEvent::new("Scope Render");
+        trace.set_param("trigger", "resize");
+        editor.read_with(cx, |editor, _cx| editor.resize_scope(new_w, new_h, trace));
     }
 
     fn get_image_by_chosen(&self) -> &Option<Arc<RenderImage>> {
@@ -227,18 +200,13 @@ impl Render for Scopes {
                         .on_resize(move |bounds, _window, app| {
                             log_if_err!(
                                 this_clone
-                                    .update(app, |this, _cx| {
-                                        let new_gram_size = Some((
-                                            usize::from(bounds.size.width.round()),
-                                            usize::from(bounds.size.height.round()),
-                                        ));
-                                        if new_gram_size != this.gram_size {
-                                            this.gram_size = new_gram_size;
-                                            if let Some(frame) = &this.last_frame {
-                                                let mut trace = TraceEvent::new("Scope Render");
-                                                trace.set_param("trigger", "resize");
-                                                this.request_update_gram(frame.clone(), trace);
-                                            }
+                                    .update(app, |this, cx| {
+                                        let new_w = usize::from(bounds.size.width.round());
+                                        let new_h = usize::from(bounds.size.height.round());
+                                        let new_size = Some((new_w, new_h));
+                                        if this.gram_size != new_size {
+                                            this.gram_size = new_size;
+                                            this.request_update_gram(new_w, new_h, cx);
                                         }
                                     })
                                     .context("Failed to update Scopes viewport size")
