@@ -30,7 +30,7 @@ size_t libraw_sys_get_make(libraw_data_t *lr, char *out, size_t len) {
     auto iparams = libraw_get_iparams(lr);
     if (iparams == NULL)
         return 0;
-    auto make = iparams->normalized_make;
+    auto make = iparams->normalized_make[0] ? iparams->normalized_make : iparams->make;
     int n = snprintf(out, len, "%s", make);
     if (n < 0)
         return 0;
@@ -42,7 +42,7 @@ size_t libraw_sys_get_model(libraw_data_t *lr, char *out, size_t len) {
     auto iparams = libraw_get_iparams(lr);
     if (iparams == NULL)
         return 0;
-    auto model = iparams->normalized_model;
+    auto model = iparams->normalized_model[0] ? iparams->normalized_model : iparams->model;
     int n = snprintf(out, len, "%s", model);
     if (n < 0)
         return 0;
