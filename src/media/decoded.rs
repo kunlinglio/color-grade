@@ -2,11 +2,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
-use image::{DynamicImage, ImageDecoder};
+use image::{DynamicImage, ImageBuffer, ImageDecoder, Rgba};
 
 use crate::math::linalg;
 
 use super::media_type::MediaKind;
+use super::raw::DecodeOptions;
 use super::{Media, raw};
 
 /// A decoded image for cache and transferring.
@@ -24,7 +25,7 @@ impl DecodedImage {
         let path = &media.path;
         match media.kind {
             MediaKind::Compressed(..) => Self::decode_compressed(path, None),
-            MediaKind::Raw { .. } => raw::decode(path, None),
+            MediaKind::Raw { .. } => raw::decode(path, DecodeOptions::default()),
         }
     }
 
@@ -38,8 +39,16 @@ impl DecodedImage {
             MediaKind::Compressed(..) => {
                 Self::decode_compressed(path, Some((max_width, max_height)))
             }
-            // TODO: Support decode raw in low resolution
-            MediaKind::Raw { .. } => raw::decode(path, None),
+            MediaKind::Raw { .. } => {
+                let full = raw::decode(
+                    path,
+                    DecodeOptions {
+                        half_size: true,
+                        ..Default::default()
+                    },
+                )?;
+                Ok(full.thumbnail(max_width, max_height))
+            }
         }
     }
 
@@ -71,6 +80,32 @@ impl DecodedImage {
         })
     }
 
+    pub fn thumbnail(&self, max_width: u32, max_height: u32) -> Self {
+        let (width, height) = (self.width as u32, self.height as u32);
+        let (target_w, target_h) = {
+            let scale = (max_width as f64 / width as f64)
+                .min(max_height as f64 / height as f64)
+                .min(1.0);
+            (
+                ((width as f64 * scale).round() as u32).max(1),
+                ((height as f64 * scale).round() as u32).max(1),
+            )
+        };
+
+        let src = ImageBuffer::<Rgba<u16>, _>::from_raw(width, height, self.rgba.as_slice())
+            .expect("DecodedImage dimensions must match its rgba buffer");
+
+        let thumb = image::imageops::thumbnail(&src, target_w, target_h);
+        let (thumb_w, thumb_h) = thumb.dimensions();
+
+        DecodedImage {
+            width: thumb_w as usize,
+            height: thumb_h as usize,
+            rgba: thumb.into_raw(),
+            color_profile: self.color_profile.clone(),
+        }
+    }
+
     /// Return (width, height)
     pub fn size(&self) -> (usize, usize) {
         (self.width, self.height)
@@ -84,6 +119,7 @@ impl DecodedImage {
     }
 }
 
+#[derive(Clone)]
 pub enum ColorProfile {
     Srgb,
     Icc(MediaIcc),
@@ -93,6 +129,7 @@ pub enum ColorProfile {
     },
 }
 
+#[derive(Clone)]
 pub struct MediaIcc {
     raw: Vec<u8>,
     device_class: lcms2::ProfileClassSignature,

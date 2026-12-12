@@ -13,12 +13,12 @@ use super::decoded::ColorProfile;
 ///       data from RAW file.
 #[derive(Clone, Copy)]
 pub struct DecodeOptions {
-    half_size: bool,
-    highlight: HighlightClip,
-    fbdd_denoise: FbddMode,
-    wavelet_denoise_threshold: f32,
-    demosaic: DemosaicMode,
-    med_denoise: usize,
+    pub half_size: bool,
+    pub highlight: HighlightClip,
+    pub fbdd_denoise: FbddMode,
+    pub wavelet_denoise_threshold: f32,
+    pub demosaic: DemosaicMode,
+    pub med_denoise: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -267,12 +267,8 @@ pub fn probe(path: &Path) -> Option<(String, (u32, u32))> {
     Some((format!("{make} {model}"), dimensions))
 }
 
-pub fn decode(path: &Path, options: Option<DecodeOptions>) -> anyhow::Result<DecodedImage> {
+pub fn decode(path: &Path, options: DecodeOptions) -> anyhow::Result<DecodedImage> {
     let mut img = LibRawImage::new();
-    let options = match options {
-        Some(options) => options,
-        None => DecodeOptions::default(),
-    };
     img.config(options);
     img.open(path)
         .with_context(|| format!("Failed to open Raw file {}", path.display()))?;
