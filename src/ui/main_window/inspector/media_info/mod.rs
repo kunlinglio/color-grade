@@ -11,6 +11,7 @@ use strum::EnumIter;
 use crate::media::{DecodeOptions, Media};
 use crate::render::MediaTransform;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
+use crate::ui::get_theme;
 
 use super::{Inspector, Panel};
 
@@ -34,11 +35,12 @@ impl SelectOption for TabTag {
         }
     }
 
-    fn display(self, _app: &App) -> impl IntoElement {
+    fn display(self, app: &App) -> impl IntoElement {
+        let size = get_theme(app).typography.subtitle;
         match self {
-            Self::Info => Icon::new(IconName::Info),
-            Self::Transform => Icon::new(IconName::Layers2),
-            Self::Raw => Icon::from_data(include_bytes!("../../../assets/opacity.svg")),
+            Self::Info => Icon::new(IconName::Info).size(size),
+            Self::Transform => Icon::new(IconName::Layers2).size(size),
+            Self::Raw => Icon::from_data(include_bytes!("../../../assets/opacity.svg")).size(size),
         }
     }
 }
