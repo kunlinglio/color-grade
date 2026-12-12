@@ -62,7 +62,15 @@ impl ProjectRuntime {
         this.media_manager.issue_scan();
         let handler = thread::Builder::new()
             .name(format!("Project Runtime").to_string())
-            .spawn(move || this.main_loop(quit_rx, cmd_rx))
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    this.main_loop(quit_rx, cmd_rx)
+                }));
+                if result.is_err() {
+                    error!("Project Runtime thread panicked; aborting process");
+                    std::process::abort();
+                }
+            })
             .expect("Create thread failed!");
         (
             ProjectRuntimeThread {
