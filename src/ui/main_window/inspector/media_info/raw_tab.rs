@@ -175,8 +175,9 @@ impl RawTab {
 
     pub(super) fn render(&self) -> impl IntoIterator<Item = AnyElement> {
         [
-            single_line_item("Demosaic", self.demosaic.clone()).into_any_element(),
+            single_line_item("Demosaic Algorithm", self.demosaic.clone()).into_any_element(),
             single_line_item("Highlight Recovery", self.highlight.clone()).into_any_element(),
+            // TODO: Maybe we could integrate these two factor into a slider
             single_line_item("FBDD Denoise", self.fbdd.clone()).into_any_element(),
             single_line_item("Wavelet Denoise", self.wavelet.clone()).into_any_element(),
         ]
