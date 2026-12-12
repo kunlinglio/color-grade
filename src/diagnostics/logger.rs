@@ -78,11 +78,48 @@ fn color_enabled() -> bool {
 }
 
 pub fn init(level: LogLevel) {
-    let _ = LOGGER.set(Logger {
+    let logger = Logger {
         level,
         color: color_enabled(),
         sinks: Mutex::new(Vec::new()),
-    });
+    };
+    assert!(
+        LOGGER.set(logger).is_ok(),
+        "logger::init must only be called once"
+    );
+    install_panic_hook();
+}
+
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+
+    std::panic::set_hook(Box::new(move |info| {
+        let logged = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let payload = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "<non-string panic payload>".to_owned());
+
+            let location = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_else(|| "<unknown location>".to_owned());
+
+            let thread = std::thread::current();
+            let name = thread.name().unwrap_or("<unnamed>");
+
+            __error(format!(
+                "thread '{name}' panicked at {location}:\n{payload}\n\n{}",
+                std::backtrace::Backtrace::force_capture(),
+            ));
+        }));
+
+        if logged.is_err() {
+            default_hook(info);
+        }
+    }));
 }
 
 pub fn add_file_sink(path: impl AsRef<Path>) -> std::io::Result<()> {
