@@ -1,6 +1,8 @@
 mod decoded;
-pub use decoded::{DecodedImage, MediaIcc};
 mod manager;
-pub use manager::{Event, MediaManager, MediaSubscription};
 mod media_type;
+mod raw;
+
+pub use decoded::{DecodedImage, MediaIcc};
+pub use manager::{Event, MediaManager, MediaSubscription};
 pub use media_type::{Media, MediaHash};

@@ -1,4 +1,19 @@
+#include <cstdio>
+#include <cstdlib>
+#include <cassert>
+
 #include <libraw/libraw.h>
+
+namespace {
+[[noreturn]] void sys_assert_fail(const char *cond, const char *file, int line) {
+    std::fprintf(stderr, "libraw-sys: assertion `%s' failed at %s:%d\n", cond, file, line);
+    std::fflush(stderr);
+    std::abort();
+}
+} // namespace
+
+#define LIBRAW_SYS_ASSERT(cond)                                                                    \
+    ((cond) ? static_cast<void>(0) : sys_assert_fail(#cond, __FILE__, __LINE__))
 
 extern "C" {
 
@@ -8,6 +23,30 @@ int libraw_sys_process(libraw_data_t *lr) {
     } catch (...) {
         return LIBRAW_UNSPECIFIED_ERROR;
     }
+}
+
+size_t libraw_sys_get_make(libraw_data_t *lr, char *out, size_t len) {
+    LIBRAW_SYS_ASSERT(len != 0);
+    auto iparams = libraw_get_iparams(lr);
+    if (iparams == NULL)
+        return 0;
+    auto make = iparams->normalized_make;
+    int n = snprintf(out, len, "%s", make);
+    if (n < 0)
+        return 0;
+    return (static_cast<size_t>(n) >= len) ? len - 1 : static_cast<size_t>(n);
+}
+
+size_t libraw_sys_get_model(libraw_data_t *lr, char *out, size_t len) {
+    LIBRAW_SYS_ASSERT(len != 0);
+    auto iparams = libraw_get_iparams(lr);
+    if (iparams == NULL)
+        return 0;
+    auto model = iparams->normalized_model;
+    int n = snprintf(out, len, "%s", model);
+    if (n < 0)
+        return 0;
+    return (static_cast<size_t>(n) >= len) ? len - 1 : static_cast<size_t>(n);
 }
 
 } // extern "C"

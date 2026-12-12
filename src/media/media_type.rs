@@ -4,26 +4,36 @@ use std::io::Read;
 use std::path::Path;
 use std::path::PathBuf;
 
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+use super::raw;
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum MediaKind {
-    JPEG,
-    PNG,
+    Raw { camera: String },
+    Compressed(String),
 }
 
 impl MediaKind {
-    fn from_ext(ext: &str) -> Option<Self> {
-        match ext.to_lowercase().as_str() {
-            "jpg" => Some(Self::JPEG),
-            "png" => Some(Self::PNG),
-            _ => None,
+    pub fn name(&self) -> String {
+        match self {
+            Self::Compressed(fmt) => fmt.clone(),
+            Self::Raw { camera } => format!("{camera} Raw"),
         }
     }
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::JPEG => "JPEG",
-            Self::PNG => "PNG",
+    fn detect(path: &Path) -> Option<(Self, Option<(u32, u32)>)> {
+        if let Some((camera, size)) = raw::probe(path) {
+            return Some((Self::Raw { camera }, Some(size)));
         }
+
+        let reader = image::ImageReader::new(io::BufReader::new(File::open(path).ok()?))
+            .with_guessed_format()
+            .ok()?;
+        let format = reader.format()?;
+        if !format.reading_enabled() {
+            return None;
+        }
+        let size = reader.into_dimensions().ok();
+        Some((Self::Compressed(format!("{format:?}").to_uppercase()), size))
     }
 }
 
@@ -40,19 +50,13 @@ pub struct Media {
 
 impl Media {
     pub fn from_path(path: PathBuf) -> Option<Self> {
-        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-            return None;
-        };
-        let Some(kind) = MediaKind::from_ext(ext) else {
+        let Some((kind, size)) = MediaKind::detect(&path) else {
             return None;
         };
         let Ok(hash) = MediaHash::from_file(&path) else {
             return None;
         };
         let file_size = fs::metadata(&path).map(|m| m.len()).ok();
-        let size = image::ImageReader::open(&path)
-            .ok()
-            .and_then(|reader| reader.into_dimensions().ok());
         Some(Media {
             path,
             kind,
@@ -69,7 +73,7 @@ impl Media {
             .unwrap_or_else(|| self.path.to_string_lossy().into_owned())
     }
 
-    pub fn format(&self) -> &'static str {
+    pub fn format(&self) -> String {
         self.kind.name()
     }
 }
