@@ -3,6 +3,6 @@ mod manager;
 mod media_type;
 mod raw;
 
-pub use decoded::{DecodedImage, MediaIcc};
+pub use decoded::{ColorProfile, DecodedImage, MediaIcc};
 pub use manager::{Event, MediaManager, MediaSubscription};
 pub use media_type::{Media, MediaHash};

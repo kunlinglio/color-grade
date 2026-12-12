@@ -49,4 +49,24 @@ size_t libraw_sys_get_model(libraw_data_t *lr, char *out, size_t len) {
     return (static_cast<size_t>(n) >= len) ? len - 1 : static_cast<size_t>(n);
 }
 
+void libraw_sys_set_use_camera_wb(libraw_data_t *lr, int value) {
+    lr->params.use_camera_wb = value;
+}
+
+void libraw_sys_set_half_size(libraw_data_t *lr, int value) {
+    lr->params.half_size = value;
+}
+
+void libraw_sys_set_threshold(libraw_data_t *lr, float value) {
+    lr->params.threshold = value;
+}
+
+void libraw_sys_set_med_passes(libraw_data_t *lr, int value) {
+    lr->params.med_passes = value;
+}
+
+void libraw_sys_set_camera_wb_fallback_to_daylight(libraw_data_t *lr) {
+    lr->rawparams.options |= LIBRAW_RAWOPTIONS_CAMERAWB_FALLBACK_TO_DAYLIGHT;
+}
+
 } // extern "C"

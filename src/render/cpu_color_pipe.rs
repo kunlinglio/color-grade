@@ -3,16 +3,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
 use ocio_rs::transform::{
-    BuiltinTransform, ColorSpaceTransform, FileTransform, GroupTransform, Transform,
+    BuiltinTransform, ColorSpaceTransform, FileTransform, GroupTransform, MatrixTransform,
+    Transform,
 };
 use ocio_rs::{Config, ConfigIOProxy, StaticCPUProcessor, TransformDirection};
 
-use crate::media::MediaIcc;
+use crate::math::linalg;
+use crate::media::{ColorProfile, MediaIcc};
 
 pub(super) struct CPUColorPipeline {
     input_processor_cache: Mutex<HashMap<u128, Arc<StaticCPUProcessor>>>,
     fallback_input_processor: Arc<StaticCPUProcessor>,
-    output_transform: StaticCPUProcessor,
+    camera_processor_cache: Mutex<HashMap<[[u32; 3]; 3], Arc<StaticCPUProcessor>>>,
+    output_transform: Arc<StaticCPUProcessor>,
 }
 
 impl CPUColorPipeline {
@@ -65,6 +68,7 @@ impl CPUColorPipeline {
                 .expect("display-to-ACEScct processor must be static")
         };
 
+        // ACEScct -> Display P3
         let output_transform = cfg
             .processor_display(
                 "ACEScct",
@@ -83,17 +87,12 @@ impl CPUColorPipeline {
         Self {
             input_processor_cache: Mutex::new(HashMap::new()),
             fallback_input_processor: Arc::new(fallback_input_processor),
-            output_transform,
+            camera_processor_cache: Mutex::new(HashMap::new()),
+            output_transform: Arc::new(output_transform),
         }
     }
 
-    fn get_input_processor(
-        &self,
-        icc: Option<&MediaIcc>,
-    ) -> anyhow::Result<Arc<StaticCPUProcessor>> {
-        let Some(icc) = icc else {
-            return Ok(self.fallback_input_processor.clone());
-        };
+    fn input_processor_from_icc(&self, icc: &MediaIcc) -> anyhow::Result<Arc<StaticCPUProcessor>> {
         let key = icc.hash();
         let mut cache_guard = self
             .input_processor_cache
@@ -176,17 +175,83 @@ impl CPUColorPipeline {
         Ok(cpu)
     }
 
-    pub(super) fn apply_input(&self, rgba: &mut [f32], icc: Option<&MediaIcc>) {
-        let processor = self.get_input_processor(icc).unwrap_or_else(|e| {
-            error!("{e:#}");
-            self.fallback_input_processor.clone()
-        });
+    fn input_processor_from_camera_matrix(
+        &self,
+        matrix: linalg::Mat3F,
+    ) -> anyhow::Result<Arc<StaticCPUProcessor>> {
+        // Use matrix itself as hash key
+        let key = matrix.map(|row| row.map(f32::to_bits));
+        let mut cache_guard = self
+            .camera_processor_cache
+            .lock()
+            .expect("Input processor cache mutex poisoned");
+        if let Some(processor) = cache_guard.get(&key).cloned() {
+            return Ok(processor);
+        }
+
+        let config =
+            Config::from_file("ocio://cg-config-latest").expect("Load OCIO config should not fail");
+        let group = GroupTransform::create().expect("Create group transform should not fail");
+
+        // camera RGB -> linear Rec.709 (sRGB)
+        let matrix_transform =
+            MatrixTransform::create().expect("Create matrix transform should not fail");
+        let mat4 = linalg::mat3f_to_mat4(&matrix);
+        matrix_transform
+            .set_matrix(&mat4)
+            .expect("Set matrix should not fail");
+        group
+            .append_transform(&matrix_transform)
+            .expect("Append matrix transform should not fail");
+
+        // scene-linear Rec.709 -> ACEScct
+        let to_cct = ColorSpaceTransform::create().expect("create ACEScct transform");
+        to_cct
+            .set_src("Linear Rec.709 (sRGB)")
+            .expect("set source should not fail");
+        to_cct
+            .set_dst("ACEScct")
+            .expect("set destination should not fail");
+        group
+            .append_transform(&to_cct)
+            .expect("append ACEScct transform should not fail");
+
+        let processor = config
+            .processor_from_transform(&Transform::Group(group), TransformDirection::Forward)
+            .context("Failed to create processor from camera matrix")?;
+        let cpu = Arc::new(
+            processor
+                .default_cpu_processor()
+                .expect("Allocate CPU processor should not failed")
+                .try_into_static()
+                .expect("CPU processor should not contain dynamic properties"),
+        );
+        cache_guard.insert(key, cpu.clone());
+        Ok(cpu)
+    }
+
+    pub(super) fn apply(rgba: &mut [f32], processor: &StaticCPUProcessor) {
         processor.apply_rgba_pixels(rgba, (rgba.len() / 4) as i64, 4);
     }
 
-    pub(super) fn apply_output(&self, rgba: &mut [f32]) {
-        self.output_transform
-            .apply_rgba_pixels(rgba, (rgba.len() / 4) as i64, 4);
+    pub(super) fn get_input(&self, profile: &ColorProfile) -> Arc<StaticCPUProcessor> {
+        match profile {
+            ColorProfile::Camera { to_linear_srgb } => self
+                .input_processor_from_camera_matrix(*to_linear_srgb)
+                .unwrap_or_else(|e| {
+                    error!("{e:#}");
+                    self.fallback_input_processor.clone()
+                }),
+            ColorProfile::Icc(icc) => self.input_processor_from_icc(icc).unwrap_or_else(|e| {
+                error!("{e:#}");
+                self.fallback_input_processor.clone()
+            }),
+            ColorProfile::Srgb => self.fallback_input_processor.clone(),
+        }
+    }
+
+    pub(super) fn get_output(&self) -> Arc<StaticCPUProcessor> {
+        self.output_transform.clone()
     }
 }
 

@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -7,7 +6,7 @@ use futures::channel::mpsc;
 use rayon::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
-use crate::media::DecodedImage;
+use crate::media::{DecodedImage, Media};
 use crate::render::{
     BackendFrame, MediaTransform, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
 };
@@ -72,7 +71,7 @@ pub(super) struct Session {
 
 impl Session {
     pub fn new(
-        path: PathBuf,
+        from: Arc<Media>,
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
@@ -84,10 +83,10 @@ impl Session {
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
         progress.begin(OpenStage::Decoding, 1);
-        let decoded = Arc::new(
-            DecodedImage::decode_from(&path)
-                .with_context(|| format!("Failed to create Session from {}", path.display()))?,
-        );
+        let decoded =
+            Arc::new(DecodedImage::decode_from(&from).with_context(|| {
+                format!("Failed to create Session from {}", from.path.display())
+            })?);
         progress.tick();
         let (width, height) = decoded.size();
         trace.set_param("image_w", width);

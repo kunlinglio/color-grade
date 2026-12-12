@@ -4,6 +4,75 @@ use std::path::Path;
 use anyhow::Context;
 use libraw_sys::LIBRAW_OPTIONS_NO_DATAERR_CALLBACK;
 
+use crate::math::linalg;
+
+use super::DecodedImage;
+use super::decoded::ColorProfile;
+
+/// TODO: Support adjust white balance, this will need to read camera WB
+///       data from RAW file.
+#[derive(Clone, Copy)]
+pub struct DecodeOptions {
+    half_size: bool,
+    highlight: HighlightClip,
+    fbdd_denoise: FbddMode,
+    wavelet_denoise_threshold: f32,
+    demosaic: DemosaicMode,
+    med_denoise: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum FbddMode {
+    Off = 0,
+    Low = 1,
+    High = 2,
+}
+
+#[derive(Clone, Copy)]
+pub enum HighlightClip {
+    Clip,
+    Unclip,
+    Blend,
+    /// 3 ~ 9
+    Rebuild(usize),
+}
+
+impl HighlightClip {
+    fn to_int(&self) -> c_int {
+        match self {
+            Self::Clip => 0,
+            Self::Unclip => 1,
+            Self::Blend => 2,
+            Self::Rebuild(n) => (*n).clamp(3, 9) as c_int,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum DemosaicMode {
+    Linear = 0,
+    VNG = 1,
+    PPG = 2,
+    AHD = 3,
+    DCB = 4,
+    DHT = 11,
+    AAHD = 12,
+    Auto = -1,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> Self {
+        Self {
+            half_size: false,
+            highlight: HighlightClip::Blend,
+            fbdd_denoise: FbddMode::Off,
+            wavelet_denoise_threshold: 0.0,
+            demosaic: DemosaicMode::Auto,
+            med_denoise: 0,
+        }
+    }
+}
+
 struct LibRawImage {
     data: *mut libraw_sys::libraw_data_t,
 }
@@ -15,6 +84,30 @@ impl LibRawImage {
             panic!("Failed to alloc libraw data")
         }
         Self { data }
+    }
+
+    fn config(&mut self, options: DecodeOptions) {
+        unsafe {
+            // Unconigurable options
+            libraw_sys::libraw_sys_set_use_camera_wb(self.data, true as c_int);
+            libraw_sys::libraw_set_output_bps(self.data, 16 as c_int);
+            libraw_sys::libraw_set_output_color(self.data, 0 as c_int);
+            libraw_sys::libraw_set_no_auto_bright(self.data, true as c_int);
+            libraw_sys::libraw_set_gamma(self.data, 0, 1.0);
+            libraw_sys::libraw_set_gamma(self.data, 1, 1.0);
+            libraw_sys::libraw_set_adjust_maximum_thr(self.data, 0.0);
+            libraw_sys::libraw_sys_set_camera_wb_fallback_to_daylight(self.data);
+            // Configurable options
+            libraw_sys::libraw_sys_set_half_size(self.data, options.half_size as c_int);
+            libraw_sys::libraw_set_highlight(self.data, options.highlight.to_int());
+            libraw_sys::libraw_set_fbdd_noiserd(self.data, options.fbdd_denoise as c_int);
+            libraw_sys::libraw_sys_set_threshold(
+                self.data,
+                options.wavelet_denoise_threshold.min(0.0),
+            );
+            libraw_sys::libraw_set_demosaic(self.data, options.demosaic as c_int);
+            libraw_sys::libraw_sys_set_med_passes(self.data, options.med_denoise as c_int);
+        }
     }
 
     #[cfg(not(windows))]
@@ -35,6 +128,27 @@ impl LibRawImage {
         let code = unsafe { libraw_sys::libraw_open_wfile(self.data, wide.as_ptr()) };
         Self::check_error(code)?;
         Ok(())
+    }
+
+    fn unpack(&mut self) -> anyhow::Result<()> {
+        let code = unsafe { libraw_sys::libraw_unpack(self.data) };
+        Self::check_error(code)
+    }
+
+    fn process(&mut self) -> anyhow::Result<()> {
+        let code = unsafe { libraw_sys::libraw_sys_process(self.data) };
+        Self::check_error(code)
+    }
+
+    fn dump(&self) -> anyhow::Result<LibRawProcessedImage> {
+        let mut code: c_int = 0;
+        let processed_image =
+            unsafe { libraw_sys::libraw_dcraw_make_mem_image(self.data, &mut code) };
+        Self::check_error(code)?;
+        assert!(!processed_image.is_null());
+        Ok(LibRawProcessedImage {
+            data: processed_image,
+        })
     }
 
     fn get_model(&self) -> String {
@@ -61,6 +175,16 @@ impl LibRawImage {
         (w as u32, h as u32)
     }
 
+    fn camera_matrix(&self) -> linalg::Mat3F {
+        let mut m = [[0.0f32; 3]; 3];
+        for (i, row) in m.iter_mut().enumerate() {
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = unsafe { libraw_sys::libraw_get_rgb_cam(self.data, i as c_int, j as c_int) };
+            }
+        }
+        m
+    }
+
     fn check_error(code: c_int) -> anyhow::Result<()> {
         if code == 0 {
             return Ok(());
@@ -81,6 +205,59 @@ impl Drop for LibRawImage {
 
 unsafe impl Send for LibRawImage {}
 
+struct LibRawProcessedImage {
+    data: *mut libraw_sys::libraw_processed_image_t,
+}
+
+impl LibRawProcessedImage {
+    fn slice(&self) -> &[u16] {
+        let img = unsafe { &*self.data };
+        assert_eq!(img.bits, 16);
+        assert_eq!(img.data_size % 2, 0);
+        let len = img.data_size as usize / 2;
+        unsafe { std::slice::from_raw_parts(img.data.as_ptr().cast::<u16>(), len) }
+    }
+
+    fn to_rgba16(&self) -> anyhow::Result<(usize, usize, Vec<u16>)> {
+        let img = unsafe { &*self.data };
+        assert_eq!(img.type_, libraw_sys::LIBRAW_IMAGE_BITMAP);
+
+        let w = img.width as usize;
+        let h = img.height as usize;
+        let colors = img.colors as usize;
+        let samples = self.slice(); // &[u16]，len = w * h * colors
+        assert_eq!(samples.len(), w * h * colors);
+
+        let mut rgba = Vec::with_capacity(w * h * 4);
+        match colors {
+            1 => {
+                for &v in samples {
+                    rgba.extend_from_slice(&[v, v, v, u16::MAX]);
+                }
+            }
+            3 => {
+                for px in samples.chunks_exact(3) {
+                    rgba.extend_from_slice(&[px[0], px[1], px[2], u16::MAX]);
+                }
+            }
+            // TODO: We need to support 4 colors raw in the future.
+            4 => {
+                anyhow::bail!("4-color CFA image is not supported yet");
+            }
+            n => anyhow::bail!("unexpected channel count: {n}"),
+        }
+        Ok((w, h, rgba))
+    }
+}
+
+impl Drop for LibRawProcessedImage {
+    fn drop(&mut self) {
+        unsafe {
+            libraw_sys::libraw_dcraw_clear_mem(self.data);
+        }
+    }
+}
+
 pub fn probe(path: &Path) -> Option<(String, (u32, u32))> {
     let mut img = LibRawImage::new();
     img.open(path).ok()?;
@@ -88,4 +265,33 @@ pub fn probe(path: &Path) -> Option<(String, (u32, u32))> {
     let model = img.get_model();
     let dimensions = img.dimensions();
     Some((format!("{make} {model}"), dimensions))
+}
+
+pub fn decode(path: &Path, options: Option<DecodeOptions>) -> anyhow::Result<DecodedImage> {
+    let mut img = LibRawImage::new();
+    let options = match options {
+        Some(options) => options,
+        None => DecodeOptions::default(),
+    };
+    img.config(options);
+    img.open(path)
+        .with_context(|| format!("Failed to open Raw file {}", path.display()))?;
+    img.unpack()
+        .with_context(|| format!("Failed to unpack Raw file {}", path.display()))?;
+    img.process()
+        .with_context(|| format!("Failed to process Raw file {}", path.display()))?;
+    let processed = img
+        .dump()
+        .with_context(|| format!("Failed to dump Raw file {}", path.display()))?;
+    let to_linear_srgb = img.camera_matrix();
+    let color_profile = ColorProfile::Camera { to_linear_srgb };
+    let (width, height, rgba) = processed
+        .to_rgba16()
+        .with_context(|| format!("Failed to convert Raw file {} to RGBA16", path.display()))?;
+    Ok(DecodedImage {
+        width,
+        height,
+        rgba,
+        color_profile,
+    })
 }

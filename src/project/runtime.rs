@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
@@ -9,8 +8,8 @@ use futures::channel::{mpsc, oneshot};
 use rayon::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
-use crate::media::MediaManager;
 use crate::media::MediaSubscription;
+use crate::media::{Media, MediaManager};
 use crate::project::session::SessionClient;
 use crate::render;
 use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
@@ -132,7 +131,7 @@ impl ProjectRuntime {
                     trace,
                     progress,
                 ) else {
-                    error!("Failed to open media at {}", from.display());
+                    error!("Failed to open media at {}", from.path.display());
                     todo!("Handle media open failed");
                 };
                 self.opened = Some(session);
@@ -165,7 +164,7 @@ pub struct ProjectRuntimeHandler {
 impl ProjectRuntimeHandler {
     pub async fn open_media(
         &self,
-        path: &Path,
+        from: Arc<Media>,
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
     ) -> (
@@ -176,7 +175,7 @@ impl ProjectRuntimeHandler {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::OpenMedia {
-                from: path.to_path_buf(),
+                from,
                 tx,
                 trace,
                 progress,
@@ -190,7 +189,7 @@ enum Command {
     /// Open a new media.
     /// NOTE: This will discard old media
     OpenMedia {
-        from: PathBuf,
+        from: Arc<Media>,
         tx: oneshot::Sender<(
             SessionClient,
             async_channel::Receiver<(ScopeGraph, TraceEvent)>,

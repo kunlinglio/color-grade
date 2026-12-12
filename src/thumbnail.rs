@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::num::NonZero;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use futures::channel::{mpsc, oneshot};
@@ -125,7 +124,7 @@ impl ThumbnailManager {
         let cache = self.cache.clone();
         let render_backend = self.render_backend.clone();
         self.thread_pool.spawn(move || {
-            let res = load_thumbnail(&media.path, size, render_backend);
+            let res = load_thumbnail(&media, size, render_backend);
             let mut cache_guard = cache.lock().unwrap();
             let waiters = cache_guard.in_flight.remove(&key).unwrap_or_default();
             let reply = match res {
@@ -170,12 +169,12 @@ impl ThumbnailManagerClient {
 }
 
 fn load_thumbnail(
-    path: &PathBuf,
+    media: &Arc<Media>,
     size: ThumbnailSize,
     backend: Arc<dyn RenderBackend>,
 ) -> anyhow::Result<Thumbnail> {
     let decoded = Arc::new(DecodedImage::decode_thumb_from(
-        &path,
+        media,
         size.pixels(),
         size.pixels(),
     )?);

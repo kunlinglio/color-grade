@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
+use ocio_rs::StaticCPUProcessor;
 use rayon::ThreadPool;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rayon::prelude::*;
@@ -50,6 +51,7 @@ impl CPUBackend {
         height: usize,
         pixel_offset: usize,
         detail: &mut TraceEvent,
+        output_trans: &StaticCPUProcessor,
     ) -> anyhow::Result<()> {
         let tile_len = from.len();
         let RenderList {
@@ -127,7 +129,7 @@ impl CPUBackend {
 
         // Take output
         let output = &mut slots[output.id() as usize];
-        self.color_pipe.apply_output(output);
+        CPUColorPipeline::apply(output, output_trans);
         detail.mark("Output");
 
         cpu_frame.copy_from_slice(output);
@@ -176,8 +178,6 @@ impl RenderBackend for CPUBackend {
     ) -> (BackendFrame, TraceEvent) {
         let (in_w, in_h) = from.size();
         let (width, height) = transform.output_size(in_w, in_h);
-        let color_pipe = &self.color_pipe;
-        let icc = from.icc();
         let src = from.rgba();
 
         let chunk_rows = self.rows_per_tile(width, height);
@@ -187,6 +187,8 @@ impl RenderBackend for CPUBackend {
         if let Some(progress) = progress {
             progress.begin(OpenStage::Preparing, tile_count as u32);
         }
+
+        let input_trans = self.color_pipe.get_input(from.color_profile());
 
         let prepare_begin = Instant::now();
         let mut frame = CPUFrame::new(width, height);
@@ -201,7 +203,7 @@ impl RenderBackend for CPUBackend {
                     let start_row = tile_idx * chunk_rows;
                     cpu_kernel::gather_tile(tile, start_row, width, src, transform, in_w, in_h);
                     event.mark("Gather & convert");
-                    color_pipe.apply_input(tile, icc);
+                    CPUColorPipeline::apply(tile, input_trans.as_ref());
                     event.mark("Input transform");
                     if let Some(progress) = progress {
                         progress.tick();
@@ -237,6 +239,7 @@ impl RenderBackend for CPUBackend {
         if let Some(progress) = progress {
             progress.begin(OpenStage::Rendering, tile_count as u32);
         }
+        let output_trans = self.color_pipe.get_output();
         let threads = self.thread_pool.current_num_threads();
         let mut cpu_frame = CPUFrame::new(width, height);
         let mut rendered_frame = RenderedFrame::new(width, height);
@@ -268,6 +271,7 @@ impl RenderBackend for CPUBackend {
                         height,
                         pixel_offset,
                         &mut detail,
+                        &output_trans,
                     )
                     .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
                     .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
@@ -353,9 +357,13 @@ impl RenderBackend for CPUBackend {
     /// NOTE: This is rendered in single thread.
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
         let mut buffer = CPUFrame::from_frame(&from);
-        self.color_pipe.apply_input(&mut buffer.rgba, from.icc());
-        self.color_pipe.apply_output(&mut buffer.rgba);
+
+        let input_trans = self.color_pipe.get_input(from.color_profile());
+        CPUColorPipeline::apply(&mut buffer.rgba, input_trans.as_ref());
+        let output_trans = self.color_pipe.get_output();
+        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
+
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
         Arc::new(rendered)
     }

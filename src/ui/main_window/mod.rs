@@ -149,7 +149,7 @@ impl MainWindow {
         cx.spawn(async move |this, cx| {
             let trace = TraceEvent::new("First Render");
             let (client, scope_rx, monitor_rx) =
-                runtime.open_media(&new.path, trace, progress).await;
+                runtime.open_media(new.clone(), trace, progress).await;
             log_if_err!(
                 this.update_in(cx, move |main_window, window, cx| {
                     let editor = cx.new(|_| Editor::new(client, new));

@@ -198,7 +198,8 @@ impl RenderBackend for ScalarBackend {
             progress.tick();
         }
         event.mark("Gather & convert");
-        self.color_pipe.apply_input(&mut res.rgba, from.icc());
+        let input_trans = self.color_pipe.get_input(from.color_profile());
+        CPUColorPipeline::apply(&mut res.rgba, input_trans.as_ref());
         if let Some(progress) = progress {
             progress.tick();
         }
@@ -234,7 +235,8 @@ impl RenderBackend for ScalarBackend {
             progress.tick();
         }
 
-        self.color_pipe.apply_output(&mut buffer.rgba);
+        let output_trans = self.color_pipe.get_output();
+        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
         detail.mark("Output");
         if let Some(progress) = progress {
             progress.tick();
@@ -281,10 +283,14 @@ impl RenderBackend for ScalarBackend {
     }
 
     fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
-        let mut buffer = cpu_kernel::CPUFrame::from_frame(&from);
-        self.color_pipe.apply_input(&mut buffer.rgba, from.icc());
-        self.color_pipe.apply_output(&mut buffer.rgba);
+        let mut buffer = CPUFrame::from_frame(&from);
+
+        let input_trans = self.color_pipe.get_input(from.color_profile());
+        CPUColorPipeline::apply(&mut buffer.rgba, input_trans.as_ref());
+        let output_trans = self.color_pipe.get_output();
+        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
+
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
         Arc::new(rendered)
     }
