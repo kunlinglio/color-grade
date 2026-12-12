@@ -103,7 +103,7 @@ impl Session {
 
         // prepare service
         let transform = MediaTransform::default();
-        let (prepare_service, prepare_receiver) = OneFlight::new(thread_pool.clone(), {
+        let (prepare_service, prepare_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let backend = render_backend.clone();
             move |(transform, mut trace, progress, decoded): PrepareRequest| -> PrepareResult {
                 let (source, event) =
@@ -115,7 +115,7 @@ impl Session {
         prepare_service.submit((transform, trace, Some(progress.clone()), decoded.clone()));
 
         // render service
-        let (render_service, render_receiver) = OneFlight::new(thread_pool.clone(), {
+        let (render_service, render_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
             move |(list, source, mut trace, progress): (
                 RenderList,
@@ -132,7 +132,7 @@ impl Session {
         });
 
         // scope service
-        let (scope_service, scope_receiver) = OneFlight::new(thread_pool.clone(), {
+        let (scope_service, scope_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
             move |(from, width, height, mut trace): (BackendFrame, usize, usize, TraceEvent)| {
                 trace.mark("Queue in OneFlight");

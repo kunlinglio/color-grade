@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use rayon::ThreadPool;
@@ -13,31 +14,58 @@ impl<Res> OneFlightReceiver<Res> {
     }
 }
 
-/// A generic single-flight, latest-wins compute pipeline.
+enum ReqQueue<Req> {
+    Latest { pending: Option<Req> },
+    Queued { queue: VecDeque<Req> },
+}
+
+/// A generic single-flight compute pipeline.
 pub struct OneFlight<Req, Res> {
     compute: Arc<dyn Fn(Req) -> Res + Send + Sync>,
     sender: async_channel::Sender<Res>,
-    /// State to make sure there is only single in flight task at any time.
-    /// There are four state for `TaskState`:
-    /// - (None, false): nothing to do, and no task is running
-    /// - (Some, false): we have push one task into queue, but we haven't spawn worker (transient state)
-    /// - (None, true): no more task waiting, but there is task running
-    /// - (Some, true): we have a task waiting, and a task running
     state: Arc<Mutex<TaskState<Req>>>,
     thread_pool: Arc<ThreadPool>,
 }
 
 struct TaskState<Req> {
-    /// The latest uncomputed request
-    pending: Option<Req>,
     in_flight: bool,
+    policy: ReqQueue<Req>,
+}
+
+impl<Req> TaskState<Req> {
+    fn new(policy: ReqQueue<Req>) -> Self {
+        Self {
+            in_flight: false,
+            policy,
+        }
+    }
+
+    fn push_req(&mut self, req: Req) {
+        match &mut self.policy {
+            ReqQueue::Latest { pending } => *pending = Some(req),
+            ReqQueue::Queued { queue } => queue.push_back(req),
+        }
+    }
+
+    fn next_req(&mut self) -> Option<Req> {
+        match &mut self.policy {
+            ReqQueue::Latest { pending } => pending.take(),
+            ReqQueue::Queued { queue } => queue.pop_front(),
+        }
+    }
+
+    fn clear(&mut self) {
+        match &mut self.policy {
+            ReqQueue::Latest { pending } => *pending = None,
+            ReqQueue::Queued { queue } => queue.clear(),
+        }
+    }
 }
 
 impl<Req, Res> Drop for OneFlight<Req, Res> {
     fn drop(&mut self) {
-        let mut state = self.state.lock().unwrap();
         // Avoid task still running after dropped
-        state.pending = None;
+        self.state.lock().unwrap().clear();
     }
 }
 
@@ -46,30 +74,56 @@ where
     Req: Send + 'static,
     Res: Send + 'static,
 {
-    pub fn new(
+    /// latest-wins Res and Req
+    pub fn new_last_wins(
         thread_pool: Arc<ThreadPool>,
         compute: impl Fn(Req) -> Res + Send + Sync + 'static,
     ) -> (Self, OneFlightReceiver<Res>) {
-        let (tx, rx) = async_channel::bounded(1);
+        Self::new(
+            thread_pool,
+            compute,
+            ReqQueue::Latest { pending: None },
+            async_channel::bounded(1),
+        )
+    }
+
+    /// unbounded Req and Res queue
+    pub fn new_queued(
+        thread_pool: Arc<ThreadPool>,
+        compute: impl Fn(Req) -> Res + Send + Sync + 'static,
+    ) -> (Self, OneFlightReceiver<Res>) {
+        Self::new(
+            thread_pool,
+            compute,
+            ReqQueue::Queued {
+                queue: VecDeque::new(),
+            },
+            async_channel::unbounded(),
+        )
+    }
+
+    fn new(
+        thread_pool: Arc<ThreadPool>,
+        compute: impl Fn(Req) -> Res + Send + Sync + 'static,
+        policy: ReqQueue<Req>,
+        (tx, rx): (async_channel::Sender<Res>, async_channel::Receiver<Res>),
+    ) -> (Self, OneFlightReceiver<Res>) {
         (
             Self {
                 compute: Arc::new(compute),
                 sender: tx,
-                state: Arc::new(Mutex::new(TaskState {
-                    pending: None,
-                    in_flight: false,
-                })),
+                state: Arc::new(Mutex::new(TaskState::new(policy))),
                 thread_pool,
             },
             OneFlightReceiver::<Res> { rx },
         )
     }
 
-    /// Submit a request; the latest request wins.
+    /// Submit a request
     pub fn submit(&self, req: Req) {
         let should_spawn = {
             let mut state = self.state.lock().unwrap();
-            state.pending = Some(req);
+            state.push_req(req);
             if state.in_flight {
                 false
             } else {
@@ -98,7 +152,7 @@ where
     ) {
         let req = {
             let mut state_guard = state.lock().unwrap();
-            let job = state_guard.pending.take();
+            let job = state_guard.next_req();
             let Some(job) = job else {
                 // No more jobs, break this "loop".
                 state_guard.in_flight = false;

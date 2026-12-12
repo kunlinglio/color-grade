@@ -50,7 +50,7 @@ impl ColorGradeApp {
                 Ok(())
             });
         info!(
-            "   Color Grade Started. \nMode: {}, Version: {}",
+            "Color Grade Started. \n    Mode: {}, Version: {}",
             if cfg!(debug_assertions) {
                 "Debug"
             } else {

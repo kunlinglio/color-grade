@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -68,18 +69,12 @@ impl MediaList {
             MediaSortBy::Path => |a, b| a.path.cmp(&b.path),
         }
     }
+
     pub fn new(mut list: Vec<Arc<Media>>, sort_by: MediaSortBy) -> Self {
         list.sort_by(Self::compare_factory(&sort_by));
         Self { list, sort_by }
     }
-    pub fn insert_sorted(&mut self, media: Arc<Media>) {
-        let compare = Self::compare_factory(&self.sort_by);
-        let index = self
-            .list
-            .binary_search_by(|m| compare(m, &media))
-            .unwrap_or_else(|i| i);
-        self.list.insert(index, media);
-    }
+
     pub fn change_sort_by(&mut self, new: MediaSortBy) {
         if self.sort_by == new {
             return;
@@ -87,9 +82,31 @@ impl MediaList {
         self.sort_by = new;
         self.list.sort_by(MediaList::compare_factory(&new));
     }
+
     pub fn replace(&mut self, by: Vec<Arc<Media>>) {
         self.list = by;
         self.list.sort_by(Self::compare_factory(&self.sort_by));
+    }
+
+    pub fn insert_or_replace(&mut self, media: Arc<Media>) -> Option<Arc<Media>> {
+        if let Some(index) = self.list.iter().position(|m| m.path == media.path) {
+            let old = std::mem::replace(&mut self.list[index], media);
+            self.list.sort_by(Self::compare_factory(&self.sort_by));
+            Some(old)
+        } else {
+            let compare = Self::compare_factory(&self.sort_by);
+            let index = self
+                .list
+                .binary_search_by(|m| compare(m, &media))
+                .unwrap_or_else(|i| i);
+            self.list.insert(index, media);
+            None
+        }
+    }
+
+    pub fn remove(&mut self, path: &Path) -> Option<Arc<Media>> {
+        let index = self.list.iter().position(|m| m.path == path)?;
+        Some(self.list.remove(index))
     }
 }
 
@@ -150,7 +167,47 @@ impl Library {
                     media::Event::Add(media) => {
                         log_if_err!(
                             this.update(cx, |library, cx| {
-                                library.media_list.insert_sorted(media);
+                                library.media_list.insert_or_replace(media);
+                                cx.notify();
+                            })
+                            .context("Failed to add newly scanned media into Library")
+                        );
+                    }
+                    media::Event::Remove(media) => {
+                        log_if_err!(
+                            this.update_in(cx, |this, window, cx| {
+                                let old = this.media_list.remove(&media.path);
+                                if let Some(old) = old {
+                                    if let Some(ThumbnailState::Loaded(thumb)) =
+                                        this.thumbnails.remove(&old)
+                                    {
+                                        log_if_err!(
+                                            window
+                                                .drop_image(thumb)
+                                                .context("Failed to drop old thumbnail")
+                                        );
+                                    };
+                                }
+                                cx.notify();
+                            })
+                            .context("Failed to add newly scanned media into Library")
+                        );
+                    }
+                    media::Event::Update(media) => {
+                        log_if_err!(
+                            this.update_in(cx, |this, window, cx| {
+                                let old = this.media_list.insert_or_replace(media);
+                                if let Some(old) = old {
+                                    if let Some(ThumbnailState::Loaded(thumb)) =
+                                        this.thumbnails.remove(&old)
+                                    {
+                                        log_if_err!(
+                                            window
+                                                .drop_image(thumb)
+                                                .context("Failed to drop old thumbnail")
+                                        );
+                                    };
+                                }
                                 cx.notify();
                             })
                             .context("Failed to add newly scanned media into Library")
@@ -419,7 +476,11 @@ fn media_list(
 
         rows.into_iter()
             .map(|(media, thumb)| {
-                let is_selected = selected_media.as_ref() == Some(&media);
+                // Use path rather than media to avoid select state change when media updated
+                let is_selected = selected_media
+                    .as_ref()
+                    .is_some_and(|selected| selected.path == media.path);
+
                 let this = this.clone();
 
                 media_item(theme, width, is_selected, render_thumb(theme, thumb))

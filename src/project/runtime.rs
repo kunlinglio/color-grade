@@ -58,7 +58,6 @@ impl ProjectRuntime {
         // start to run
         let (quit_tx, quit_rx) = oneshot::channel();
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
-        this.media_manager.issue_scan();
         let handler = thread::Builder::new()
             .name(format!("Project Runtime").to_string())
             .spawn(move || {
