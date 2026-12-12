@@ -1,7 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::FutureExt;
@@ -13,21 +13,20 @@ use notify_debouncer_full::{
 };
 use rayon::ThreadPool;
 
-use crate::task::{OneFlight, OneFlightReceiver};
+use crate::task::OneFlight;
 
 use super::media_type::Media;
 
-/// TODO: Support notify directory using Notifier crate
 pub struct MediaManager {
     // Handlers for notify
     _watcher: Debouncer<RecommendedWatcher, RecommendedCache>,
     watch_rx: async_channel::Receiver<DebouncedEvent>,
 
-    scan_task: OneFlight<ScanTrigger, Vec<Event>>,
-    scan_rx: OneFlightReceiver<Vec<Event>>,
+    scan_task: OneFlight<ScanTrigger, ()>,
+    scan_rx: async_channel::Receiver<ScanOutput>,
 
     /// Path -> Media
-    media: Arc<Mutex<HashMap<PathBuf, Arc<Media>>>>,
+    media: HashMap<PathBuf, Arc<Media>>,
     /// Sender for ui subscriber
     /// TODO: Support remove subscribers
     ui_tx: Vec<mpsc::UnboundedSender<Event>>,
@@ -37,6 +36,15 @@ enum ScanTrigger {
     All,
     Rescan(Vec<PathBuf>),
     Remove(Vec<PathBuf>),
+}
+
+/// Messages from the scan worker to the runtime thread.
+/// Since the media can only edited in Runtime thread, worker should passes back scan results.
+enum ScanOutput {
+    Found(Arc<Media>),
+    Missing(PathBuf),
+    Remove(Vec<PathBuf>),
+    Finished(HashSet<PathBuf>),
 }
 
 impl MediaManager {
@@ -65,98 +73,34 @@ impl MediaManager {
             .watch(&root, RecursiveMode::Recursive)
             .expect(&format!("Failed to watch dir {}", root.display()));
 
-        let cache = Arc::new(Mutex::new(HashMap::new()));
+        let (scan_tx, scan_rx) = async_channel::unbounded::<ScanOutput>();
 
-        let (scan_task, scan_rx) = OneFlight::new_queued(thread_pool.clone(), {
+        let (scan_task, _) = OneFlight::new_queued(thread_pool.clone(), {
             let root = root.clone();
-            let cache = cache.clone();
-            move |trigger| {
-                let mut events = Vec::new();
-                match trigger {
-                    ScanTrigger::All => {
-                        let mut founded = Vec::new();
-                        recursive_scan(&root, &mut |media| founded.push(Arc::new(media)));
-                        let snapshot: HashMap<PathBuf, Arc<Media>> = founded
-                            .iter()
-                            .map(|m| (m.path.clone(), m.clone()))
-                            .collect();
-
-                        let mut cache = cache.lock().unwrap();
-                        if cache.is_empty() {
-                            // First scan, full Sync
-                            *cache = snapshot;
-                            events.push(Event::Sync(founded));
+            move |trigger| match trigger {
+                ScanTrigger::All => {
+                    let mut seen = HashSet::new();
+                    recursive_scan(&root, &mut |media| {
+                        let media = Arc::new(media);
+                        seen.insert(media.path.clone());
+                        let _ = scan_tx.force_send(ScanOutput::Found(media));
+                    });
+                    let _ = scan_tx.force_send(ScanOutput::Finished(seen));
+                }
+                ScanTrigger::Rescan(paths) => {
+                    for path in paths {
+                        if path.is_file() || path.is_dir() {
+                            recursive_scan(&path, &mut |media| {
+                                let _ = scan_tx.force_send(ScanOutput::Found(Arc::new(media)));
+                            });
                         } else {
-                            // Incremental Sync
-                            for (path, new_media) in &snapshot {
-                                match cache.get(path) {
-                                    Some(old) if old.hash == new_media.hash => {}
-                                    Some(_) => events.push(Event::Update(new_media.clone())),
-                                    None => events.push(Event::Add(new_media.clone())),
-                                }
-                            }
-                            for (path, old_media) in cache.iter() {
-                                if !snapshot.contains_key(path) {
-                                    events.push(Event::Remove(old_media.clone()));
-                                }
-                            }
-                            *cache = snapshot;
-                        }
-                    }
-                    ScanTrigger::Rescan(paths) => {
-                        let mut found = Vec::new();
-                        let mut missing = Vec::new();
-                        for path in &paths {
-                            if path.is_file() || path.is_dir() {
-                                recursive_scan(path, &mut |media| {
-                                    found.push(media);
-                                });
-                            } else {
-                                missing.push(path);
-                            }
-                        }
-
-                        let mut cache = cache.lock().unwrap();
-                        for path in missing {
-                            cache.retain(|p, media| {
-                                if p.starts_with(path) {
-                                    events.push(Event::Remove(media.clone()));
-                                    false
-                                } else {
-                                    true
-                                }
-                            });
-                        }
-                        for media in found {
-                            let media = Arc::new(media);
-                            match cache.get(&media.path) {
-                                Some(old) if old.hash == media.hash => {}
-                                Some(_) => {
-                                    cache.insert(media.path.clone(), media.clone());
-                                    events.push(Event::Update(media));
-                                }
-                                None => {
-                                    cache.insert(media.path.clone(), media.clone());
-                                    events.push(Event::Add(media));
-                                }
-                            }
-                        }
-                    }
-                    ScanTrigger::Remove(paths) => {
-                        let mut cache = cache.lock().unwrap();
-                        for path in &paths {
-                            cache.retain(|p, media| {
-                                if p.starts_with(path) {
-                                    events.push(Event::Remove(media.clone()));
-                                    false
-                                } else {
-                                    true
-                                }
-                            });
+                            let _ = scan_tx.force_send(ScanOutput::Missing(path));
                         }
                     }
                 }
-                events
+                ScanTrigger::Remove(paths) => {
+                    let _ = scan_tx.force_send(ScanOutput::Remove(paths));
+                }
             }
         });
 
@@ -168,17 +112,14 @@ impl MediaManager {
             _watcher: watcher,
             scan_rx,
             scan_task,
-            media: cache,
+            media: HashMap::new(),
             ui_tx: Vec::new(),
         }
     }
 
     pub fn subscribe(&mut self) -> MediaSubscription {
         let (tx, rx) = mpsc::unbounded();
-        let mut media_list = vec![];
-        for v in self.media.lock().unwrap().values() {
-            media_list.push(v.clone())
-        }
+        let media_list = self.media.values().cloned().collect();
         tx.unbounded_send(Event::Sync(media_list)).unwrap();
         self.ui_tx.push(tx);
 
@@ -190,6 +131,7 @@ impl MediaManager {
             scan_rx,
             watch_rx,
             scan_task,
+            media,
             ui_tx,
             ..
         } = self;
@@ -228,15 +170,62 @@ impl MediaManager {
                 scan_task.submit(trigger);
             }
         }
-        scan_result = scan_rx.recv().fuse() => {
-            let Some(events) = scan_result else { return };
-            for tx in ui_tx.iter() {
-                for event in &events {
+        output = scan_rx.recv().fuse() => {
+            let Ok(output) = output else { return };
+            Self::apply(media, output, |event| {
+                for tx in ui_tx.iter() {
                     let _ = tx.unbounded_send(event.clone());
                 }
+            });
+        }
+        }
+    }
+
+    fn apply(
+        media: &mut HashMap<PathBuf, Arc<Media>>,
+        output: ScanOutput,
+        mut emit: impl FnMut(Event),
+    ) {
+        match output {
+            ScanOutput::Found(new_media) => match media.get(&new_media.path) {
+                Some(old) if old.hash == new_media.hash => {}
+                Some(_) => {
+                    media.insert(new_media.path.clone(), new_media.clone());
+                    emit(Event::Update(new_media));
+                }
+                None => {
+                    media.insert(new_media.path.clone(), new_media.clone());
+                    emit(Event::Add(new_media));
+                }
+            },
+            ScanOutput::Missing(path) => Self::forget(media, &path, &mut emit),
+            ScanOutput::Remove(paths) => {
+                for path in &paths {
+                    Self::forget(media, path, &mut emit);
+                }
+            }
+            ScanOutput::Finished(seen) => {
+                media.retain(|path, media| {
+                    if seen.contains(path) {
+                        true
+                    } else {
+                        emit(Event::Remove(media.clone()));
+                        false
+                    }
+                });
             }
         }
-        }
+    }
+
+    fn forget(media: &mut HashMap<PathBuf, Arc<Media>>, path: &Path, emit: &mut impl FnMut(Event)) {
+        media.retain(|p, media| {
+            if p.starts_with(path) {
+                emit(Event::Remove(media.clone()));
+                false
+            } else {
+                true
+            }
+        });
     }
 }
 
