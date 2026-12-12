@@ -1,8 +1,9 @@
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_float, c_int};
 use std::path::Path;
 
 use anyhow::Context;
 use libraw_sys::LIBRAW_OPTIONS_NO_DATAERR_CALLBACK;
+use strum::EnumIter;
 
 use crate::math::linalg;
 
@@ -11,45 +12,45 @@ use super::decoded::ColorProfile;
 
 /// TODO: Support adjust white balance, this will need to read camera WB
 ///       data from RAW file.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecodeOptions {
     pub half_size: bool,
     pub highlight: HighlightClip,
     pub fbdd_denoise: FbddMode,
-    pub wavelet_denoise_threshold: f32,
+    /// Must > 0
+    pub wavelet_denoise_threshold: WaveletDenoiseLevel,
     pub demosaic: DemosaicMode,
-    pub med_denoise: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum FbddMode {
     Off = 0,
     Low = 1,
     High = 2,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+pub enum WaveletDenoiseLevel {
+    Off = 0,
+    Low = 100,
+    Mid = 200,
+    High = 400,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum HighlightClip {
-    Clip,
-    Unclip,
-    Blend,
-    /// 3 ~ 9
-    Rebuild(usize),
+    Clip = 0,
+    Unclip = 1,
+    Blend = 2,
+    /// Rebuild is in 3 ~ 9 in LibRaw
+    RebuildLow = 3,
+    RebuildMid = 5,
+    RebuildHigh = 7,
 }
 
-impl HighlightClip {
-    fn to_int(&self) -> c_int {
-        match self {
-            Self::Clip => 0,
-            Self::Unclip => 1,
-            Self::Blend => 2,
-            Self::Rebuild(n) => (*n).clamp(3, 9) as c_int,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
 pub enum DemosaicMode {
+    Auto = -1,
     Linear = 0,
     VNG = 1,
     PPG = 2,
@@ -57,18 +58,16 @@ pub enum DemosaicMode {
     DCB = 4,
     DHT = 11,
     AAHD = 12,
-    Auto = -1,
 }
 
 impl Default for DecodeOptions {
     fn default() -> Self {
         Self {
             half_size: false,
-            highlight: HighlightClip::Blend,
+            highlight: HighlightClip::Clip,
             fbdd_denoise: FbddMode::Off,
-            wavelet_denoise_threshold: 0.0,
+            wavelet_denoise_threshold: WaveletDenoiseLevel::Off,
             demosaic: DemosaicMode::Auto,
-            med_denoise: 0,
         }
     }
 }
@@ -97,16 +96,16 @@ impl LibRawImage {
             libraw_sys::libraw_set_gamma(self.data, 1, 1.0);
             libraw_sys::libraw_set_adjust_maximum_thr(self.data, 0.0);
             libraw_sys::libraw_sys_set_camera_wb_fallback_to_daylight(self.data);
+            libraw_sys::libraw_sys_set_med_passes(self.data, 0 as c_int);
             // Configurable options
             libraw_sys::libraw_sys_set_half_size(self.data, options.half_size as c_int);
-            libraw_sys::libraw_set_highlight(self.data, options.highlight.to_int());
+            libraw_sys::libraw_set_highlight(self.data, options.highlight as c_int);
             libraw_sys::libraw_set_fbdd_noiserd(self.data, options.fbdd_denoise as c_int);
             libraw_sys::libraw_sys_set_threshold(
                 self.data,
-                options.wavelet_denoise_threshold.min(0.0),
+                options.wavelet_denoise_threshold as c_int as c_float,
             );
             libraw_sys::libraw_set_demosaic(self.data, options.demosaic as c_int);
-            libraw_sys::libraw_sys_set_med_passes(self.data, options.med_denoise as c_int);
         }
     }
 

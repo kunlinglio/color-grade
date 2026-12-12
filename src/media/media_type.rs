@@ -66,6 +66,10 @@ impl Media {
         })
     }
 
+    pub fn is_raw(&self) -> bool {
+        matches!(self.kind, MediaKind::Raw { .. })
+    }
+
     pub fn file_name(&self) -> String {
         self.path
             .file_name()

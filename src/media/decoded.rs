@@ -21,11 +21,11 @@ pub struct DecodedImage {
 }
 
 impl DecodedImage {
-    pub fn decode_from(media: &Arc<Media>) -> anyhow::Result<Self> {
+    pub fn decode_from(media: &Arc<Media>, options: DecodeOptions) -> anyhow::Result<Self> {
         let path = &media.path;
         match media.kind {
             MediaKind::Compressed(..) => Self::decode_compressed(path, None),
-            MediaKind::Raw { .. } => raw::decode(path, DecodeOptions::default()),
+            MediaKind::Raw { .. } => raw::decode(path, options),
         }
     }
 

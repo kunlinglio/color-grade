@@ -22,6 +22,7 @@ pub struct HorizontalSelect<T: SelectOption> {
     selected: Option<T>,
     on_select: Option<Rc<dyn Fn(T, &mut Window, &mut App)>>,
     dot_if: Option<Rc<dyn Fn(T) -> bool>>,
+    visible_if: Option<Rc<dyn Fn(T) -> bool>>,
     style: StyleRefinement,
 }
 
@@ -31,6 +32,7 @@ impl<T: SelectOption> HorizontalSelect<T> {
             selected: None,
             on_select: None,
             dot_if: None,
+            visible_if: None,
             style: StyleRefinement::default(),
         }
     }
@@ -52,6 +54,12 @@ impl<T: SelectOption> HorizontalSelect<T> {
         self.dot_if = Some(Rc::new(dot_if));
         self
     }
+
+    /// Hide options for which `visible_if` returns false.
+    pub fn visible_if(mut self, visible_if: impl Fn(T) -> bool + 'static) -> Self {
+        self.visible_if = Some(Rc::new(visible_if));
+        self
+    }
 }
 
 impl<T: SelectOption> Styled for HorizontalSelect<T> {
@@ -65,35 +73,44 @@ impl<T: SelectOption> RenderOnce for HorizontalSelect<T> {
         let selected = self.selected;
         let on_select = self.on_select;
         let dot_if = self.dot_if;
+        let visible_if = self.visible_if;
 
         div()
             .flex()
             .items_center()
             .gap_1()
-            .children(T::iter().map(|value| {
-                let on_select = on_select.clone();
-                Button::new(value.id())
-                    .normal()
-                    .p_1()
-                    .relative()
-                    .child(value.display(app))
-                    .map(|button| {
-                        if selected == Some(value) {
-                            button.selected()
-                        } else {
-                            button.normal()
-                        }
+            .children(
+                T::iter()
+                    .filter(move |value| {
+                        visible_if
+                            .as_ref()
+                            .map_or(true, |visible_if| visible_if(*value))
                     })
-                    .when(
-                        dot_if.as_ref().is_some_and(|dot_if| dot_if(value)),
-                        |button| button.child(Dot::new()),
-                    )
-                    .on_click(move |_event, window, app| {
-                        if let Some(cb) = on_select.as_ref() {
-                            cb(value, window, app)
-                        }
-                    })
-            }))
+                    .map(|value| {
+                        let on_select = on_select.clone();
+                        Button::new(value.id())
+                            .normal()
+                            .p_1()
+                            .relative()
+                            .child(value.display(app))
+                            .map(|button| {
+                                if selected == Some(value) {
+                                    button.selected()
+                                } else {
+                                    button.normal()
+                                }
+                            })
+                            .when(
+                                dot_if.as_ref().is_some_and(|dot_if| dot_if(value)),
+                                |button| button.child(Dot::new()),
+                            )
+                            .on_click(move |_event, window, app| {
+                                if let Some(cb) = on_select.as_ref() {
+                                    cb(value, window, app)
+                                }
+                            })
+                    }),
+            )
             .refine_style(&self.style)
     }
 }

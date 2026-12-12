@@ -95,6 +95,12 @@ impl Icon {
             style: StyleRefinement::default(),
         }
     }
+    pub fn from_data(bytes: &'static [u8]) -> Self {
+        Self {
+            icon: component::Icon::default().data(bytes),
+            style: StyleRefinement::default(),
+        }
+    }
 }
 
 impl Styled for Icon {

@@ -14,7 +14,7 @@ use media_info::MediaPanel;
 use merge::MergePanel;
 use normal::NormalPanel;
 
-use crate::media::Media;
+use crate::media::{DecodeOptions, Media};
 use crate::project::{NodeId, NodeKind, NormalNodeAttr, WorkflowDiff};
 use crate::render::MediaTransform;
 use crate::ui::components::{ScrollArea, SliderRange, SliderWithField, Text};
@@ -54,7 +54,14 @@ impl Panel {
         let Some(node_id) = editor.get_selected_node() else {
             let media = editor.get_selected_media();
             let transform = editor.get_transform();
-            return Panel::MediaInfo(MediaPanel::new(media, transform, cx, window));
+            let decode_options = editor.get_decode_options();
+            return Panel::MediaInfo(MediaPanel::new(
+                media,
+                transform,
+                decode_options,
+                cx,
+                window,
+            ));
         };
         let workflow = editor.get_workflow();
         let node = workflow.get_node(node_id).unwrap_or_else(|| {
@@ -79,7 +86,14 @@ impl Panel {
         let editor = editor.read(cx);
         let Some(node_id) = editor.get_selected_node() else {
             let transform = editor.get_transform();
-            self.sync_media(editor.get_selected_media(), transform, window, cx);
+            let decode_options = editor.get_decode_options();
+            self.sync_media(
+                editor.get_selected_media(),
+                transform,
+                decode_options,
+                window,
+                cx,
+            );
             cx.notify();
             return;
         };
@@ -122,13 +136,20 @@ impl Panel {
         &mut self,
         media: Arc<Media>,
         transform: MediaTransform,
+        decode_options: DecodeOptions,
         window: &mut Window,
         cx: &mut Context<Inspector>,
     ) {
         if let Panel::MediaInfo(panel) = self {
-            panel.sync(media, transform, cx, window);
+            panel.sync(media, transform, decode_options, cx, window);
         } else {
-            *self = Panel::MediaInfo(MediaPanel::new(media, transform, cx, window));
+            *self = Panel::MediaInfo(MediaPanel::new(
+                media,
+                transform,
+                decode_options,
+                cx,
+                window,
+            ));
         }
     }
     fn render(
@@ -136,9 +157,10 @@ impl Panel {
         father: WeakEntity<Inspector>,
         normal_attr: Option<NormalNodeAttr>,
         transform: MediaTransform,
+        decode_options: DecodeOptions,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         match self {
-            Panel::MediaInfo(panel) => panel.render(father, transform),
+            Panel::MediaInfo(panel) => panel.render(father, transform, decode_options),
             Panel::Normal(panel) => panel.render(father, normal_attr),
             Panel::Merge(panel) => panel.render(father),
             Panel::Generator(panel) => panel.render(father),
@@ -234,8 +256,13 @@ impl Render for Inspector {
                 ),
                 InspectorState::Active { editor, panel, .. } => {
                     let normal_attr = self.selected_normal_attr(cx);
-                    let transform = editor.read(cx).get_transform();
-                    let (header, content) = panel.render(this.clone(), normal_attr, transform);
+                    let editor = editor.read(cx);
+                    let (header, content) = panel.render(
+                        this.clone(),
+                        normal_attr,
+                        editor.get_transform(),
+                        editor.get_decode_options(),
+                    );
                     container
                         .when_some(header, |div, header| div.child(header))
                         .child(

@@ -6,7 +6,7 @@ use futures::channel::mpsc;
 use rayon::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
-use crate::media::{DecodedImage, Media};
+use crate::media::{DecodeOptions, DecodedImage, Media};
 use crate::render::{
     BackendFrame, MediaTransform, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
 };
@@ -26,9 +26,14 @@ type PrepareResult = (BackendFrame, TraceEvent, Option<Arc<OpenProgress>>);
 /// A opened or edited media inside a project.
 pub(super) struct Session {
     cmd_rx: mpsc::UnboundedReceiver<Command>,
+    /// The next cmd. Hacking this because async_channel does not support peek.
+    pending_cmd: Option<Command>,
 
     // States for current session
+    media: Arc<Media>,
     transform: MediaTransform,
+    /// Options currently applied to `decoded`.
+    decode_options: DecodeOptions,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
 
@@ -83,10 +88,12 @@ impl Session {
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
         progress.begin(OpenStage::Decoding, 1);
-        let decoded =
-            Arc::new(DecodedImage::decode_from(&from).with_context(|| {
+        let decode_options = DecodeOptions::default();
+        let decoded = Arc::new(
+            DecodedImage::decode_from(&from, decode_options).with_context(|| {
                 format!("Failed to create Session from {}", from.path.display())
-            })?);
+            })?,
+        );
         progress.tick();
         let (width, height) = decoded.size();
         trace.set_param("image_w", width);
@@ -141,8 +148,11 @@ impl Session {
         let workflow = Workflow::default();
         let session = Session {
             cmd_rx,
+            media: from,
             workflow: workflow.clone(),
             transform,
+            decode_options,
+            pending_cmd: None,
             prepare_service,
             prepare_receiver,
             render_service,
@@ -161,6 +171,7 @@ impl Session {
             cmd_tx,
             workflow,
             transform,
+            decode_options,
         };
         Ok((session, client, scope_rx, monitor_rx))
     }
@@ -168,7 +179,10 @@ impl Session {
     pub async fn handle_event(&mut self) {
         let Session {
             cmd_rx,
+            media,
             transform,
+            decode_options,
+            pending_cmd,
             workflow,
             prepare_service,
             prepare_receiver: prepare_stream,
@@ -186,7 +200,13 @@ impl Session {
         } = self;
 
         futures::select! {
-            cmd = cmd_rx.recv().fuse() => {
+            cmd = async {
+                match pending_cmd.take() {
+                    Some(cmd) => Ok(cmd),
+                    None => cmd_rx.recv().await,
+                }
+            }
+            .fuse() => {
                 let Ok(cmd) = cmd else { return; };
                 match cmd {
                     Command::Update { diff, mut trace } => {
@@ -208,6 +228,48 @@ impl Session {
                         }
                         *transform = new_transform;
                         prepare_service.submit((new_transform, trace, None, Arc::clone(decoded)));
+                    }
+                    Command::UpdateDecodeOptions {
+                        mut options,
+                        mut trace,
+                    } => {
+                        while let Ok(next) = cmd_rx.try_recv() {
+                            match next {
+                                Command::UpdateDecodeOptions {
+                                    options: next_options,
+                                    trace: next_trace,
+                                } => {
+                                    options = next_options;
+                                    trace = next_trace;
+                                }
+                                other => {
+                                    *pending_cmd = Some(other);
+                                    break;
+                                }
+                            }
+                        }
+                        trace.mark("Queue in Session channel");
+                        if options == *decode_options {
+                            return;
+                        }
+                        trace.set_param("demosaic", format!("{:?}", options.demosaic));
+                        trace.set_param("highlight", format!("{:?}", options.highlight));
+                        match DecodedImage::decode_from(media, options) {
+                            Ok(new_decoded) => {
+                                trace.mark("Decode Image");
+                                *decoded = Arc::new(new_decoded);
+                                *decode_options = options;
+                                prepare_service.submit((
+                                    *transform,
+                                    trace,
+                                    None,
+                                    Arc::clone(decoded),
+                                ));
+                            }
+                            Err(e) => {
+                                warn!("Failed to re-decode media with {options:?}: {e:#}");
+                            }
+                        }
                     }
                     Command::ScopeResize {
                         new_height,
@@ -305,6 +367,8 @@ pub struct SessionClient {
     workflow: Workflow,
     /// A copy of the input transform, kept in sync with Session.
     transform: MediaTransform,
+    /// A copy of the RAW decode options, kept in sync with Session.
+    decode_options: DecodeOptions,
 }
 
 impl SessionClient {
@@ -314,6 +378,29 @@ impl SessionClient {
 
     pub fn get_transform(&self) -> MediaTransform {
         self.transform
+    }
+
+    pub fn get_decode_options(&self) -> DecodeOptions {
+        self.decode_options
+    }
+
+    pub fn update_decode_options(
+        &mut self,
+        options: DecodeOptions,
+        mut trace: TraceEvent,
+    ) -> anyhow::Result<()> {
+        if options == self.decode_options {
+            return Ok(());
+        }
+        trace.mark("Verify Decode Options");
+        let Ok(_) = self
+            .cmd_tx
+            .unbounded_send(Command::UpdateDecodeOptions { options, trace })
+        else {
+            anyhow::bail!("Failed to update decode options, because the Session has quit");
+        };
+        self.decode_options = options;
+        Ok(())
     }
 
     pub fn update_transform(
@@ -376,6 +463,10 @@ enum Command {
     },
     UpdateTransform {
         transform: MediaTransform,
+        trace: TraceEvent,
+    },
+    UpdateDecodeOptions {
+        options: DecodeOptions,
         trace: TraceEvent,
     },
     ScopeResize {

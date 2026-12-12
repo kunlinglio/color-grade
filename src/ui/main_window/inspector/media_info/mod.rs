@@ -1,4 +1,5 @@
 mod info_tab;
+mod raw_tab;
 mod transform_tab;
 
 use std::sync::Arc;
@@ -7,19 +8,21 @@ use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::media::Media;
+use crate::media::{DecodeOptions, Media};
 use crate::render::MediaTransform;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 
 use super::{Inspector, Panel};
 
 use info_tab::InfoTab;
+use raw_tab::RawTab;
 use transform_tab::TransformTab;
 
 #[derive(Clone, Copy, PartialEq, Eq, EnumIter)]
 enum TabTag {
     Info,
     Transform,
+    Raw,
 }
 
 impl SelectOption for TabTag {
@@ -27,6 +30,7 @@ impl SelectOption for TabTag {
         match self {
             Self::Info => "media-info",
             Self::Transform => "media-transform",
+            Self::Raw => "media-raw",
         }
     }
 
@@ -34,27 +38,37 @@ impl SelectOption for TabTag {
         match self {
             Self::Info => Icon::new(IconName::Info),
             Self::Transform => Icon::new(IconName::Layers2),
+            Self::Raw => Icon::from_data(include_bytes!("../../../assets/opacity.svg")),
         }
     }
 }
 
 pub(super) struct MediaPanel {
     active: TabTag,
+
     info: InfoTab,
     transform: TransformTab,
+    raw: Option<RawTab>,
 }
 
 impl MediaPanel {
     pub(super) fn new(
         media: Arc<Media>,
         transform: MediaTransform,
+        decode_options: DecodeOptions,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {
+        let raw = if media.is_raw() {
+            Some(RawTab::new(decode_options, cx))
+        } else {
+            None
+        };
         Self {
             active: TabTag::Info,
             info: InfoTab::new(media.clone()),
             transform: TransformTab::new(media, transform, cx, window),
+            raw,
         }
     }
 
@@ -62,19 +76,35 @@ impl MediaPanel {
         &mut self,
         media: Arc<Media>,
         transform: MediaTransform,
+        decode_options: DecodeOptions,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
         self.info.sync(media.clone());
-        self.transform.sync(media, transform, cx, window);
+        self.transform.sync(media.clone(), transform, cx, window);
+        if media.is_raw() {
+            if self.raw.is_none() {
+                self.raw = Some(RawTab::new(decode_options, cx));
+            } else if let Some(raw) = &mut self.raw {
+                raw.sync(decode_options, cx);
+            }
+        } else {
+            self.raw = None;
+            if self.active == TabTag::Raw {
+                self.active = TabTag::Info;
+            }
+        }
     }
 
     pub(super) fn render(
         &self,
         father: WeakEntity<Inspector>,
         transform: MediaTransform,
+        decode_options: DecodeOptions,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let current = self.active;
+        let is_raw = self.raw.is_some();
+        let has_raw_changes = decode_options != DecodeOptions::default();
         let tab_bar = div()
             .p_1()
             .pt_1p5()
@@ -84,7 +114,11 @@ impl MediaPanel {
             .child(
                 HorizontalSelect::<TabTag>::new()
                     .select(current)
-                    .dot_if(move |tag| tag == TabTag::Transform && !transform.is_identity())
+                    .visible_if(move |tag| tag != TabTag::Raw || is_raw)
+                    .dot_if(move |tag| {
+                        (tag == TabTag::Transform && !transform.is_identity())
+                            || (tag == TabTag::Raw && has_raw_changes)
+                    })
                     .on_select({
                         let father = father.clone();
                         move |tag, _window, app| {
@@ -102,6 +136,11 @@ impl MediaPanel {
         let content: Vec<AnyElement> = match current {
             TabTag::Info => self.info.render().into_iter().collect(),
             TabTag::Transform => self.transform.render().into_iter().collect(),
+            TabTag::Raw => self
+                .raw
+                .as_ref()
+                .map(|raw| raw.render().into_iter().collect())
+                .unwrap_or_default(),
         };
         (Some(tab_bar), content)
     }

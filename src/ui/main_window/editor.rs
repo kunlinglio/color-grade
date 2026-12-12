@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{Context, EntityId, EventEmitter};
 
 use crate::diagnostics::TraceEvent;
-use crate::media::Media;
+use crate::media::{DecodeOptions, Media};
 use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
 use crate::render::MediaTransform;
 
@@ -40,6 +40,9 @@ impl Editor {
     pub fn get_transform(&self) -> MediaTransform {
         self.client.get_transform()
     }
+    pub fn get_decode_options(&self) -> DecodeOptions {
+        self.client.get_decode_options()
+    }
     /// Apply diff to workflow,
     /// returns if the diff validate
     pub fn update(
@@ -66,6 +69,11 @@ impl Editor {
     pub fn update_transform(&mut self, transform: MediaTransform) -> anyhow::Result<()> {
         let trace = TraceEvent::new("Transform Render");
         self.client.update_transform(transform, trace)?;
+        Ok(())
+    }
+    pub fn update_decode_options(&mut self, options: DecodeOptions) -> anyhow::Result<()> {
+        let trace = TraceEvent::new("Decode Options");
+        self.client.update_decode_options(options, trace)?;
         Ok(())
     }
     pub fn select_node(&mut self, id: Option<NodeId>, origin: EntityId, cx: &mut Context<Self>) {
