@@ -998,6 +998,7 @@ dependencies = [
  "heifer",
  "image",
  "lcms2",
+ "libm",
  "libraw-sys",
  "lru",
  "mimalloc",

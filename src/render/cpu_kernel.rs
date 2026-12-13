@@ -224,14 +224,11 @@ pub(super) fn apply_pointwise(
                     let (amount, inner_radius, softness, ratio) =
                         (*amount, *inner_radius, *softness, *ratio);
                     let ratio = ratio.max(1e-3);
-                    let a = half_w / ratio;
-                    let d_max = (a * a + half_h * half_h).sqrt();
+                    let d_max = (half_w / ratio).hypot(half_h);
                     let index = start_index + local_index;
                     let x = (index % width) as f32 + 0.5;
                     let y = (index / width) as f32 + 0.5;
-                    let dx = (x - half_w) / ratio;
-                    let dy = y - half_h;
-                    let d = (dx * dx + dy * dy).sqrt() / d_max;
+                    let d = ((x - half_w) / ratio).hypot(y - half_h) / d_max;
                     let end = inner_radius + softness.max(1e-4);
                     let t = smoothstep(inner_radius, end, d);
                     let factor = fast::exp2(-amount * t);
@@ -489,10 +486,9 @@ pub(super) fn waveform(from: &CPUFrame, width: usize, height: usize) -> Rendered
         render_frame(&buffer.rgba, false, &mut rendered.bgra, 0);
         return rendered;
     }
-    let denom = fast::ln(1.0 + max_density as f32);
     for (y, row) in density.chunks_exact(width).enumerate() {
         for (x, p) in row.iter().enumerate() {
-            let density = fast::ln(1.0 + *p as f32) / denom;
+            let density = (1.0 + *p as f32).ln() / (1.0 + max_density as f32).ln();
             let index = (y * width + x) * 4;
             buffer.rgba[index] = density;
             buffer.rgba[index + 1] = density;
@@ -532,7 +528,6 @@ pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> Rende
         render_frame(&buffer.rgba, false, &mut rendered.bgra, 0);
         return rendered;
     }
-    let denom = fast::ln(1.0 + max_density as f32);
     for (py, row) in density.chunks_exact(width).enumerate() {
         for (px, p) in row.iter().enumerate() {
             let cb = (px as f32 - center_x) / radius;
@@ -546,7 +541,7 @@ pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> Rende
             } else {
                 0.0
             };
-            let density = fast::ln(1.0 + *p as f32) / denom;
+            let density = (1.0 + *p as f32).ln() / (1.0 + max_density as f32).ln();
             let index = (py * width + px) * 4;
             buffer.rgba[index] = r * density * scale;
             buffer.rgba[index + 1] = g * density * scale;
