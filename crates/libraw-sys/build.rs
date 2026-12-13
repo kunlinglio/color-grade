@@ -98,7 +98,17 @@ fn main() {
         libraw_dir.display()
     );
 
-    let libraw_dir = libraw_dir.canonicalize().unwrap_or(libraw_dir);
+    let mut libraw_dir = libraw_dir.canonicalize().unwrap_or(libraw_dir);
+    #[cfg(windows)]
+    {
+        // `std::fs::canonicalize` returns a `\\?\` verbatim path on Windows,
+        // which MSVC's cl.exe cannot open. Strip the
+        // prefix so the compiler can find the sources.
+        let path = libraw_dir.to_string_lossy();
+        if let Some(stripped) = path.strip_prefix(r"\\?\") {
+            libraw_dir = PathBuf::from(stripped);
+        }
+    }
 
     println!("cargo:rerun-if-changed=src/shim.cpp");
     println!("cargo:rerun-if-changed={}", libraw_dir.display());
