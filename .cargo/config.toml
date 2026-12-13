@@ -1,7 +1,6 @@
 [env]
 OCIO_SOURCE_DIR = { value = "third_party/OpenColorIO", relative = true, force = true }
 CMAKE_EXPORT_COMPILE_COMMANDS = { value = "ON", force = true }
-CMAKE_TOOLCHAIN_FILE = { value = "cmake/ocio-toolchain.cmake", relative = true, force = true }
 
 [build]
 rustflags = ["-C", "target-cpu=native"]

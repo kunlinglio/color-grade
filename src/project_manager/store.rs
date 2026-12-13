@@ -3,11 +3,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags, params};
+use uuid::Uuid;
+
+use crate::project::ProjectSummary;
 
 pub(super) struct ProjectRecord {
-    pub(super) id: i64,
+    pub(super) uuid: Uuid,
     pub(super) path: PathBuf,
-    pub(super) cached_name: String,
+    pub(super) name: String,
     /// UNIX Timestamp in ms
     pub(super) created_at: i64,
     /// UNIX Timestamp in ms
@@ -48,7 +51,8 @@ impl ProjectsStore {
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS projects (
                     id             INTEGER PRIMARY KEY,
-                    path           TEXT NOT NULL UNIQUE,
+                    uuid           BLOB NOT NULL UNIQUE CHECK (length(uuid) = 16),
+                    path           TEXT NOT NULL,
                     name           TEXT NOT NULL,
                     created_at     INTEGER NOT NULL,
                     last_opened_at INTEGER NOT NULL,
@@ -61,23 +65,25 @@ impl ProjectsStore {
     pub(super) fn open_or_create_project(
         &mut self,
         path: &Path,
-        default_name: &str,
+        summary: &ProjectSummary,
     ) -> anyhow::Result<ProjectRecord> {
         let now = chrono::Utc::now().timestamp_millis();
         let path = path.to_str().context("project path is not valid UTF-8")?;
 
         let record = self.conn.query_row(
-            "INSERT INTO projects (path, name, created_at, last_opened_at, cover_thumb)
-            VALUES (?1, ?2, ?3, ?3, NULL)
-            ON CONFLICT(path) DO UPDATE SET
+            "INSERT INTO projects (uuid, path, name, created_at, last_opened_at, cover_thumb)
+            VALUES (?1, ?2, ?3, ?4, ?5, NULL)
+            ON CONFLICT(uuid) DO UPDATE SET
+                path           = excluded.path,
+                name           = excluded.name,
                 last_opened_at = excluded.last_opened_at
-            RETURNING id, path, name, created_at, last_opened_at, cover_thumb",
-            params![path, default_name, now],
+            RETURNING uuid, path, name, created_at, last_opened_at, cover_thumb",
+            params![summary.uuid, path, summary.name, summary.created_at, now],
             |row| {
                 Ok(ProjectRecord {
-                    id: row.get(0)?,
+                    uuid: row.get(0)?,
                     path: PathBuf::from(row.get::<_, String>(1)?),
-                    cached_name: row.get(2)?,
+                    name: row.get(2)?,
                     created_at: row.get(3)?,
                     opened_at: row.get(4)?,
                     cover_thumb: row.get(5)?,
@@ -89,16 +95,16 @@ impl ProjectsStore {
 
     pub(super) fn list_projects(&self) -> anyhow::Result<Vec<ProjectRecord>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, path, name, created_at, last_opened_at, cover_thumb
+            "SELECT uuid, path, name, created_at, last_opened_at, cover_thumb
             FROM projects
             ORDER BY last_opened_at DESC, id DESC",
         )?;
 
         let rows = stmt.query_map([], |row| {
             Ok(ProjectRecord {
-                id: row.get(0)?,
+                uuid: row.get(0)?,
                 path: PathBuf::from(row.get::<_, String>(1)?),
-                cached_name: row.get(2)?,
+                name: row.get(2)?,
                 created_at: row.get(3)?,
                 opened_at: row.get(4)?,
                 cover_thumb: row.get(5)?,
@@ -107,5 +113,36 @@ impl ProjectsStore {
 
         let projects = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(projects)
+    }
+
+    pub(super) fn update_basic_info(
+        &mut self,
+        on: &Uuid,
+        name: Option<&str>,
+        created_at: Option<i64>,
+    ) -> anyhow::Result<()> {
+        if let Some(name) = name {
+            let changed = self.conn.execute(
+                "UPDATE projects
+                SET name = ?1
+                WHERE uuid = ?2",
+                params![name, *on],
+            )?;
+            if changed != 1 {
+                anyhow::bail!("Failed to found record to update")
+            }
+        }
+        if let Some(created_at) = created_at {
+            let changed = self.conn.execute(
+                "UPDATE projects
+                SET created_at = ?1
+                WHERE uuid = ?2",
+                params![created_at, *on],
+            )?;
+            if changed != 1 {
+                anyhow::bail!("Failed to found record to update")
+            }
+        }
+        Ok(())
     }
 }

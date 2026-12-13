@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
+use anyhow::Context;
 use futures::FutureExt;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
@@ -16,8 +17,9 @@ use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
 
-use super::OpenProgress;
 use super::session::Session;
+use super::store::ProjectStore;
+use super::{OpenProgress, ProjectSummary};
 
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
@@ -26,6 +28,7 @@ pub struct ProjectRuntime {
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
     render_backend: Arc<dyn RenderBackend>,
+    store: ProjectStore,
 
     // Services
     media_manager: MediaManager,
@@ -36,21 +39,29 @@ impl ProjectRuntime {
     pub fn new(
         project_path: PathBuf,
         thread_pool: Arc<ThreadPool>,
-    ) -> (
+    ) -> anyhow::Result<(
         ProjectRuntimeThread,
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
-    ) {
+        ProjectSummary,
+    )> {
+        let default_name = project_path.file_name().map_or_else(
+            || "New Project".to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
         let render_backend = render::new_backend(thread_pool.clone());
         let media_manager = MediaManager::new(project_path.clone(), thread_pool.clone());
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
+        let (name, project_store) = ProjectStore::open_or_create(&project_path, &default_name)
+            .context("Failed to create or open project db")?;
         let mut this = ProjectRuntime {
             opened: None,
             media_manager,
             thumbnail_manager,
             thread_pool,
             render_backend,
+            store: project_store,
         };
         // subscribe
         let media_sub = this.media_manager.subscribe();
@@ -70,7 +81,7 @@ impl ProjectRuntime {
                 }
             })
             .expect("Create thread failed!");
-        (
+        Ok((
             ProjectRuntimeThread {
                 handler,
                 quit_sender: quit_tx,
@@ -78,7 +89,8 @@ impl ProjectRuntime {
             ProjectRuntimeHandler { cmd_sender: cmd_tx },
             media_sub,
             thumb_client,
-        )
+            name,
+        ))
     }
 
     fn main_loop(

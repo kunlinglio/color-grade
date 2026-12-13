@@ -10,13 +10,41 @@ use futures::FutureExt;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use rayon::ThreadPool;
+use uuid::Uuid;
 
 use crate::media::MediaSubscription;
-use crate::project::ProjectRuntimeHandler;
 use crate::project::{ProjectRuntime, ProjectRuntimeThread};
+use crate::project::{ProjectRuntimeHandler, ProjectSummary};
 use crate::thumbnail::ThumbnailManagerClient;
 
 use self::store::ProjectsStore;
+
+pub struct ProjectEntry {
+    pub uuid: Uuid,
+    pub state: ProjectEntryState,
+    pub name: String,
+    /// UNIX Timestamp in ms
+    pub created_at: i64,
+    /// UNIX Timestamp in ms
+    pub opened_at: i64,
+    pub cover_thumb: Option<Vec<u8>>,
+}
+
+pub enum ProjectEntryState {
+    Opened {
+        path: PathBuf,
+    },
+    Available {
+        path: PathBuf,
+    },
+    Disconnected {
+        known_path: PathBuf,
+    },
+    Error {
+        known_path: PathBuf,
+        reason: anyhow::Error,
+    },
+}
 
 pub struct ProjectManager {
     /// Project path -> project runtime.
@@ -94,6 +122,7 @@ impl ProjectManager {
                 }
             }
             Command::CloseProject { path } => self.close_project(&path),
+            Command::ListProject { tx } => self.list_projects(tx),
         }
     }
 
@@ -119,17 +148,15 @@ impl ProjectManager {
             anyhow::bail!("Project {} already opened", path.display());
         }
         // record to db
-        let default_name = path.file_name().map_or_else(
-            || "New Project".to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let record = self.store.open_or_create_project(&path, &default_name)?;
-
-        let (thread, handler, media_sub, thumb_client) =
-            ProjectRuntime::new(path.clone(), thread_pool);
+        let (thread, handler, media_sub, thumb_client, summary) =
+            ProjectRuntime::new(path.clone(), thread_pool).with_context(|| {
+                format!("Failed to create project runtime on {}", path.display())
+            })?;
+        let _ = self.store.open_or_create_project(&path, &summary)?;
+        // the name will sync to project manager db later, so we do not need to write back here
         self.opened
             .insert(path.to_string_lossy().into_owned(), thread);
-        Ok((path, record.cached_name, handler, media_sub, thumb_client))
+        Ok((path, summary.name, handler, media_sub, thumb_client))
     }
 
     fn close_project(&mut self, path: &Path) {
@@ -138,6 +165,72 @@ impl ProjectManager {
             .remove(&path.to_string_lossy().into_owned())
             .expect("Closing a project that is not opened");
         rt.quit();
+    }
+
+    fn list_projects(&mut self, tx: async_channel::Sender<ProjectEntry>) {
+        let in_dbs = self
+            .store
+            .list_projects()
+            .expect("Failed to get project entries");
+        for entry in in_dbs {
+            let path = entry.path;
+            match ProjectSummary::detect(&path) {
+                Ok(Some(summary)) if summary.uuid == entry.uuid => {
+                    self.store
+                        .update_basic_info(
+                            &summary.uuid,
+                            Some(&summary.name),
+                            Some(summary.created_at),
+                        )
+                        .expect("Failed to sync project record");
+                    if self
+                        .opened
+                        .contains_key(&path.to_string_lossy().into_owned())
+                    {
+                        let _ = tx.try_send(ProjectEntry {
+                            uuid: summary.uuid,
+                            state: ProjectEntryState::Opened { path },
+                            name: summary.name,
+                            created_at: summary.created_at,
+                            opened_at: entry.opened_at,
+                            cover_thumb: entry.cover_thumb,
+                        });
+                    } else {
+                        let _ = tx.try_send(ProjectEntry {
+                            uuid: summary.uuid,
+                            state: ProjectEntryState::Available { path },
+                            name: summary.name,
+                            created_at: summary.created_at,
+                            opened_at: entry.opened_at,
+                            cover_thumb: entry.cover_thumb,
+                        });
+                    }
+                }
+                Ok(Some(_)) | Ok(None) => {
+                    let _ = tx.try_send(ProjectEntry {
+                        uuid: entry.uuid,
+                        state: ProjectEntryState::Disconnected { known_path: path },
+                        name: entry.name,
+                        created_at: entry.created_at,
+                        opened_at: entry.opened_at,
+                        cover_thumb: entry.cover_thumb,
+                    });
+                }
+                Err(e) => {
+                    let _ = tx.try_send(ProjectEntry {
+                        uuid: entry.uuid,
+                        state: ProjectEntryState::Error {
+                            known_path: path,
+                            reason: e,
+                        },
+                        name: entry.name,
+                        created_at: entry.created_at,
+                        opened_at: entry.opened_at,
+                        cover_thumb: entry.cover_thumb,
+                    });
+                }
+            };
+        }
     }
 }
 
@@ -190,7 +283,19 @@ impl ProjectManagerHandler {
         }
     }
 
+    pub fn list_projects(&self) -> async_channel::Receiver<ProjectEntry> {
+        let (tx, rx) = async_channel::unbounded();
+        self.cmd_sender
+            .unbounded_send(Command::ListProject { tx })
+            .expect("Project Manager thread should not quit");
+        rx
+    }
+
     pub fn shutdown(&mut self) {
+        self.quit_thread();
+    }
+
+    fn quit_thread(&mut self) {
         if let Some(quit_sender) = self.quit_sender.take() {
             let _ = quit_sender.send(());
         }
@@ -199,6 +304,12 @@ impl ProjectManagerHandler {
                 error!("Project Manager thread panicked!");
             }
         }
+    }
+}
+
+impl Drop for ProjectManagerHandler {
+    fn drop(&mut self) {
+        self.quit_thread();
     }
 }
 
@@ -218,5 +329,8 @@ enum Command {
     },
     CloseProject {
         path: PathBuf,
+    },
+    ListProject {
+        tx: async_channel::Sender<ProjectEntry>,
     },
 }
