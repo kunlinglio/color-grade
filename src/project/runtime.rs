@@ -130,6 +130,7 @@ impl ProjectRuntime {
                     trace,
                     progress,
                 ) else {
+                    // FIXME: Popup an error dialog
                     error!("Failed to open media at {}", from.path.display());
                     todo!("Handle media open failed");
                 };

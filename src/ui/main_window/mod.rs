@@ -46,6 +46,7 @@ pub struct MainWindow {
 impl MainWindow {
     fn new(
         cx: &mut Context<Self>,
+        title: String,
         runtime: ProjectRuntimeHandler,
         project_path: PathBuf,
         media_sub: MediaSubscription,
@@ -80,12 +81,6 @@ impl MainWindow {
             }
         });
 
-        let title = path
-            .clone()
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or("Unknown Project".to_string());
-
         let weak_this = cx.weak_entity();
 
         let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
@@ -111,6 +106,7 @@ impl MainWindow {
         app: &mut App,
         runtime: ProjectRuntimeHandler,
         project_path: PathBuf,
+        title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
     ) {
@@ -136,8 +132,9 @@ impl MainWindow {
             ..Default::default()
         };
         gpui_kit::open_window(options, app, |_window, app| {
-            let main_window_handler =
-                app.new(|cx| MainWindow::new(cx, runtime, project_path, media_sub, thumb_client));
+            let main_window_handler = app.new(|cx| {
+                MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client)
+            });
             main_window_handler
         })
         .expect("Failed to open MainWindow");

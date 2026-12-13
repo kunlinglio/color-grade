@@ -54,7 +54,14 @@ impl ProjectManagerWindow {
 
                 cx.update(|app| {
                     ColorGradeApp::update_global(app, |cg_app, app| {
-                        cg_app.open_project(project_path, app);
+                        if let Err(e) = cg_app.open_project(project_path.clone(), app) {
+                            error!(
+                                "Failed to open project at {}: {e:#}",
+                                project_path.display(),
+                            );
+                            // FIXME: Pop an error dialog to user
+                            todo!("Handle project open failed");
+                        }
                     });
                 });
             })

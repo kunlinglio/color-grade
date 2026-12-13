@@ -1,6 +1,8 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use anyhow::Context;
 use gpui_kit::*;
 use rayon::ThreadPool;
 
@@ -18,9 +20,7 @@ pub struct ColorGradeApp {
 }
 
 impl ColorGradeApp {
-    pub fn new(startup_project: Option<PathBuf>) -> Self {
-        heifer::image_crate::register_image_decoder_hooks()
-            .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
+    pub fn new(global_store_root: &Path, startup_project: Option<PathBuf>) -> anyhow::Result<Self> {
         settings::init_settings();
         let thread_pool_builder = rayon::ThreadPoolBuilder::new()
             .num_threads(std::thread::available_parallelism().unwrap().get())
@@ -58,11 +58,12 @@ impl ColorGradeApp {
             },
             env!("CARGO_PKG_VERSION")
         );
-        ColorGradeApp {
+        fs::create_dir_all(global_store_root).unwrap();
+        Ok(ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
-            project_manager: ProjectManager::new(),
+            project_manager: ProjectManager::new(global_store_root)?,
             startup_project,
-        }
+        })
     }
 
     pub fn run(self) {
@@ -85,7 +86,12 @@ impl ColorGradeApp {
 
                 ColorGradeApp::update_global(app, |cg_app, app| {
                     match &cg_app.startup_project.take() {
-                        Some(project_path) => cg_app.open_project(project_path.clone(), app),
+                        Some(project_path) => {
+                            if let Err(e) = cg_app.open_project(project_path.clone(), app) {
+                                error!("Failed to open project from args {e:#}");
+                                cg_app.open_project_manager(app);
+                            };
+                        }
                         None => {
                             cg_app.open_project_manager(app);
                         }
@@ -103,15 +109,16 @@ impl ColorGradeApp {
         ProjectManagerWindow::open(app).expect("Failed to open Project Manager Window");
     }
 
-    pub fn open_project(&mut self, path: PathBuf, app: &mut App) {
-        let project_res = self
+    pub fn open_project(&mut self, path: PathBuf, app: &mut App) -> anyhow::Result<()> {
+        let path = path
+            .canonicalize()
+            .with_context(|| format!("Project path {} contains illegal char", path.display()))?;
+        let (project_handler, media_sub, thumb_client, title) = self
             .project_manager
-            .open_project(path.clone(), self.thread_pool.clone());
-        if let Ok((project_handler, media_sub, thumb_client)) = project_res {
-            MainWindow::open(app, project_handler, path, media_sub, thumb_client);
-        } else {
-            error!("Failed to open project!")
-        }
+            .open_project(path.clone(), self.thread_pool.clone())
+            .with_context(|| format!("Failed to open project from {}", path.display()))?;
+        MainWindow::open(app, project_handler, path, title, media_sub, thumb_client);
+        Ok(())
     }
 
     pub fn close_project(&mut self, path: &Path) {

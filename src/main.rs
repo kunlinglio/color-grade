@@ -36,6 +36,11 @@ fn main() {
     }
     logger::init(logger::LogLevel::Debug);
     logger::add_file_sink(format!("{}.log", chrono::Local::now().format("%Y-%m-%d"))).unwrap();
-    let cg_app = ColorGradeApp::new(args.project);
+    heifer::image_crate::register_image_decoder_hooks()
+        .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
+    // FIXME: Use real os APP_DATA path
+    let global_store_at = PathBuf::from("./global_store");
+    let cg_app = ColorGradeApp::new(&global_store_at, args.project)
+        .expect("Failed to create ColorGrade APP");
     cg_app.run();
 }
