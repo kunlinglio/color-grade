@@ -20,7 +20,7 @@ use super::media_type::Media;
 pub struct MediaManager {
     // Handlers for notify
     _watcher: Debouncer<RecommendedWatcher, RecommendedCache>,
-    watch_rx: async_channel::Receiver<DebouncedEvent>,
+    watch_rx: async_channel::Receiver<Vec<DebouncedEvent>>,
 
     scan_task: OneFlight<ScanTrigger, ()>,
     scan_rx: async_channel::Receiver<ScanOutput>,
@@ -57,9 +57,7 @@ impl MediaManager {
             None,
             move |res: DebounceEventResult| match res {
                 Ok(events) => {
-                    for e in events {
-                        let _ = watch_tx.try_send(e);
-                    }
+                    let _ = watch_tx.try_send(events);
                 }
                 Err(errors) => {
                     for e in errors {
@@ -136,49 +134,76 @@ impl MediaManager {
             ..
         } = self;
         futures::select! {
-            watch_event = watch_rx.recv().fuse() => {
-            let Ok(watch_event) = watch_event else { return };
-            if watch_event.event.need_rescan() {
-                scan_task.submit(ScanTrigger::All);
-                return;
+            watch_batch = watch_rx.recv().fuse() => {
+                let Ok(batch) = watch_batch else { return };
+                for trigger in Self::batch_triggers(batch) {
+                    scan_task.submit(trigger);
+                }
             }
+            output = scan_rx.recv().fuse() => {
+                let Ok(output) = output else { return };
+                Self::apply(media, output, |event| {
+                    for tx in ui_tx.iter() {
+                        let _ = tx.unbounded_send(event.clone());
+                    }
+                });
+            }
+        }
+    }
 
-            let kind = watch_event.event.kind;
-            let paths = watch_event.event.paths;
-            let mut triggers = Vec::new();
+    fn batch_triggers(batch: Vec<DebouncedEvent>) -> Vec<ScanTrigger> {
+        if batch
+            .iter()
+            .any(|e| e.event.need_rescan() || matches!(&e.event.kind, EventKind::Any))
+        {
+            return vec![ScanTrigger::All];
+        }
 
-            match kind {
+        let mut rescans = HashSet::new();
+        let mut removes = HashSet::new();
+        for e in batch {
+            match e.event.kind {
                 EventKind::Access(_) | EventKind::Other => {}
-                EventKind::Any => triggers.push(ScanTrigger::All),
-                EventKind::Create(_) => triggers.push(ScanTrigger::Rescan(paths)),
-                EventKind::Remove(_) => triggers.push(ScanTrigger::Remove(paths)),
+                EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
+                    rescans.extend(e.event.paths);
+                }
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
+                    removes.extend(e.event.paths);
+                }
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both))
+                    if e.event.paths.len() == 2 =>
+                {
+                    removes.insert(e.event.paths[0].clone());
+                    rescans.insert(e.event.paths[1].clone());
+                }
                 EventKind::Modify(ModifyKind::Metadata(_)) => {}
-                EventKind::Modify(ModifyKind::Name(RenameMode::Both)) if paths.len() == 2 => {
-                    triggers.push(ScanTrigger::Remove(vec![paths[0].clone()]));
-                    triggers.push(ScanTrigger::Rescan(vec![paths[1].clone()]));
-                }
-                EventKind::Modify(ModifyKind::Name(RenameMode::From)) => {
-                    triggers.push(ScanTrigger::Remove(paths))
-                }
-                EventKind::Modify(ModifyKind::Name(RenameMode::To)) => {
-                    triggers.push(ScanTrigger::Rescan(paths))
-                }
-                EventKind::Modify(_) => triggers.push(ScanTrigger::Rescan(paths)),
+                EventKind::Modify(_) => rescans.extend(e.event.paths),
+                EventKind::Any => unreachable!("rescan events are handled above"),
             }
+        }
 
-            for trigger in triggers {
-                scan_task.submit(trigger);
+        let mut forgotten = Vec::new();
+        for removed in removes {
+            match fs::symlink_metadata(&removed) {
+                Err(_) => forgotten.push(removed),
+                Ok(meta) if !meta.is_dir() => {
+                    rescans.insert(removed);
+                }
+                Ok(_) => {
+                    forgotten.push(removed.clone());
+                    rescans.insert(removed);
+                }
             }
         }
-        output = scan_rx.recv().fuse() => {
-            let Ok(output) = output else { return };
-            Self::apply(media, output, |event| {
-                for tx in ui_tx.iter() {
-                    let _ = tx.unbounded_send(event.clone());
-                }
-            });
+
+        let mut triggers = Vec::new();
+        if !forgotten.is_empty() {
+            triggers.push(ScanTrigger::Remove(forgotten));
         }
+        if !rescans.is_empty() {
+            triggers.push(ScanTrigger::Rescan(rescans.into_iter().collect()));
         }
+        triggers
     }
 
     fn apply(
