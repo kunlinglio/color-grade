@@ -1,19 +1,21 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
 use futures::FutureExt;
 use futures::channel::mpsc;
 use rayon::ThreadPool;
+use serde::{Deserialize, Serialize};
 
 use crate::diagnostics::TraceEvent;
-use crate::media::{DecodeOptions, DecodedImage, Media};
+use crate::media::{DecodedImage, Media, RawDecodeOptions};
 use crate::render::{
     BackendFrame, MediaTransform, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
 };
 use crate::task::{OneFlight, OneFlightReceiver};
 
 use super::open_progress::OpenStage;
-use super::{OpenProgress, Workflow, WorkflowDiff};
+use super::{OpenProgress, Workflow, WorkflowDiff, WorkflowSnapshot};
 
 type PrepareRequest = (
     MediaTransform,
@@ -33,7 +35,7 @@ pub(super) struct Session {
     media: Arc<Media>,
     transform: MediaTransform,
     /// Options currently applied to `decoded`.
-    decode_options: DecodeOptions,
+    decode_options: Option<RawDecodeOptions>,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
 
@@ -74,9 +76,38 @@ pub(super) struct Session {
     pending_scope_trace: Option<TraceEvent>,
 }
 
+/// The persisted part of a [`Session`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SessionSnapshot {
+    pub transform: MediaTransform,
+    pub decode: Option<RawDecodeOptions>,
+    pub workflow: WorkflowSnapshot,
+}
+
+impl Default for SessionSnapshot {
+    fn default() -> Self {
+        Self {
+            transform: MediaTransform::default(),
+            decode: None,
+            workflow: Workflow::default().snapshot(),
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn snapshot(&self) -> SessionSnapshot {
+        SessionSnapshot {
+            transform: self.transform,
+            decode: self.decode_options,
+            workflow: self.workflow.snapshot(),
+        }
+    }
+}
+
 impl Session {
     pub fn new(
-        from: Arc<Media>,
+        media: Arc<Media>,
+        from: SessionSnapshot,
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
@@ -87,11 +118,22 @@ impl Session {
         async_channel::Receiver<(ScopeGraph, TraceEvent)>,
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
+        let SessionSnapshot {
+            transform,
+            decode,
+            workflow,
+        } = from;
+        let workflow = Workflow::from_snapshot(workflow)?;
+
         progress.begin(OpenStage::Decoding, 1);
-        let decode_options = DecodeOptions::default();
+        let decode_options = if media.is_raw() {
+            Some(decode.unwrap_or_default())
+        } else {
+            None
+        };
         let decoded = Arc::new(
-            DecodedImage::decode_from(&from, decode_options).with_context(|| {
-                format!("Failed to create Session from {}", from.path.display())
+            DecodedImage::decode_from(&media, decode_options).with_context(|| {
+                format!("Failed to create Session from {}", media.path.display())
             })?,
         );
         progress.tick();
@@ -102,7 +144,6 @@ impl Session {
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
         // prepare service
-        let transform = MediaTransform::default();
         let (prepare_service, prepare_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let backend = render_backend.clone();
             move |(transform, mut trace, progress, decoded): PrepareRequest| -> PrepareResult {
@@ -145,10 +186,9 @@ impl Session {
         let (scope_tx, scope_rx) = async_channel::bounded(1);
         let (monitor_tx, monitor_rx) = async_channel::bounded(1);
 
-        let workflow = Workflow::default();
         let session = Session {
             cmd_rx,
-            media: from,
+            media,
             workflow: workflow.clone(),
             transform,
             decode_options,
@@ -252,8 +292,7 @@ impl Session {
                         if options == *decode_options {
                             return;
                         }
-                        trace.set_param("demosaic", format!("{:?}", options.demosaic));
-                        trace.set_param("highlight", format!("{:?}", options.highlight));
+                        trace.set_param("decode", format!("{:?}", options));
                         match DecodedImage::decode_from(media, options) {
                             Ok(new_decoded) => {
                                 trace.mark("Decode Image");
@@ -276,6 +315,10 @@ impl Session {
                         mut trace,
                     } => {
                         trace.mark("Queue in Session channel");
+                        if new_media.kind != media.kind {
+                            *decode_options =
+                                new_media.is_raw().then(RawDecodeOptions::default);
+                        }
                         match DecodedImage::decode_from(&new_media, *decode_options) {
                             Ok(new_decoded) => {
                                 trace.mark("Decode Image");
@@ -378,6 +421,10 @@ impl Session {
             }
         }
     }
+
+    pub fn path(&self) -> &Path {
+        &self.media.path
+    }
 }
 
 pub struct SessionClient {
@@ -393,7 +440,7 @@ pub struct SessionClient {
     /// A copy of the input transform, kept in sync with Session.
     transform: MediaTransform,
     /// A copy of the RAW decode options, kept in sync with Session.
-    decode_options: DecodeOptions,
+    decode_options: Option<RawDecodeOptions>,
 }
 
 impl SessionClient {
@@ -405,13 +452,13 @@ impl SessionClient {
         self.transform
     }
 
-    pub fn get_decode_options(&self) -> DecodeOptions {
+    pub fn get_decode_options(&self) -> Option<RawDecodeOptions> {
         self.decode_options
     }
 
     pub fn update_decode_options(
         &mut self,
-        options: DecodeOptions,
+        options: Option<RawDecodeOptions>,
         mut trace: TraceEvent,
     ) -> anyhow::Result<()> {
         if options == self.decode_options {
@@ -502,7 +549,7 @@ enum Command {
         trace: TraceEvent,
     },
     UpdateDecodeOptions {
-        options: DecodeOptions,
+        options: Option<RawDecodeOptions>,
         trace: TraceEvent,
     },
     /// The media on disk has changed, reload it

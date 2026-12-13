@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Context;
+use serde::{Deserialize, Serialize};
 use struct_patch::Patch;
 
 use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
@@ -42,7 +43,8 @@ impl NodeIdAlloc {
 /// Thd source of node.
 /// We don't need any edge struct since all node has only one output.
 /// We can indicates edges by store the node's source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Source {
     /// From the input of current workflow
     Input,
@@ -57,7 +59,7 @@ pub enum EdgeTarget {
     Output,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Node {
     pub node_id: NodeId,
     pub kind: NodeKind,
@@ -66,7 +68,8 @@ pub struct Node {
 
 /// We allowed a node without any input.
 /// Maybe user just haven't connect anything on it after create it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     /// A noremal process node with 1 input and 1 output
     Normal {
@@ -90,7 +93,8 @@ pub enum NodeKind {
 
 /// Since there are too many field under [`NodeKind::Normal`], we add this struct
 /// to put them together.
-#[derive(Clone, Debug, Patch)]
+#[derive(Clone, Debug, Patch, Serialize, Deserialize)]
+#[serde(default)]
 #[patch(name = "NormalNodeAttrDiff", attribute(derive(Clone, Debug, Default)))]
 pub struct NormalNodeAttr {
     // Basic Attrs
@@ -197,7 +201,8 @@ impl NormalNodeAttr {
     }
 }
 
-#[derive(Clone, Debug, Copy, Default)]
+#[derive(Clone, Debug, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MergeNodeKind {
     /// Normal layer blend, just like ps.
     LayerBlend(BlendMode),
@@ -206,7 +211,8 @@ pub enum MergeNodeKind {
     Mixer,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GeneratorNodeKind {
     /// A flat color. The color is display-referred sRGB with straight alpha.
     Solid { color: [u8; 4] },
@@ -674,6 +680,47 @@ impl Workflow {
             return None;
         }
         Some(self.graph.ancestors_of(output))
+    }
+}
+
+/// Serializable form of [`Workflow`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WorkflowSnapshot {
+    pub nodes: Vec<Node>,
+    pub output: Option<Source>,
+    pub next_node_id: NodeId,
+}
+
+impl Workflow {
+    pub fn snapshot(&self) -> WorkflowSnapshot {
+        WorkflowSnapshot {
+            nodes: self.nodes.clone(),
+            output: self.output,
+            next_node_id: self.allocator.counter,
+        }
+    }
+
+    pub fn from_snapshot(snapshot: WorkflowSnapshot) -> anyhow::Result<Self> {
+        let WorkflowSnapshot {
+            nodes,
+            output,
+            next_node_id,
+        } = snapshot;
+
+        anyhow::ensure!(
+            nodes.iter().all(|node| node.node_id < next_node_id),
+            "workflow snapshot allocator counter {next_node_id} would reuse existing node ids"
+        );
+
+        let graph = WorkflowGraph::build(&nodes)?;
+        Ok(Self {
+            nodes,
+            output,
+            allocator: NodeIdAlloc {
+                counter: next_node_id,
+            },
+            graph,
+        })
     }
 }
 

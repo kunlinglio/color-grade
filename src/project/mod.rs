@@ -6,9 +6,9 @@ mod store;
 mod workflow;
 pub use open_progress::{OpenProgress, OpenStage};
 pub use runtime::{ProjectRuntime, ProjectRuntimeHandler, ProjectRuntimeThread};
-pub use session::SessionClient;
+pub use session::{SessionClient, SessionSnapshot};
 pub use store::ProjectSummary;
 pub use workflow::{
     EdgeTarget, GeneratorNodeKind, MergeNodeKind, Node, NodeId, NodeKind, NormalNodeAttr,
-    NormalNodeAttrDiff, Source, Workflow, WorkflowDiff, WorkflowTopoDiff,
+    NormalNodeAttrDiff, Source, Workflow, WorkflowDiff, WorkflowSnapshot, WorkflowTopoDiff,
 };

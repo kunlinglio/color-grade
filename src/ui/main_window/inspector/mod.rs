@@ -14,7 +14,7 @@ use media_info::MediaPanel;
 use merge::MergePanel;
 use normal::NormalPanel;
 
-use crate::media::{DecodeOptions, Media};
+use crate::media::{Media, RawDecodeOptions};
 use crate::project::{NodeId, NodeKind, NormalNodeAttr, WorkflowDiff};
 use crate::render::MediaTransform;
 use crate::ui::components::{ScrollArea, SliderRange, SliderWithField, Text};
@@ -137,7 +137,7 @@ impl Panel {
         &mut self,
         media: Arc<Media>,
         transform: MediaTransform,
-        decode_options: DecodeOptions,
+        decode_options: Option<RawDecodeOptions>,
         window: &mut Window,
         cx: &mut Context<Inspector>,
     ) {
@@ -158,7 +158,7 @@ impl Panel {
         father: WeakEntity<Inspector>,
         normal_attr: Option<NormalNodeAttr>,
         transform: MediaTransform,
-        decode_options: DecodeOptions,
+        decode_options: Option<RawDecodeOptions>,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         match self {
             Panel::MediaInfo(panel) => panel.render(father, transform, decode_options),

@@ -1,6 +1,8 @@
+use serde::{Deserialize, Serialize};
 use strum::EnumIter;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, EnumIter)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, EnumIter, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rotation {
     #[default]
     None,
@@ -20,7 +22,7 @@ impl Rotation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct CropRect {
     pub x: u32,
     pub y: u32,
@@ -47,7 +49,7 @@ impl CropRect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MediaTransform {
     // NOTE: Crop goes before rotation
     pub crop: Option<CropRect>,

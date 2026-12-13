@@ -2,10 +2,13 @@ use std::fs;
 use std::path::Path;
 
 use anyhow::Context;
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
 
+use super::SessionSnapshot;
+
 const PROJECT_STORE_VERSION: i32 = 0;
+const SESSION_PAYLOAD_VERSION: i32 = 0;
 
 pub(super) struct ProjectStore {
     conn: Connection,
@@ -38,6 +41,58 @@ impl ProjectStore {
         Ok((summary, Self { conn }))
     }
 
+    pub(super) fn save_session(
+        &mut self,
+        rel_path: &Path,
+        session: &SessionSnapshot,
+    ) -> anyhow::Result<()> {
+        assert!(rel_path.is_relative());
+        let now = chrono::Utc::now().timestamp_millis();
+        let tranx = self.conn.transaction()?;
+        tranx.execute(
+            "
+            INSERT INTO sessions (rel_path, payload, payload_version, updated_at)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(rel_path) DO UPDATE SET
+                payload         = excluded.payload,
+                payload_version = excluded.payload_version,
+                updated_at      = excluded.updated_at
+            ",
+            params![
+                rel_path.to_str().expect("failed to convert path to str"),
+                serde_json::to_string(session).expect("Serialize should not failed"),
+                SESSION_PAYLOAD_VERSION,
+                now,
+            ],
+        )?;
+        tranx.commit()?;
+        Ok(())
+    }
+
+    /// Read a session snapshot from db, if not exists, create a new one.
+    pub(super) fn recover_session(&mut self, rel_path: &Path) -> anyhow::Result<SessionSnapshot> {
+        assert!(rel_path.is_relative());
+        let tranx = self.conn.transaction()?;
+        let row = tranx
+            .query_row(
+                "SELECT payload, payload_version FROM sessions WHERE rel_path = ?1",
+                params![rel_path.to_str().unwrap()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)),
+            )
+            .optional()?;
+
+        let snapshot = match row {
+            None => SessionSnapshot::default(),
+            Some((payload, version)) => {
+                // TODO: Handle migrate
+                assert_eq!(version, SESSION_PAYLOAD_VERSION);
+                serde_json::from_str(&payload)?
+            }
+        };
+        tranx.commit()?;
+        Ok(snapshot)
+    }
+
     fn init_schema(conn: &Connection) -> anyhow::Result<()> {
         conn.execute_batch(
             // A table with only one record to store the basic information for this project
@@ -48,6 +103,15 @@ impl ProjectStore {
                 created_at     INTEGER NOT NULL,
                 version        INTEGER NOT NULL
                 );",
+        )
+        .context("failed to initialize project manager database schema")?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS sessions (
+                rel_path        TEXT NOT NULL PRIMARY KEY,
+                payload         TEXT NOT NULL CHECK (json_valid(payload)),
+                payload_version INTEGER NOT NULL DEFAULT 1,
+                updated_at      INTEGER NOT NULL
+            ) STRICT;",
         )
         .context("failed to initialize project manager database schema")
     }

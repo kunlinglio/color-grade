@@ -7,7 +7,7 @@ use image::{DynamicImage, ImageBuffer, ImageDecoder, Rgba};
 use crate::math::linalg;
 
 use super::media_type::MediaKind;
-use super::raw::DecodeOptions;
+use super::raw::RawDecodeOptions;
 use super::{Media, raw};
 
 /// A decoded image for cache and transferring.
@@ -21,11 +21,14 @@ pub struct DecodedImage {
 }
 
 impl DecodedImage {
-    pub fn decode_from(media: &Arc<Media>, options: DecodeOptions) -> anyhow::Result<Self> {
+    pub fn decode_from(
+        media: &Arc<Media>,
+        options: Option<RawDecodeOptions>,
+    ) -> anyhow::Result<Self> {
         let path = &media.path;
         match media.kind {
             MediaKind::Compressed(..) => Self::decode_compressed(path, None),
-            MediaKind::Raw { .. } => raw::decode(path, options),
+            MediaKind::Raw { .. } => raw::decode(path, options.unwrap_or_default()),
         }
     }
 
@@ -42,7 +45,7 @@ impl DecodedImage {
             MediaKind::Raw { .. } => {
                 let full = raw::decode(
                     path,
-                    DecodeOptions {
+                    RawDecodeOptions {
                         half_size: true,
                         ..Default::default()
                     },

@@ -2,6 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use anyhow::Context;
+use serde::{Deserialize, Serialize};
 use strum::EnumIter;
 
 /// Render List is an important IR (Intermediate Representation) in render pipeline.
@@ -56,7 +57,8 @@ impl fmt::Display for Slot {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BlendMode {
     /// Put fg above bg
     #[default]

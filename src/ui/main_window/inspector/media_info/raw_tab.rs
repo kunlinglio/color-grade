@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use crate::media::{DecodeOptions, DemosaicMode, FbddMode, HighlightClip, WaveletDenoiseLevel};
+use crate::media::{DemosaicMode, FbddMode, HighlightClip, RawDecodeOptions, WaveletDenoiseLevel};
 use crate::ui::components::{PopupButton, SelectOption, Text};
 
 use super::super::{Inspector, single_line_item};
@@ -103,7 +103,7 @@ impl SelectOption for WaveletDenoiseLevel {
 }
 
 pub(super) struct RawTab {
-    current: Rc<Cell<DecodeOptions>>,
+    current: Rc<Cell<RawDecodeOptions>>,
     demosaic: Entity<PopupButton<DemosaicMode>>,
     highlight: Entity<PopupButton<HighlightClip>>,
     fbdd: Entity<PopupButton<FbddMode>>,
@@ -111,7 +111,7 @@ pub(super) struct RawTab {
 }
 
 impl RawTab {
-    pub(super) fn new(options: DecodeOptions, cx: &mut Context<Inspector>) -> Self {
+    pub(super) fn new(options: RawDecodeOptions, cx: &mut Context<Inspector>) -> Self {
         let current = Rc::new(Cell::new(options));
         let this = cx.weak_entity();
 
@@ -157,7 +157,7 @@ impl RawTab {
         }
     }
 
-    pub(super) fn sync(&mut self, options: DecodeOptions, cx: &mut Context<Inspector>) {
+    pub(super) fn sync(&mut self, options: RawDecodeOptions, cx: &mut Context<Inspector>) {
         self.current.set(options);
         self.demosaic.update(cx, |button, cx| {
             button.set_selected(Some(options.demosaic), cx)
@@ -187,8 +187,8 @@ impl RawTab {
 fn new_popup<T: SelectOption>(
     id: &'static str,
     initial: T,
-    update: impl Fn(&mut DecodeOptions, T) + 'static,
-    current: Rc<Cell<DecodeOptions>>,
+    update: impl Fn(&mut RawDecodeOptions, T) + 'static,
+    current: Rc<Cell<RawDecodeOptions>>,
     this: WeakEntity<Inspector>,
     cx: &mut Context<Inspector>,
 ) -> Entity<PopupButton<T>> {
@@ -204,7 +204,8 @@ fn new_popup<T: SelectOption>(
                         let Some(editor) = this.editor() else {
                             return;
                         };
-                        if let Err(e) = editor.update(cx, |s, _cx| s.update_decode_options(options))
+                        if let Err(e) =
+                            editor.update(cx, |s, _cx| s.update_decode_options(Some(options)))
                         {
                             warn!("Failed to apply RAW decode options: {e:#}");
                             if let Some(panel) = this.panel_mut() {

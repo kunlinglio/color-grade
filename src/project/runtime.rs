@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
@@ -24,6 +24,7 @@ use super::{OpenProgress, ProjectSummary};
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
     opened: Option<Session>,
+    root: PathBuf,
 
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
@@ -56,6 +57,7 @@ impl ProjectRuntime {
         let (name, project_store) = ProjectStore::open_or_create(&project_path, &default_name)
             .context("Failed to create or open project db")?;
         let mut this = ProjectRuntime {
+            root: project_path,
             opened: None,
             media_manager,
             thumbnail_manager,
@@ -123,6 +125,12 @@ impl ProjectRuntime {
                 }
             }
         });
+        if let Some(session) = &self.opened {
+            let rel_path = &rel_from_root(&self.root, session.path());
+            if let Err(e) = self.store.save_session(rel_path, &session.snapshot()) {
+                error!("Failed to save session: {e:#}");
+            }
+        }
     }
 
     fn handle_command(&mut self, cmd: Command) {
@@ -135,8 +143,28 @@ impl ProjectRuntime {
                 progress,
             } => {
                 trace.mark("Queue in Runtime command channel");
+                // Save old session
+                if let Some(old) = &self.opened {
+                    // save old session automatically
+                    let snap = old.snapshot();
+                    let rel_path = &rel_from_root(&self.root, old.path());
+                    if let Err(e) = self.store.save_session(rel_path, &snap) {
+                        // FIXME: Popup an error dialog
+                        error!("Failed to save session {}: {e:#}", old.path().display());
+                        todo!("Handle save session failed");
+                    };
+                }
+                // read new session snap
+                let rel_path = &rel_from_root(&self.root, &from.path);
+                let Ok(new_snap) = self.store.recover_session(rel_path) else {
+                    // FIXME: Popup an error dialog
+                    error!("Failed to recover session at {}", rel_path.display());
+                    todo!("Handle session recover failed");
+                };
+                // create new session
                 let Ok((session, session_client, scope_rx, monitor_rx)) = Session::new(
                     from.clone(),
+                    new_snap,
                     self.render_backend.clone(),
                     self.thread_pool.clone(),
                     trace,
@@ -146,11 +174,26 @@ impl ProjectRuntime {
                     error!("Failed to open media at {}", from.path.display());
                     todo!("Handle media open failed");
                 };
-                self.opened = Some(session);
+                let _ = std::mem::replace(&mut self.opened, Some(session));
                 let _ = tx.send((session_client, scope_rx, monitor_rx));
             }
         }
     }
+}
+
+fn rel_from_root(root: &Path, media: &Path) -> PathBuf {
+    let abs = media
+        .canonicalize()
+        .unwrap_or_else(|_| panic!("Media path does not exist: {}", media.display()));
+    abs.strip_prefix(&root)
+        .unwrap_or_else(|_| {
+            panic!(
+                "Media {} is outside project {}",
+                abs.display(),
+                root.display()
+            )
+        })
+        .to_path_buf()
 }
 
 pub struct ProjectRuntimeThread {

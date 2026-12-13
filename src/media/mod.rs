@@ -6,4 +6,4 @@ mod raw;
 pub use decoded::{ColorProfile, DecodedImage, MediaIcc};
 pub use manager::{Event, MediaManager, MediaSubscription};
 pub use media_type::{Media, MediaHash};
-pub use raw::{DecodeOptions, DemosaicMode, FbddMode, HighlightClip, WaveletDenoiseLevel};
+pub use raw::{DemosaicMode, FbddMode, HighlightClip, RawDecodeOptions, WaveletDenoiseLevel};

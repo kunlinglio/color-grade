@@ -50,8 +50,7 @@ impl ProjectsStore {
         self.conn
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS projects (
-                    id             INTEGER PRIMARY KEY,
-                    uuid           BLOB NOT NULL UNIQUE CHECK (length(uuid) = 16),
+                    uuid           BLOB NOT NULL PRIMARY KEY CHECK (length(uuid) = 16),
                     path           TEXT NOT NULL,
                     name           TEXT NOT NULL,
                     created_at     INTEGER NOT NULL,
@@ -121,8 +120,9 @@ impl ProjectsStore {
         name: Option<&str>,
         created_at: Option<i64>,
     ) -> anyhow::Result<()> {
+        let tranx = self.conn.transaction()?;
         if let Some(name) = name {
-            let changed = self.conn.execute(
+            let changed = tranx.execute(
                 "UPDATE projects
                 SET name = ?1
                 WHERE uuid = ?2",
@@ -133,7 +133,7 @@ impl ProjectsStore {
             }
         }
         if let Some(created_at) = created_at {
-            let changed = self.conn.execute(
+            let changed = tranx.execute(
                 "UPDATE projects
                 SET created_at = ?1
                 WHERE uuid = ?2",
@@ -143,6 +143,7 @@ impl ProjectsStore {
                 anyhow::bail!("Failed to found record to update")
             }
         }
+        tranx.commit()?;
         Ok(())
     }
 }

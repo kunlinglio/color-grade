@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use strum::EnumIter;
 
-use crate::media::{DecodeOptions, Media};
+use crate::media::{Media, RawDecodeOptions};
 use crate::render::MediaTransform;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 use crate::ui::get_theme;
@@ -57,12 +57,12 @@ impl MediaPanel {
     pub(super) fn new(
         media: Arc<Media>,
         transform: MediaTransform,
-        decode_options: DecodeOptions,
+        decode_options: Option<RawDecodeOptions>,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) -> Self {
         let raw = if media.is_raw() {
-            Some(RawTab::new(decode_options, cx))
+            Some(RawTab::new(decode_options.unwrap(), cx))
         } else {
             None
         };
@@ -78,17 +78,18 @@ impl MediaPanel {
         &mut self,
         media: Arc<Media>,
         transform: MediaTransform,
-        decode_options: DecodeOptions,
+        decode_options: Option<RawDecodeOptions>,
         cx: &mut Context<Inspector>,
         window: &mut Window,
     ) {
         self.info.sync(media.clone());
         self.transform.sync(media.clone(), transform, cx, window);
         if media.is_raw() {
+            let raw_options = decode_options.unwrap();
             if self.raw.is_none() {
-                self.raw = Some(RawTab::new(decode_options, cx));
+                self.raw = Some(RawTab::new(raw_options, cx));
             } else if let Some(raw) = &mut self.raw {
-                raw.sync(decode_options, cx);
+                raw.sync(raw_options, cx);
             }
         } else {
             self.raw = None;
@@ -102,11 +103,12 @@ impl MediaPanel {
         &self,
         father: WeakEntity<Inspector>,
         transform: MediaTransform,
-        decode_options: DecodeOptions,
+        decode_options: Option<RawDecodeOptions>,
     ) -> (Option<AnyElement>, Vec<AnyElement>) {
         let current = self.active;
         let is_raw = self.raw.is_some();
-        let has_raw_changes = decode_options != DecodeOptions::default();
+        let has_raw_changes =
+            decode_options.is_some_and(|options| options != RawDecodeOptions::default());
         let tab_bar = div()
             .p_1()
             .pt_1p5()

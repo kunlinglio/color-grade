@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui_kit::{Context, EntityId, EventEmitter};
 
 use crate::diagnostics::TraceEvent;
-use crate::media::{DecodeOptions, Media};
+use crate::media::{Media, RawDecodeOptions};
 use crate::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
 use crate::render::MediaTransform;
 
@@ -40,7 +40,7 @@ impl Editor {
     pub fn get_transform(&self) -> MediaTransform {
         self.client.get_transform()
     }
-    pub fn get_decode_options(&self) -> DecodeOptions {
+    pub fn get_decode_options(&self) -> Option<RawDecodeOptions> {
         self.client.get_decode_options()
     }
     pub fn reload_media(
@@ -83,7 +83,10 @@ impl Editor {
         self.client.update_transform(transform, trace)?;
         Ok(())
     }
-    pub fn update_decode_options(&mut self, options: DecodeOptions) -> anyhow::Result<()> {
+    pub fn update_decode_options(
+        &mut self,
+        options: Option<RawDecodeOptions>,
+    ) -> anyhow::Result<()> {
         let trace = TraceEvent::new("Decode Options");
         self.client.update_decode_options(options, trace)?;
         Ok(())

@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use libraw_sys::LIBRAW_OPTIONS_NO_DATAERR_CALLBACK;
+use serde::{Deserialize, Serialize};
 use strum::EnumIter;
 
 use crate::math::linalg;
@@ -12,8 +13,9 @@ use super::decoded::ColorProfile;
 
 /// TODO: Support adjust white balance, this will need to read camera WB
 ///       data from RAW file.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DecodeOptions {
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RawDecodeOptions {
     pub half_size: bool,
     pub highlight: HighlightClip,
     pub fbdd_denoise: FbddMode,
@@ -22,14 +24,16 @@ pub struct DecodeOptions {
     pub demosaic: DemosaicMode,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FbddMode {
     Off = 0,
     Low = 1,
     High = 2,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WaveletDenoiseLevel {
     Off = 0,
     Low = 100,
@@ -37,7 +41,8 @@ pub enum WaveletDenoiseLevel {
     High = 400,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HighlightClip {
     Clip = 0,
     Unclip = 1,
@@ -48,7 +53,8 @@ pub enum HighlightClip {
     RebuildHigh = 7,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DemosaicMode {
     Auto = -1,
     Linear = 0,
@@ -60,7 +66,7 @@ pub enum DemosaicMode {
     AAHD = 12,
 }
 
-impl Default for DecodeOptions {
+impl Default for RawDecodeOptions {
     fn default() -> Self {
         Self {
             half_size: false,
@@ -85,7 +91,7 @@ impl LibRawImage {
         Self { data }
     }
 
-    fn config(&mut self, options: DecodeOptions) {
+    fn config(&mut self, options: RawDecodeOptions) {
         unsafe {
             // Unconigurable options
             libraw_sys::libraw_sys_set_use_camera_wb(self.data, true as c_int);
@@ -266,7 +272,7 @@ pub fn probe(path: &Path) -> Option<(String, (u32, u32))> {
     Some((format!("{make} {model}"), dimensions))
 }
 
-pub fn decode(path: &Path, options: DecodeOptions) -> anyhow::Result<DecodedImage> {
+pub fn decode(path: &Path, options: RawDecodeOptions) -> anyhow::Result<DecodedImage> {
     let mut img = LibRawImage::new();
     img.config(options);
     img.open(path)
