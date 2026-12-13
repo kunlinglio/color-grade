@@ -1,5 +1,5 @@
 use super::cie;
-use crate::math::{compile_time, linalg};
+use crate::math::{compile_time, fast, linalg};
 
 // ACEScct: AMPAS S-2016-001
 // See https://docs.acescentral.com/encodings/acescct/.
@@ -23,7 +23,7 @@ pub(crate) fn to_linear(y: f32) -> f32 {
     if y <= LOG_BREAK {
         (y - TOE_OFFSET) / TOE_SLOPE
     } else {
-        ((y - LOG_OFFSET) / LOG_SLOPE).exp2()
+        fast::exp2((y - LOG_OFFSET) / LOG_SLOPE)
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn from_linear(x: f32) -> f32 {
     if x <= LINEAR_BREAK {
         TOE_SLOPE * x + TOE_OFFSET
     } else {
-        LOG_SLOPE * x.log2() + LOG_OFFSET
+        LOG_SLOPE * fast::log2(x) + LOG_OFFSET
     }
 }
 
