@@ -96,7 +96,7 @@ impl ProjectsStore {
         let mut stmt = self.conn.prepare(
             "SELECT uuid, path, name, created_at, last_opened_at, cover_thumb
             FROM projects
-            ORDER BY last_opened_at DESC, id DESC",
+            ORDER BY last_opened_at DESC, uuid DESC",
         )?;
 
         let rows = stmt.query_map([], |row| {
@@ -129,7 +129,7 @@ impl ProjectsStore {
                 params![name, *on],
             )?;
             if changed != 1 {
-                anyhow::bail!("Failed to found record to update")
+                anyhow::bail!("failed to find project row {on}")
             }
         }
         if let Some(created_at) = created_at {
@@ -140,7 +140,7 @@ impl ProjectsStore {
                 params![created_at, *on],
             )?;
             if changed != 1 {
-                anyhow::bail!("Failed to found record to update")
+                anyhow::bail!("failed to find project row {on}")
             }
         }
         tranx.commit()?;

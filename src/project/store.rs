@@ -36,7 +36,7 @@ impl ProjectStore {
         conn.execute_batch("PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;")
             .context("Init pragma should not failed")?;
         Self::init_schema(&conn)?;
-        Self::load_or_init_info(&conn, default_name).context("project row missing after init")?;
+        Self::load_or_init_info(&conn, default_name).context("project init or load failed")?;
         let summary = load_summary(&conn).context("failed to load summary")?;
         Ok((summary, Self { conn }))
     }
@@ -59,7 +59,7 @@ impl ProjectStore {
                 updated_at      = excluded.updated_at
             ",
             params![
-                rel_path.to_str().expect("failed to convert path to str"),
+                rel_path.to_str().context("failed to convert path to str")?,
                 serde_json::to_string(session).expect("Serialize should not failed"),
                 SESSION_PAYLOAD_VERSION,
                 now,
@@ -76,7 +76,7 @@ impl ProjectStore {
         let row = tranx
             .query_row(
                 "SELECT payload, payload_version FROM sessions WHERE rel_path = ?1",
-                params![rel_path.to_str().unwrap()],
+                params![rel_path.to_str().context("failed to convert path to str")?],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)),
             )
             .optional()?;

@@ -62,7 +62,7 @@ impl MediaPanel {
         window: &mut Window,
     ) -> Self {
         let raw = if media.is_raw() {
-            Some(RawTab::new(decode_options.unwrap(), cx))
+            Some(RawTab::new(decode_options.unwrap_or_default(), cx))
         } else {
             None
         };
@@ -85,7 +85,7 @@ impl MediaPanel {
         self.info.sync(media.clone());
         self.transform.sync(media.clone(), transform, cx, window);
         if media.is_raw() {
-            let raw_options = decode_options.unwrap();
+            let raw_options = decode_options.unwrap_or_default();
             if self.raw.is_none() {
                 self.raw = Some(RawTab::new(raw_options, cx));
             } else if let Some(raw) = &mut self.raw {

@@ -711,6 +711,12 @@ impl Workflow {
             nodes.iter().all(|node| node.node_id < next_node_id),
             "workflow snapshot allocator counter {next_node_id} would reuse existing node ids"
         );
+        if let Some(Source::Node(output)) = &output {
+            anyhow::ensure!(
+                nodes.iter().any(|node| node.node_id == *output),
+                "output should connect to one legal node"
+            )
+        }
 
         let graph = WorkflowGraph::build(&nodes)?;
         Ok(Self {

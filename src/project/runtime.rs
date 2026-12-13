@@ -23,7 +23,8 @@ use super::{OpenProgress, ProjectSummary};
 
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
-    opened: Option<Session>,
+    /// (Relative path from root, session)
+    opened: Option<(PathBuf, Session)>,
     root: PathBuf,
 
     // Runtime Resources
@@ -116,7 +117,7 @@ impl ProjectRuntime {
                     _ = self.thumbnail_manager.handle_event().fuse() => {},
                     _ = async {
                         match &mut self.opened {
-                            Some(session) => session.handle_event(
+                            Some((_, session)) => session.handle_event(
                             ).await,
                             None => std::future::pending::<()>().await,
                         }
@@ -125,8 +126,7 @@ impl ProjectRuntime {
                 }
             }
         });
-        if let Some(session) = &self.opened {
-            let rel_path = &rel_from_root(&self.root, session.path());
+        if let Some((rel_path, session)) = &self.opened {
             if let Err(e) = self.store.save_session(rel_path, &session.snapshot()) {
                 error!("Failed to save session: {e:#}");
             }
@@ -144,10 +144,9 @@ impl ProjectRuntime {
             } => {
                 trace.mark("Queue in Runtime command channel");
                 // Save old session
-                if let Some(old) = &self.opened {
+                if let Some((rel_path, old)) = &self.opened {
                     // save old session automatically
                     let snap = old.snapshot();
-                    let rel_path = &rel_from_root(&self.root, old.path());
                     if let Err(e) = self.store.save_session(rel_path, &snap) {
                         // FIXME: Popup an error dialog
                         error!("Failed to save session {}: {e:#}", old.path().display());
@@ -155,8 +154,12 @@ impl ProjectRuntime {
                     };
                 }
                 // read new session snap
-                let rel_path = &rel_from_root(&self.root, &from.path);
-                let Ok(new_snap) = self.store.recover_session(rel_path) else {
+                let Ok(rel_path) = self.rel_from_root(&from.path) else {
+                    // FIXME: Popup an error dialog
+                    error!("Failed calculate relative path for {}", from.path.display());
+                    todo!("Handle session recover failed");
+                };
+                let Ok(new_snap) = self.store.recover_session(&rel_path) else {
                     // FIXME: Popup an error dialog
                     error!("Failed to recover session at {}", rel_path.display());
                     todo!("Handle session recover failed");
@@ -174,26 +177,24 @@ impl ProjectRuntime {
                     error!("Failed to open media at {}", from.path.display());
                     todo!("Handle media open failed");
                 };
-                let _ = std::mem::replace(&mut self.opened, Some(session));
+                let _ = std::mem::replace(&mut self.opened, Some((rel_path, session)));
                 let _ = tx.send((session_client, scope_rx, monitor_rx));
             }
         }
     }
-}
 
-fn rel_from_root(root: &Path, media: &Path) -> PathBuf {
-    let abs = media
-        .canonicalize()
-        .unwrap_or_else(|_| panic!("Media path does not exist: {}", media.display()));
-    abs.strip_prefix(&root)
-        .unwrap_or_else(|_| {
-            panic!(
-                "Media {} is outside project {}",
-                abs.display(),
-                root.display()
-            )
-        })
-        .to_path_buf()
+    fn rel_from_root(&self, media: &Path) -> anyhow::Result<PathBuf> {
+        Ok(media
+            .strip_prefix(&self.root)
+            .with_context(|| {
+                format!(
+                    "Media {} is outside project {}",
+                    media.display(),
+                    self.root.display()
+                )
+            })?
+            .to_path_buf())
+    }
 }
 
 pub struct ProjectRuntimeThread {

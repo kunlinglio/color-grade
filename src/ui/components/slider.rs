@@ -148,6 +148,9 @@ impl SliderWithField {
                         // Ignore intermediate text such as "", "-" or "1.".
                         return;
                     };
+                    if !value.is_finite() {
+                        return;
+                    }
                     let value = value.clamp(this.min, this.max);
                     this.value = value;
                     slider.update(cx, |slider, cx| slider.set_value(value, window, cx));
