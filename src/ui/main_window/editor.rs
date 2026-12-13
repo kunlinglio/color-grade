@@ -43,6 +43,18 @@ impl Editor {
     pub fn get_decode_options(&self) -> DecodeOptions {
         self.client.get_decode_options()
     }
+    pub fn reload_media(
+        &mut self,
+        media: Arc<Media>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let trace = TraceEvent::new("Reload Media");
+        self.client.reload_media(media.clone(), trace)?;
+        self.media = media;
+        cx.emit(MediaChanged);
+        cx.notify();
+        Ok(())
+    }
     /// Apply diff to workflow,
     /// returns if the diff validate
     pub fn update(
@@ -107,6 +119,8 @@ pub struct SelectedNodeChanged {
     pub current: Option<NodeId>,
 }
 
+pub struct MediaChanged;
+
 pub struct NodeAttrChanged {
     pub origin: EntityId,
 }
@@ -120,6 +134,7 @@ pub struct WorkflowTopoChanged {
 }
 
 impl EventEmitter<SelectedNodeChanged> for Editor {}
+impl EventEmitter<MediaChanged> for Editor {}
 impl EventEmitter<NodeAttrChanged> for Editor {}
 impl EventEmitter<WorkflowTopoChanged> for Editor {}
 impl EventEmitter<NodePosChanged> for Editor {}

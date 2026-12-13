@@ -34,6 +34,7 @@ enum InspectorState {
 
         _listen_select_change: Subscription,
         _listen_node_attr_change: Subscription,
+        _listen_media_change: Subscription,
     },
 }
 
@@ -197,12 +198,23 @@ impl Inspector {
                 );
             },
         );
+        let _listen_media_change = cx.subscribe_in(
+            &editor,
+            window,
+            |this, _editor, _event: &editor::MediaChanged, window, cx| {
+                let InspectorState::Active { editor, panel, .. } = &mut this.state else {
+                    return;
+                };
+                panel.sync(editor, window, cx);
+            },
+        );
         let panel = Panel::from_editor(&editor, window, cx);
         self.state = InspectorState::Active {
             panel,
             editor,
             _listen_node_attr_change,
             _listen_select_change,
+            _listen_media_change,
         };
         cx.notify();
     }

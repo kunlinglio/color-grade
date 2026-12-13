@@ -271,6 +271,31 @@ impl Session {
                             }
                         }
                     }
+                    Command::ReloadMedia {
+                        media: new_media,
+                        mut trace,
+                    } => {
+                        trace.mark("Queue in Session channel");
+                        match DecodedImage::decode_from(&new_media, *decode_options) {
+                            Ok(new_decoded) => {
+                                trace.mark("Decode Image");
+                                *media = new_media;
+                                *decoded = Arc::new(new_decoded);
+                                prepare_service.submit((
+                                    *transform,
+                                    trace,
+                                    None,
+                                    Arc::clone(decoded),
+                                ));
+                            }
+                            Err(e) => {
+                                warn!(
+                                    "Failed to reload media {}: {e:#}",
+                                    new_media.path.display()
+                                );
+                            }
+                        }
+                    }
                     Command::ScopeResize {
                         new_height,
                         new_width,
@@ -403,6 +428,17 @@ impl SessionClient {
         Ok(())
     }
 
+    pub fn reload_media(&mut self, media: Arc<Media>, mut trace: TraceEvent) -> anyhow::Result<()> {
+        trace.mark("Reload Media Request");
+        let Ok(_) = self
+            .cmd_tx
+            .unbounded_send(Command::ReloadMedia { media, trace })
+        else {
+            anyhow::bail!("Failed to reload media, because the Session has quit");
+        };
+        Ok(())
+    }
+
     pub fn update_transform(
         &mut self,
         transform: MediaTransform,
@@ -467,6 +503,11 @@ enum Command {
     },
     UpdateDecodeOptions {
         options: DecodeOptions,
+        trace: TraceEvent,
+    },
+    /// The media on disk has changed, reload it
+    ReloadMedia {
+        media: Arc<Media>,
         trace: TraceEvent,
     },
     ScopeResize {

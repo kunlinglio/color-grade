@@ -191,7 +191,7 @@ impl MediaManager {
                 Some(old) if old.hash == new_media.hash => {}
                 Some(_) => {
                     media.insert(new_media.path.clone(), new_media.clone());
-                    emit(Event::Update(new_media));
+                    emit(Event::Changed(new_media));
                 }
                 None => {
                     media.insert(new_media.path.clone(), new_media.clone());
@@ -255,7 +255,7 @@ fn recursive_scan(from: &Path, on_found: &mut impl FnMut(Media) -> ()) {
 pub enum Event {
     Sync(Vec<Arc<Media>>),
     Add(Arc<Media>),
-    Update(Arc<Media>),
+    Changed(Arc<Media>),
     Remove(Arc<Media>),
 }
 

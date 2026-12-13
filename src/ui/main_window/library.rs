@@ -166,8 +166,20 @@ impl Library {
                     }
                     media::Event::Add(media) => {
                         log_if_err!(
-                            this.update(cx, |library, cx| {
-                                library.media_list.insert_or_replace(media);
+                            this.update_in(cx, |this, window, cx| {
+                                let old = this.media_list.insert_or_replace(media.clone());
+                                if let Some(old) = old {
+                                    if let Some(ThumbnailState::Loaded(thumb)) =
+                                        this.thumbnails.remove(&old)
+                                    {
+                                        log_if_err!(
+                                            window
+                                                .drop_image(thumb)
+                                                .context("Failed to drop old thumbnail")
+                                        );
+                                    };
+                                }
+                                this.reload_if_selected(media, cx);
                                 cx.notify();
                             })
                             .context("Failed to add newly scanned media into Library")
@@ -193,10 +205,10 @@ impl Library {
                             .context("Failed to add newly scanned media into Library")
                         );
                     }
-                    media::Event::Update(media) => {
+                    media::Event::Changed(media) => {
                         log_if_err!(
                             this.update_in(cx, |this, window, cx| {
-                                let old = this.media_list.insert_or_replace(media);
+                                let old = this.media_list.insert_or_replace(media.clone());
                                 if let Some(old) = old {
                                     if let Some(ThumbnailState::Loaded(thumb)) =
                                         this.thumbnails.remove(&old)
@@ -208,6 +220,7 @@ impl Library {
                                         );
                                     };
                                 }
+                                this.reload_if_selected(media, cx);
                                 cx.notify();
                             })
                             .context("Failed to add newly scanned media into Library")
@@ -345,7 +358,7 @@ impl Library {
     fn select_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
         if let Some(editor) = &self.editor {
             let old = editor.read(cx).get_selected_media();
-            if old == new {
+            if old.path == new.path {
                 return;
             }
         }
@@ -355,6 +368,21 @@ impl Library {
         father.update(cx, |this, cx| {
             this.open_media(new, cx);
         })
+    }
+
+    fn reload_if_selected(&self, media: Arc<Media>, cx: &mut Context<Self>) {
+        let Some(editor) = &self.editor else {
+            return;
+        };
+        if editor.read(cx).get_selected_media().path != media.path {
+            return;
+        }
+        let editor = editor.clone();
+        editor.update(cx, |editor, cx| {
+            if let Err(e) = editor.reload_media(media, cx) {
+                warn!("Failed to reload media: {e:#}");
+            }
+        });
     }
 }
 
