@@ -127,8 +127,8 @@ impl ProjectRuntime {
             }
         });
         if let Some((rel_path, session)) = &self.opened {
-            if let Err(e) = self.store.save_session(rel_path, &session.snapshot()) {
-                error!("Failed to save session: {e:#}");
+            if let Err(e) = self.store.save_edits(rel_path, &session.snapshot()) {
+                error!("Failed to save edits: {e:#}");
             }
         }
     }
@@ -139,48 +139,71 @@ impl ProjectRuntime {
             Command::OpenMedia {
                 from,
                 tx,
-                mut trace,
+                trace,
                 progress,
             } => {
-                trace.mark("Queue in Runtime command channel");
-                // Save old session
-                if let Some((rel_path, old)) = &self.opened {
-                    // save old session automatically
-                    let snap = old.snapshot();
-                    if let Err(e) = self.store.save_session(rel_path, &snap) {
-                        // FIXME: Popup an error dialog
-                        error!("Failed to save session {}: {e:#}", old.path().display());
-                        todo!("Handle save session failed");
-                    };
-                }
-                // read new session snap
-                let Ok(rel_path) = self.rel_from_root(&from.path) else {
-                    // FIXME: Popup an error dialog
-                    error!("Failed calculate relative path for {}", from.path.display());
-                    todo!("Handle session recover failed");
+                let result = self
+                    .open_media(from, trace, progress)
+                    .context("Failed to open media");
+                let _ = tx.send(result);
+            }
+            Command::CloseMedia { reply } => {
+                let result = match self.opened.take() {
+                    Some((rel_path, session)) => self
+                        .store
+                        .save_edits(&rel_path, &session.snapshot())
+                        .with_context(|| {
+                            format!("failed to save edits of {}", session.path().display())
+                        }),
+                    None => Ok(()),
                 };
-                let Ok(new_snap) = self.store.recover_session(&rel_path) else {
-                    // FIXME: Popup an error dialog
-                    error!("Failed to recover session at {}", rel_path.display());
-                    todo!("Handle session recover failed");
-                };
-                // create new session
-                let Ok((session, session_client, scope_rx, monitor_rx)) = Session::new(
-                    from.clone(),
-                    new_snap,
-                    self.render_backend.clone(),
-                    self.thread_pool.clone(),
-                    trace,
-                    progress,
-                ) else {
-                    // FIXME: Popup an error dialog
-                    error!("Failed to open media at {}", from.path.display());
-                    todo!("Handle media open failed");
-                };
-                let _ = std::mem::replace(&mut self.opened, Some((rel_path, session)));
-                let _ = tx.send((session_client, scope_rx, monitor_rx));
+                let _ = reply.send(result);
+            }
+            Command::ListEditedMedia { reply } => {
+                let edited = self.store.list_edited_media().unwrap_or_else(|e| {
+                    error!("Failed to list edited media: {e:#}");
+                    Vec::new()
+                });
+                let _ = reply.send(edited);
             }
         }
+    }
+
+    fn open_media(
+        &mut self,
+        from: Arc<Media>,
+        mut trace: TraceEvent,
+        progress: Arc<OpenProgress>,
+    ) -> anyhow::Result<(
+        SessionClient,
+        async_channel::Receiver<(ScopeGraph, TraceEvent)>,
+        async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
+    )> {
+        trace.mark("Queue in Runtime command channel");
+        if let Some((rel_path, old)) = &self.opened {
+            let edits = old.snapshot();
+            self.store
+                .save_edits(rel_path, &edits)
+                .with_context(|| format!("failed to save edits of {}", old.path().display()))?;
+        }
+
+        let rel_path = self.rel_from_root(&from.path)?;
+        let edits = self
+            .store
+            .load_edits(&rel_path)
+            .with_context(|| format!("failed to load edits at {}", rel_path.display()))?;
+        let (session, session_client, scope_rx, monitor_rx) = Session::new(
+            from.clone(),
+            edits,
+            self.render_backend.clone(),
+            self.thread_pool.clone(),
+            trace,
+            progress,
+        )
+        .with_context(|| format!("failed to open media {}", from.path.display()))?;
+
+        let _ = std::mem::replace(&mut self.opened, Some((rel_path, session)));
+        Ok((session_client, scope_rx, monitor_rx))
     }
 
     fn rel_from_root(&self, media: &Path) -> anyhow::Result<PathBuf> {
@@ -223,11 +246,11 @@ impl ProjectRuntimeHandler {
         from: Arc<Media>,
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
-    ) -> (
+    ) -> anyhow::Result<(
         SessionClient,
         async_channel::Receiver<(ScopeGraph, TraceEvent)>,
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
-    ) {
+    )> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::OpenMedia {
@@ -236,8 +259,30 @@ impl ProjectRuntimeHandler {
                 trace,
                 progress,
             })
-            .expect("Project Runtime thread should not quit");
-        rx.await.expect("Project Runtime thread should not quit")
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
+        rx.await
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
+    }
+
+    pub async fn close_media(&self) -> anyhow::Result<()> {
+        let (reply, rx) = oneshot::channel();
+        self.cmd_sender
+            .unbounded_send(Command::CloseMedia { reply })
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
+        rx.await
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
+    }
+
+    pub async fn list_edited_media(&self) -> Vec<PathBuf> {
+        let (reply, rx) = oneshot::channel();
+        if self
+            .cmd_sender
+            .unbounded_send(Command::ListEditedMedia { reply })
+            .is_err()
+        {
+            return Vec::new();
+        }
+        rx.await.unwrap_or_default()
     }
 }
 
@@ -246,12 +291,20 @@ enum Command {
     /// NOTE: This will discard old media
     OpenMedia {
         from: Arc<Media>,
-        tx: oneshot::Sender<(
-            SessionClient,
-            async_channel::Receiver<(ScopeGraph, TraceEvent)>,
-            async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
-        )>,
+        tx: oneshot::Sender<
+            anyhow::Result<(
+                SessionClient,
+                async_channel::Receiver<(ScopeGraph, TraceEvent)>,
+                async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
+            )>,
+        >,
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
+    },
+    CloseMedia {
+        reply: oneshot::Sender<anyhow::Result<()>>,
+    },
+    ListEditedMedia {
+        reply: oneshot::Sender<Vec<PathBuf>>,
     },
 }

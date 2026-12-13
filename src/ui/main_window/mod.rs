@@ -11,7 +11,9 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use futures::channel::mpsc;
 use gpui_kit::base::StyledExt as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
+use library::Library;
 
 use super::app::ColorGradeApp;
 use crate::diagnostics::TraceEvent;
@@ -145,30 +147,69 @@ impl MainWindow {
         let progress = self.open_progress_factory.create(cx);
         cx.spawn(async move |this, cx| {
             let trace = TraceEvent::new("First Render");
-            let (client, scope_rx, monitor_rx) =
-                runtime.open_media(new.clone(), trace, progress).await;
-            log_if_err!(
-                this.update_in(cx, move |main_window, window, cx| {
-                    let editor = cx.new(|_| Editor::new(client, new));
-                    main_window.inspector.update(cx, |inspector, cx| {
-                        inspector.open(editor.clone(), cx, window);
+            match runtime.open_media(new.clone(), trace, progress).await {
+                Ok((client, scope_rx, monitor_rx)) => {
+                    log_if_err!(
+                        this.update_in(cx, move |main_window, window, cx| {
+                            let editor = cx.new(|_| Editor::new(client, new));
+                            main_window.inspector.update(cx, |inspector, cx| {
+                                inspector.open(editor.clone(), cx, window);
+                            });
+                            main_window.monitor.update(cx, |monitor, cx| {
+                                monitor.open(monitor_rx, cx, window);
+                            });
+                            main_window.scopes.update(cx, |scopes, cx| {
+                                scopes.open(scope_rx, editor.clone(), cx, window);
+                            });
+                            main_window.library.update(cx, |library, cx| {
+                                library.open(editor.clone(), cx);
+                            });
+                            main_window.nodes.update(cx, |nodes, cx| {
+                                nodes.open(editor, cx);
+                            });
+                            cx.notify();
+                        },)
+                            .context("Failed to install opened media in MainWindow",)
+                    );
+                }
+                Err(e) => {
+                    let message = format!("Failed to open {}: {e:#}", new.path.display());
+                    let _ = this.update_in(cx, move |_main_window, window, cx| {
+                        window.open_alert_dialog(cx, move |alert, _, _| {
+                            alert
+                                .title("Failed to open media")
+                                .description(message.clone())
+                        });
                     });
-                    main_window.monitor.update(cx, |monitor, cx| {
-                        monitor.open(monitor_rx, cx, window);
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn close_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspector.update(cx, |panel, cx| panel.close(cx));
+        self.monitor.update(cx, |panel, cx| panel.close(window, cx));
+        self.scopes.update(cx, |panel, cx| panel.close(window, cx));
+        self.nodes.update(cx, |panel, cx| panel.close(cx));
+        self.library.update(cx, |panel, cx| panel.close(cx));
+        cx.notify();
+
+        let runtime = self.runtime.clone();
+        let library = self.library.clone();
+        cx.spawn(async move |this, cx| {
+            // send closed media to the backend
+            if let Err(e) = runtime.close_media().await {
+                let message = format!("The edits of the missing media could not be saved: {e:#}");
+                let _ = this.update_in(cx, |_, window, cx| {
+                    window.open_alert_dialog(cx, move |alert, _, _| {
+                        alert
+                            .title("Failed to save edits")
+                            .description(message.clone())
                     });
-                    main_window.scopes.update(cx, |scopes, cx| {
-                        scopes.open(scope_rx, editor.clone(), cx, window);
-                    });
-                    main_window.library.update(cx, |library, cx| {
-                        library.open(editor.clone(), cx);
-                    });
-                    main_window.nodes.update(cx, |nodes, cx| {
-                        nodes.open(editor, cx);
-                    });
-                    cx.notify();
-                },)
-                    .context("Failed to install opened media in MainWindow",)
-            );
+                });
+            };
+            Library::sync_missing_data(&library, cx).await;
         })
         .detach();
     }

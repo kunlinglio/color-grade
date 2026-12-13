@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::SessionSnapshot;
 
 const PROJECT_STORE_VERSION: i32 = 0;
-const SESSION_PAYLOAD_VERSION: i32 = 0;
+const EDITS_PAYLOAD_VERSION: i32 = 0;
 
 pub(super) struct ProjectStore {
     conn: Connection,
@@ -41,17 +41,26 @@ impl ProjectStore {
         Ok((summary, Self { conn }))
     }
 
-    pub(super) fn save_session(
+    pub(super) fn save_edits(
         &mut self,
         rel_path: &Path,
-        session: &SessionSnapshot,
+        edits: &SessionSnapshot,
     ) -> anyhow::Result<()> {
         assert!(rel_path.is_relative());
+        if edits == &SessionSnapshot::default() {
+            // Forget the edits of an untouched media.
+            let rel_path = rel_path.to_str().context("failed to convert path to str")?;
+            self.conn.execute(
+                "DELETE FROM media_edits WHERE rel_path = ?1",
+                params![rel_path],
+            )?;
+            return Ok(());
+        }
         let now = chrono::Utc::now().timestamp_millis();
         let tranx = self.conn.transaction()?;
         tranx.execute(
             "
-            INSERT INTO sessions (rel_path, payload, payload_version, updated_at)
+            INSERT INTO media_edits (rel_path, payload, payload_version, updated_at)
             VALUES (?1, ?2, ?3, ?4)
             ON CONFLICT(rel_path) DO UPDATE SET
                 payload         = excluded.payload,
@@ -60,8 +69,8 @@ impl ProjectStore {
             ",
             params![
                 rel_path.to_str().context("failed to convert path to str")?,
-                serde_json::to_string(session).expect("Serialize should not failed"),
-                SESSION_PAYLOAD_VERSION,
+                serde_json::to_string(edits).expect("Serialize should not failed"),
+                EDITS_PAYLOAD_VERSION,
                 now,
             ],
         )?;
@@ -69,28 +78,37 @@ impl ProjectStore {
         Ok(())
     }
 
-    /// Read a session snapshot from db, if not exists, create a new one.
-    pub(super) fn recover_session(&mut self, rel_path: &Path) -> anyhow::Result<SessionSnapshot> {
+    pub(super) fn list_edited_media(&self) -> anyhow::Result<Vec<PathBuf>> {
+        let mut stmt = self.conn.prepare("SELECT rel_path FROM media_edits")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut paths = Vec::new();
+        for rel_path in rows {
+            paths.push(PathBuf::from(rel_path?));
+        }
+        Ok(paths)
+    }
+
+    pub(super) fn load_edits(&mut self, rel_path: &Path) -> anyhow::Result<SessionSnapshot> {
         assert!(rel_path.is_relative());
         let tranx = self.conn.transaction()?;
         let row = tranx
             .query_row(
-                "SELECT payload, payload_version FROM sessions WHERE rel_path = ?1",
+                "SELECT payload, payload_version FROM media_edits WHERE rel_path = ?1",
                 params![rel_path.to_str().context("failed to convert path to str")?],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)),
             )
             .optional()?;
 
-        let snapshot = match row {
+        let edits = match row {
             None => SessionSnapshot::default(),
             Some((payload, version)) => {
                 // TODO: Handle migrate
-                assert_eq!(version, SESSION_PAYLOAD_VERSION);
+                assert_eq!(version, EDITS_PAYLOAD_VERSION);
                 serde_json::from_str(&payload)?
             }
         };
         tranx.commit()?;
-        Ok(snapshot)
+        Ok(edits)
     }
 
     fn init_schema(conn: &Connection) -> anyhow::Result<()> {
@@ -106,14 +124,14 @@ impl ProjectStore {
         )
         .context("failed to initialize project manager database schema")?;
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sessions (
+            "CREATE TABLE IF NOT EXISTS media_edits (
                 rel_path        TEXT NOT NULL PRIMARY KEY,
                 payload         TEXT NOT NULL CHECK (json_valid(payload)),
-                payload_version INTEGER NOT NULL DEFAULT 1,
+                payload_version INTEGER NOT NULL,
                 updated_at      INTEGER NOT NULL
             ) STRICT;",
         )
-        .context("failed to initialize project manager database schema")
+        .context("failed to initialize project storage database schema")
     }
 
     fn load_or_init_info(conn: &Connection, default_name: &str) -> anyhow::Result<()> {

@@ -77,7 +77,7 @@ pub(super) struct Session {
 }
 
 /// The persisted part of a [`Session`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionSnapshot {
     pub transform: MediaTransform,

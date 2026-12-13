@@ -27,6 +27,8 @@ pub struct MediaManager {
 
     /// Path -> Media
     media: HashMap<PathBuf, Arc<Media>>,
+    /// Whether at least one full scan has completed.
+    complete_a_full_scan: bool,
     /// Sender for ui subscriber
     /// TODO: Support remove subscribers
     ui_tx: Vec<mpsc::UnboundedSender<Event>>,
@@ -111,6 +113,7 @@ impl MediaManager {
             scan_rx,
             scan_task,
             media: HashMap::new(),
+            complete_a_full_scan: false,
             ui_tx: Vec::new(),
         }
     }
@@ -119,6 +122,9 @@ impl MediaManager {
         let (tx, rx) = mpsc::unbounded();
         let media_list = self.media.values().cloned().collect();
         tx.unbounded_send(Event::Sync(media_list)).unwrap();
+        if self.complete_a_full_scan {
+            let _ = tx.unbounded_send(Event::ScanFinished);
+        }
         self.ui_tx.push(tx);
 
         MediaSubscription::new(rx)
@@ -130,6 +136,7 @@ impl MediaManager {
             watch_rx,
             scan_task,
             media,
+            complete_a_full_scan,
             ui_tx,
             ..
         } = self;
@@ -142,6 +149,9 @@ impl MediaManager {
             }
             output = scan_rx.recv().fuse() => {
                 let Ok(output) = output else { return };
+                if matches!(&output, ScanOutput::Finished(_)){
+                    *complete_a_full_scan = true;
+                };
                 Self::apply(media, output, |event| {
                     for tx in ui_tx.iter() {
                         let _ = tx.unbounded_send(event.clone());
@@ -238,6 +248,7 @@ impl MediaManager {
                         false
                     }
                 });
+                emit(Event::ScanFinished);
             }
         }
     }
@@ -282,6 +293,8 @@ pub enum Event {
     Add(Arc<Media>),
     Changed(Arc<Media>),
     Remove(Arc<Media>),
+    /// A full scan of the project finished; the media list is now trustable.
+    ScanFinished,
 }
 
 #[derive(Debug)]

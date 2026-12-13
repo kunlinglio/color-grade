@@ -231,6 +231,11 @@ impl Nodes {
         }
     }
 
+    pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
+        self.state = NodesState::Inactive;
+        cx.notify();
+    }
+
     pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
         let _listen_select_change = cx.subscribe(
             &editor,

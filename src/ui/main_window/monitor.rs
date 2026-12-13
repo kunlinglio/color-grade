@@ -67,6 +67,23 @@ impl Monitor {
             state: MonitorState::Inactive,
         }
     }
+
+    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = std::mem::replace(&mut self.state, MonitorState::Inactive);
+        if let MonitorState::Active {
+            frame_state: FrameState::Ready { frame, .. },
+            ..
+        } = previous
+        {
+            log_if_err!(
+                window
+                    .drop_image(frame)
+                    .context("Failed to drop frame texture in Monitor")
+            );
+        }
+        cx.notify();
+    }
+
     pub fn open(
         &mut self,
         frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,

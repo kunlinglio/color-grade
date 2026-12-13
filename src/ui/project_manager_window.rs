@@ -35,8 +35,21 @@ impl ProjectManagerWindow {
         })
     }
 
-    fn open_project(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        cx.on_next_frame(window, |_this, _window, cx| {
+    pub(super) fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
+        let _ = app.update_window(handle, move |_view, window, app| {
+            window.defer(app, move |window, app| {
+                window.open_alert_dialog(app, move |alert, _, _| {
+                    alert
+                        .title("Failed to open project")
+                        .description(message.clone())
+                });
+            });
+        });
+    }
+
+    fn open_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let handle = window.window_handle();
+        cx.on_next_frame(window, move |_this, _window, cx| {
             let rx = cx.prompt_for_paths(PathPromptOptions {
                 files: false,
                 directories: true,
@@ -68,12 +81,14 @@ impl ProjectManagerWindow {
                         });
                     }
                     Err(e) => {
-                        error!(
+                        let message = format!(
                             "Failed to open project at {}: {e:#}",
                             project_path.display(),
                         );
-                        // FIXME: Pop an error dialog to user
-                        todo!("Handle project open failed");
+                        error!("{message}");
+                        cx.update(|app| {
+                            ProjectManagerWindow::show_open_error(app, handle, message);
+                        });
                     }
                 }
             })

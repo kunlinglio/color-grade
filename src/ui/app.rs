@@ -95,7 +95,10 @@ impl ColorGradeApp {
                             let manager = cg_app.project_manager_handler();
                             let thread_pool = cg_app.thread_pool();
                             app.spawn(async move |cx| {
-                                match manager.open_project(project_path, thread_pool).await {
+                                match manager
+                                    .open_project(project_path.clone(), thread_pool)
+                                    .await
+                                {
                                     Ok((path, title, handler, media_sub, thumb_client)) => {
                                         cx.update(|app| {
                                             MainWindow::open(
@@ -110,9 +113,17 @@ impl ColorGradeApp {
                                     }
                                     Err(e) => {
                                         error!("Failed to open project from args {e:#}");
+                                        // Create the fallback window first, then mount the error on it
+                                        let message = format!(
+                                            "Failed to open project at {}: {e:#}",
+                                            project_path.display()
+                                        );
                                         cx.update(|app| {
-                                            ProjectManagerWindow::open(app)
+                                            let (handle, _) = ProjectManagerWindow::open(app)
                                                 .expect("Failed to open Project Manager Window");
+                                            ProjectManagerWindow::show_open_error(
+                                                app, handle, message,
+                                            );
                                         });
                                     }
                                 }

@@ -59,7 +59,7 @@ pub enum EdgeTarget {
     Output,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Node {
     pub node_id: NodeId,
     pub kind: NodeKind,
@@ -68,7 +68,7 @@ pub struct Node {
 
 /// We allowed a node without any input.
 /// Maybe user just haven't connect anything on it after create it.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     /// A noremal process node with 1 input and 1 output
@@ -93,7 +93,7 @@ pub enum NodeKind {
 
 /// Since there are too many field under [`NodeKind::Normal`], we add this struct
 /// to put them together.
-#[derive(Clone, Debug, Patch, Serialize, Deserialize)]
+#[derive(Clone, Debug, Patch, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 #[patch(name = "NormalNodeAttrDiff", attribute(derive(Clone, Debug, Default)))]
 pub struct NormalNodeAttr {
@@ -201,7 +201,7 @@ impl NormalNodeAttr {
     }
 }
 
-#[derive(Clone, Debug, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeNodeKind {
     /// Normal layer blend, just like ps.
@@ -211,7 +211,7 @@ pub enum MergeNodeKind {
     Mixer,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GeneratorNodeKind {
     /// A flat color. The color is display-referred sRGB with straight alpha.
@@ -684,7 +684,7 @@ impl Workflow {
 }
 
 /// Serializable form of [`Workflow`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowSnapshot {
     pub nodes: Vec<Node>,
     pub output: Option<Source>,

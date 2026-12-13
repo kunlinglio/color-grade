@@ -73,6 +73,26 @@ impl Scopes {
         }
     }
 
+    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state = ScopeState::Inactive;
+        for image in [
+            self.waveform.take(),
+            self.vectorscope.take(),
+            self.y_histogram.take(),
+            self.rgb_histogram.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            log_if_err!(
+                window
+                    .drop_image(image)
+                    .context("Failed to drop scope texture in Scopes")
+            );
+        }
+        cx.notify();
+    }
+
     pub fn open(
         &mut self,
         scope_receiver: async_channel::Receiver<(ScopeGraph, TraceEvent)>,
