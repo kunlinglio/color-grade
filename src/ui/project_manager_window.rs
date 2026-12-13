@@ -5,7 +5,7 @@ use super::app::ColorGradeApp;
 use crate::ui::components::{Button, Icon, Text, TitleBar};
 use crate::ui::get_theme;
 
-use super::SettingsWindow;
+use super::{MainWindow, SettingsWindow};
 
 pub struct ProjectManagerWindow {}
 
@@ -52,18 +52,30 @@ impl ProjectManagerWindow {
                     return;
                 };
 
-                cx.update(|app| {
-                    ColorGradeApp::update_global(app, |cg_app, app| {
-                        if let Err(e) = cg_app.open_project(project_path.clone(), app) {
-                            error!(
-                                "Failed to open project at {}: {e:#}",
-                                project_path.display(),
-                            );
-                            // FIXME: Pop an error dialog to user
-                            todo!("Handle project open failed");
-                        }
-                    });
+                let (manager, thread_pool) = cx.update(|app| {
+                    ColorGradeApp::update_global(app, |cg_app, _| {
+                        (cg_app.project_manager_handler(), cg_app.thread_pool())
+                    })
                 });
+
+                match manager
+                    .open_project(project_path.clone(), thread_pool)
+                    .await
+                {
+                    Ok((path, title, handler, media_sub, thumb_client)) => {
+                        cx.update(|app| {
+                            MainWindow::open(app, handler, path, title, media_sub, thumb_client)
+                        });
+                    }
+                    Err(e) => {
+                        error!(
+                            "Failed to open project at {}: {e:#}",
+                            project_path.display(),
+                        );
+                        // FIXME: Pop an error dialog to user
+                        todo!("Handle project open failed");
+                    }
+                }
             })
             .detach();
         });

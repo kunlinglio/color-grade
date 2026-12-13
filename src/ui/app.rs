@@ -2,18 +2,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Context;
 use gpui_kit::*;
 use rayon::ThreadPool;
 
-use crate::project_manager::ProjectManager;
+use crate::project_manager::{ProjectManager, ProjectManagerHandler};
 use crate::settings;
 
 use super::{MainWindow, ProjectManagerWindow, init_theme};
 
 pub struct ColorGradeApp {
     thread_pool: Arc<ThreadPool>,
-    project_manager: ProjectManager,
+    project_manager: ProjectManagerHandler,
 
     /// Project passed on the command line, opened automatically on startup.
     startup_project: Option<PathBuf>,
@@ -84,13 +83,41 @@ impl ColorGradeApp {
                 })
                 .detach();
 
+                app.on_app_quit(|cx| {
+                    ColorGradeApp::update_global(cx, |cg_app, _| cg_app.shutdown());
+                    async {}
+                })
+                .detach();
+
                 ColorGradeApp::update_global(app, |cg_app, app| {
-                    match &cg_app.startup_project.take() {
+                    match cg_app.startup_project.take() {
                         Some(project_path) => {
-                            if let Err(e) = cg_app.open_project(project_path.clone(), app) {
-                                error!("Failed to open project from args {e:#}");
-                                cg_app.open_project_manager(app);
-                            };
+                            let manager = cg_app.project_manager_handler();
+                            let thread_pool = cg_app.thread_pool();
+                            app.spawn(async move |cx| {
+                                match manager.open_project(project_path, thread_pool).await {
+                                    Ok((path, title, handler, media_sub, thumb_client)) => {
+                                        cx.update(|app| {
+                                            MainWindow::open(
+                                                app,
+                                                handler,
+                                                path,
+                                                title,
+                                                media_sub,
+                                                thumb_client,
+                                            )
+                                        });
+                                    }
+                                    Err(e) => {
+                                        error!("Failed to open project from args {e:#}");
+                                        cx.update(|app| {
+                                            ProjectManagerWindow::open(app)
+                                                .expect("Failed to open Project Manager Window");
+                                        });
+                                    }
+                                }
+                            })
+                            .detach();
                         }
                         None => {
                             cg_app.open_project_manager(app);
@@ -109,20 +136,21 @@ impl ColorGradeApp {
         ProjectManagerWindow::open(app).expect("Failed to open Project Manager Window");
     }
 
-    pub fn open_project(&mut self, path: PathBuf, app: &mut App) -> anyhow::Result<()> {
-        let path = path
-            .canonicalize()
-            .with_context(|| format!("Project path {} contains illegal char", path.display()))?;
-        let (project_handler, media_sub, thumb_client, title) = self
-            .project_manager
-            .open_project(path.clone(), self.thread_pool.clone())
-            .with_context(|| format!("Failed to open project from {}", path.display()))?;
-        MainWindow::open(app, project_handler, path, title, media_sub, thumb_client);
-        Ok(())
+    pub fn project_manager_handler(&self) -> ProjectManagerHandler {
+        self.project_manager.clone()
+    }
+
+    pub fn thread_pool(&self) -> Arc<ThreadPool> {
+        self.thread_pool.clone()
     }
 
     pub fn close_project(&mut self, path: &Path) {
         self.project_manager.close_project(path);
+    }
+
+    /// Stop the project manager thread and wait for opened projects to exit.
+    pub fn shutdown(&mut self) {
+        self.project_manager.shutdown();
     }
 }
 

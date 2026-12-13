@@ -1,91 +1,27 @@
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::Context;
-use rayon::ThreadPool;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, params};
 
-use crate::media::MediaSubscription;
-use crate::project::ProjectRuntimeHandler;
-use crate::project::{ProjectRuntime, ProjectRuntimeThread};
-use crate::thumbnail::ThumbnailManagerClient;
-
-pub struct ProjectManager {
-    /// Project Name -> Project Runtime Handler
-    opened: HashMap<String, ProjectRuntimeThread>,
-    store: ProjectsStore,
-}
-
-impl ProjectManager {
-    pub fn new(global_root: &Path) -> anyhow::Result<Self> {
-        Ok(ProjectManager {
-            opened: HashMap::new(),
-            store: ProjectsStore::open_or_create(global_root)
-                .context("Failed to open or create ProjectManager db")?,
-        })
-    }
-
-    /// If you open a project twice, this will return error
-    pub fn open_project(
-        &mut self,
-        path: PathBuf,
-        thread_pool: Arc<ThreadPool>,
-    ) -> anyhow::Result<(
-        ProjectRuntimeHandler,
-        MediaSubscription,
-        ThumbnailManagerClient,
-        String,
-    )> {
-        if self
-            .opened
-            .contains_key(&path.to_string_lossy().into_owned())
-        {
-            anyhow::bail!("Project {} already opened", path.display());
-        }
-        // record to db
-        let default_name = path.file_name().map_or_else(
-            || "New Project".to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
-        let record = self.store.open_or_create_project(&path, &default_name)?;
-
-        let (thread, handler, media_sub, thumb_client) =
-            ProjectRuntime::new(path.clone(), thread_pool);
-        self.opened
-            .insert(path.to_string_lossy().into_owned(), thread);
-        Ok((handler, media_sub, thumb_client, record.name))
-    }
-
-    pub fn close_project(&mut self, path: &Path) {
-        let rt = self
-            .opened
-            .remove(&path.to_string_lossy().into_owned())
-            .unwrap();
-        rt.quit();
-    }
-}
-
-struct ProjectRecord {
-    id: i64,
-    path: PathBuf,
-    name: String,
+pub(super) struct ProjectRecord {
+    pub(super) id: i64,
+    pub(super) path: PathBuf,
+    pub(super) cached_name: String,
     /// UNIX Timestamp in ms
-    created_at: i64,
+    pub(super) created_at: i64,
     /// UNIX Timestamp in ms
-    opened_at: i64,
-    cover_thumb: Option<Vec<u8>>,
+    pub(super) opened_at: i64,
+    pub(super) cover_thumb: Option<Vec<u8>>,
 }
 
-/// TODO: Maybe we should inload db operations to a saperate thread rather than
-///       blocking the main thread.
-struct ProjectsStore {
+/// All methods here run on the Project Manager thread.
+pub(super) struct ProjectsStore {
     conn: Connection,
 }
 
 impl ProjectsStore {
-    fn open_or_create(global_root: &Path) -> anyhow::Result<Self> {
+    pub(super) fn open_or_create(global_root: &Path) -> anyhow::Result<Self> {
         let db_dir = global_root.join("db");
         fs::create_dir_all(&db_dir)
             .with_context(|| format!("Failed to create db dir {}", db_dir.display()))?;
@@ -122,7 +58,7 @@ impl ProjectsStore {
             .context("failed to initialize project manager database schema")
     }
 
-    fn open_or_create_project(
+    pub(super) fn open_or_create_project(
         &mut self,
         path: &Path,
         default_name: &str,
@@ -141,7 +77,7 @@ impl ProjectsStore {
                 Ok(ProjectRecord {
                     id: row.get(0)?,
                     path: PathBuf::from(row.get::<_, String>(1)?),
-                    name: row.get(2)?,
+                    cached_name: row.get(2)?,
                     created_at: row.get(3)?,
                     opened_at: row.get(4)?,
                     cover_thumb: row.get(5)?,
@@ -151,7 +87,7 @@ impl ProjectsStore {
         Ok(record)
     }
 
-    fn list_projects(&self) -> anyhow::Result<Vec<ProjectRecord>> {
+    pub(super) fn list_projects(&self) -> anyhow::Result<Vec<ProjectRecord>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, path, name, created_at, last_opened_at, cover_thumb
             FROM projects
@@ -162,7 +98,7 @@ impl ProjectsStore {
             Ok(ProjectRecord {
                 id: row.get(0)?,
                 path: PathBuf::from(row.get::<_, String>(1)?),
-                name: row.get(2)?,
+                cached_name: row.get(2)?,
                 created_at: row.get(3)?,
                 opened_at: row.get(4)?,
                 cover_thumb: row.get(5)?,
@@ -171,15 +107,5 @@ impl ProjectsStore {
 
         let projects = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(projects)
-    }
-
-    fn rename_project(&mut self, path: &Path, new_name: &str) -> anyhow::Result<()> {
-        let path = path.to_str().context("project path is not valid UTF-8")?;
-        let changed = self.conn.execute(
-            "UPDATE projects SET name = ?1 WHERE path = ?2",
-            params![new_name, path],
-        )?;
-        anyhow::ensure!(changed == 1, "project not found: {}", path);
-        Ok(())
     }
 }
