@@ -22,12 +22,23 @@ impl Rotation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CropRect {
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+impl Default for CropRect {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: u32::MAX,
+            height: u32::MAX,
+        }
+    }
 }
 
 impl CropRect {
@@ -50,6 +61,7 @@ impl CropRect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MediaTransform {
     // NOTE: Crop goes before rotation
     pub crop: Option<CropRect>,

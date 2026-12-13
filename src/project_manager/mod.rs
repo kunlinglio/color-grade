@@ -122,7 +122,8 @@ impl ProjectManager {
                 }
             }
             Command::CloseProject { path } => self.close_project(&path),
-            Command::ListProject { tx } => self.list_projects(tx),
+            // FIXME: Pass error to the ui
+            Command::ListProject { tx } => self.list_projects(tx).unwrap(),
         }
     }
 
@@ -167,11 +168,11 @@ impl ProjectManager {
         rt.quit();
     }
 
-    fn list_projects(&mut self, tx: async_channel::Sender<ProjectEntry>) {
+    fn list_projects(&mut self, tx: async_channel::Sender<ProjectEntry>) -> anyhow::Result<()> {
         let in_dbs = self
             .store
             .list_projects()
-            .expect("Failed to get project entries");
+            .context("Failed to get project entries")?;
         for entry in in_dbs {
             let path = entry.path;
             match ProjectSummary::detect(&path) {
@@ -182,7 +183,7 @@ impl ProjectManager {
                             Some(&summary.name),
                             Some(summary.created_at),
                         )
-                        .expect("Failed to sync project record");
+                        .context("Failed to sync project record")?;
                     if self
                         .opened
                         .contains_key(&path.to_string_lossy().into_owned())
@@ -231,6 +232,7 @@ impl ProjectManager {
                 }
             };
         }
+        Ok(())
     }
 }
 
