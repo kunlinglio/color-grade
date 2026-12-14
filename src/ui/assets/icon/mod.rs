@@ -54,6 +54,7 @@ define_icons! {
         CircleDotDashed => "circle-dot-dashed",
         FolderOpen => "folder-open",
         Gauge => "gauge",
+        ImageExclamationPoint => "image-exclamation-point",
         ImageOff => "image-off",
         ImagePlus => "image-plus",
         Info => "info",

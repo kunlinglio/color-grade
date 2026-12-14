@@ -734,8 +734,7 @@ fn render_missing(theme: Theme) -> AnyElement {
         .justify_center()
         .gap_1()
         .child(
-            // TODO: Use "image-exclamation-point" icon
-            Icon::new(AppIcon::ImageOff)
+            Icon::new(AppIcon::ImageExclamationPoint)
                 .text_color(theme.colors.text.secondary)
                 .size(px(32.)),
         )
