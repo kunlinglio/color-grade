@@ -23,5 +23,4 @@ Open a project folder on startup (skip the Project Manager):
 ```bash
 cargo run -- /path/to/project
 ```
-A non-folder path is rejected at startup.
 Run `cargo run -- --help` for all options.

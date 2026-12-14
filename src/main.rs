@@ -17,6 +17,14 @@ struct Args {
     /// Project folder to open on startup.
     #[arg(value_parser = is_folder)]
     project: Option<PathBuf>,
+
+    /// Directory that stores the global project store.
+    #[arg(long, default_value = "./global_store")]
+    global_store: PathBuf,
+
+    /// Directory that log files are written to.
+    #[arg(long, default_value = ".")]
+    log_dir: PathBuf,
 }
 
 fn is_folder(value: &str) -> Result<PathBuf, String> {
@@ -29,18 +37,21 @@ fn is_folder(value: &str) -> Result<PathBuf, String> {
 }
 
 fn main() {
-    let args = Args::parse();
-
     unsafe {
         set_env_variable("RUST_BACKTRACE", "1").unwrap();
     }
+
+    let args = Args::parse();
     logger::init(logger::LogLevel::Debug);
-    logger::add_file_sink(format!("{}.log", chrono::Local::now().format("%Y-%m-%d"))).unwrap();
+    logger::add_file_sink(
+        args.log_dir
+            .join(format!("{}.log", chrono::Local::now().format("%Y-%m-%d"))),
+    )
+    .unwrap();
     heifer::image_crate::register_image_decoder_hooks()
         .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
     // FIXME: Use real os APP_DATA path
-    let global_store_at = PathBuf::from("./global_store");
-    let cg_app = ColorGradeApp::new(&global_store_at, args.project)
+    let cg_app = ColorGradeApp::new(&args.global_store, args.project)
         .expect("Failed to create ColorGrade APP");
     cg_app.run();
 }

@@ -123,6 +123,12 @@ fn install_panic_hook() {
 }
 
 pub fn add_file_sink(path: impl AsRef<Path>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
