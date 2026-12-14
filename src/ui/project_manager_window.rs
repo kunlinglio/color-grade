@@ -2,6 +2,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 
 use super::app::ColorGradeApp;
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{Button, Icon, Text, TitleBar};
 use crate::ui::get_theme;
 
@@ -108,10 +109,7 @@ impl Render for ProjectManagerWindow {
                 TitleBar::new().child(
                     Button::new("open-settings")
                         .ml_auto()
-                        .child(
-                            Icon::new(assets::IconName::Settings)
-                                .text_color(theme.colors.text.primary),
-                        )
+                        .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
                         .on_click(|_event, _window, cx| {
                             SettingsWindow::open(cx).ok();
                         }),
@@ -133,7 +131,7 @@ impl Render for ProjectManagerWindow {
                         Button::new("load_project")
                             .primary()
                             .gap_1()
-                            .child(Icon::new(IconName::FolderOpen))
+                            .child(Icon::new(AppIcon::FolderOpen))
                             .child(Text::new("Chose a folder"))
                             .on_click(cx.listener(|this, _event, window, cx| {
                                 this.open_project(window, cx);

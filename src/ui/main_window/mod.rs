@@ -21,6 +21,7 @@ use crate::media::{Media, MediaSubscription};
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::task::Progress;
 use crate::thumbnail::ThumbnailManagerClient;
+use crate::ui::assets::AppIcon;
 
 use super::components::{
     Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
@@ -256,9 +257,9 @@ impl Render for MainWindow {
                         Button::new("theme-toggle")
                             .child(
                                 Icon::new(if theme.colors.is_dark {
-                                    assets::IconName::Sun
+                                    AppIcon::Sun
                                 } else {
-                                    assets::IconName::Moon
+                                    AppIcon::Moon
                                 })
                                 .text_color(theme.colors.text.primary),
                             )
@@ -280,8 +281,7 @@ impl Render for MainWindow {
                         // Settings button
                         Button::new("open-settings")
                             .child(
-                                Icon::new(assets::IconName::Settings)
-                                    .text_color(theme.colors.text.primary),
+                                Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
                             )
                             .on_click(|_event, _window, cx| {
                                 SettingsWindow::open(cx).ok();

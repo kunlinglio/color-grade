@@ -1,8 +1,8 @@
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{Button, Icon, Outline, Text};
 use crate::ui::get_theme;
 use crate::ui::main_window::editor::Editor;
@@ -391,7 +391,7 @@ impl Render for NodeCard {
                     .justify_center()
                     .items_center()
                     .child(
-                        Icon::new(IconName::Layers)
+                        Icon::new(AppIcon::Layers)
                             .size(px(20.))
                             .text_color(theme.colors.text.secondary),
                     )
@@ -429,7 +429,7 @@ impl Render for NodeCard {
                                 .size(px(16.))
                                 .p_0()
                                 .rounded_full()
-                                .child(Icon::new(IconName::Plus).size(px(12.)))
+                                .child(Icon::new(AppIcon::Plus).size(px(12.)))
                                 .on_click(cx.listener(|this, _event, _window, cx| {
                                     this.add_serial_node(cx);
                                 })),
@@ -463,7 +463,7 @@ impl Render for NodeCard {
                                     .size(px(16.))
                                     .p_0()
                                     .rounded_full()
-                                    .child(Icon::new(IconName::Plus).size(px(12.)))
+                                    .child(Icon::new(AppIcon::Plus).size(px(12.)))
                                     .on_click(cx.listener(|this, _event, _window, cx| {
                                         this.add_parallel_node(cx);
                                     })),

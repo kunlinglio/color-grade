@@ -1,0 +1,105 @@
+use std::borrow::Cow;
+
+use gpui_kit::component::IconNamed;
+use gpui_kit::{AssetSource, Result, SharedString};
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AppAssets;
+
+macro_rules! define_icons {
+    (
+        lucide { $($lucide_variant:ident => $lucide_slug:literal),* $(,)? }
+        codicon { $($codicon_variant:ident => $codicon_slug:literal),* $(,)? }
+    ) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum AppIcon {
+            $($lucide_variant,)*
+            $($codicon_variant,)*
+        }
+
+        impl AppIcon {
+            const ALL: &[Self] = &[
+                $(Self::$lucide_variant,)*
+                $(Self::$codicon_variant,)*
+            ];
+
+            pub const fn asset_path(self) -> &'static str {
+                match self {
+                    $(Self::$lucide_variant => concat!("icons/", $lucide_slug, ".svg"),)*
+                    $(Self::$codicon_variant => concat!("icons/", $codicon_slug, ".svg"),)*
+                }
+            }
+
+            pub const fn data(self) -> &'static [u8] {
+                match self {
+                    $(Self::$lucide_variant => include_bytes!(concat!("node_modules/lucide-static/icons/", $lucide_slug, ".svg")),)*
+                    $(Self::$codicon_variant => include_bytes!(concat!("node_modules/@vscode/codicons/src/icons/", $codicon_slug, ".svg")),)*
+                }
+            }
+        }
+    };
+}
+
+define_icons! {
+    lucide {
+        Aperture => "aperture",
+        ArrowDownUp => "arrow-down-up",
+        Axis3d => "axis-3d",
+        Brush => "brush",
+        ChartColumn => "chart-column",
+        ChartColumnIncreasing => "chart-column-increasing",
+        Check => "check",
+        ChevronsUpDown => "chevrons-up-down",
+        CircleDot => "circle-dot",
+        CircleDotDashed => "circle-dot-dashed",
+        FolderOpen => "folder-open",
+        Gauge => "gauge",
+        ImageOff => "image-off",
+        ImagePlus => "image-plus",
+        Info => "info",
+        Layers => "layers",
+        Layers2 => "layers-2",
+        LoaderCircle => "loader-circle",
+        Maximize => "maximize",
+        Moon => "moon",
+        Opacity => "opacity",
+        Plus => "plus",
+        Settings => "settings",
+        SlidersHorizontal => "sliders-horizontal",
+        Sparkles => "sparkles",
+        Spline => "spline",
+        Sun => "sun",
+        ZodiacAquarius => "zodiac-aquarius",
+    }
+    codicon {
+        WindowClose => "chrome-close",
+        WindowMaximize => "chrome-maximize",
+        WindowMinimize => "chrome-minimize",
+        WindowRestore => "chrome-restore",
+    }
+}
+
+impl IconNamed for AppIcon {
+    fn path(self) -> SharedString {
+        self.asset_path().into()
+    }
+}
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(AppIcon::ALL
+            .iter()
+            .copied()
+            .find(|icon| icon.asset_path() == path)
+            .map(|icon| Cow::Borrowed(icon.data())))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(AppIcon::ALL
+            .iter()
+            .map(|icon| icon.asset_path())
+            .filter(|icon_path| icon_path.starts_with(path))
+            .map(Into::into)
+            .collect())
+    }
+}

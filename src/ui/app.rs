@@ -8,6 +8,7 @@ use rayon::ThreadPool;
 use crate::project_manager::{ProjectManager, ProjectManagerHandler};
 use crate::settings;
 
+use super::assets::AppAssets;
 use super::{MainWindow, ProjectManagerWindow, init_theme};
 
 pub struct ColorGradeApp {
@@ -67,7 +68,7 @@ impl ColorGradeApp {
 
     pub fn run(self) {
         gpui_kit::application()
-            .with_assets(gpui_kit::assets::AllAssets)
+            .with_assets(AppAssets)
             .run(move |app| {
                 // This must be called before using any GPUI Component features.
                 gpui_kit::init(app);

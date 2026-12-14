@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use crate::ui::components::Icon;
 use gpui_kit::IntoElement;
-use gpui_kit::assets::IconName;
 use gpui_kit::base::{CheckboxState, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::get_theme;
 
 #[derive(IntoElement)]
@@ -91,7 +91,7 @@ impl RenderOnce for CheckBox {
                         checked,
                         |element| {
                             element.child(
-                                Icon::new(IconName::Check)
+                                Icon::new(AppIcon::Check)
                                     .text_color(theme.colors.text.inverse)
                                     .size(theme.typography.content),
                             )

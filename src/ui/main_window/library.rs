@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -14,6 +13,7 @@ use crate::media::Media;
 use crate::media::{self, MediaSubscription};
 use crate::project::ProjectRuntimeHandler;
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{
     Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
 };
@@ -301,7 +301,7 @@ impl Library {
         let this = cx.weak_entity();
         let sort_popup = cx.new(|cx| {
             let mut button = PopupButton::new("library-sort-by")
-                .override_icon(IconName::ArrowDownUp)
+                .override_icon(AppIcon::ArrowDownUp)
                 .on_select_changed(move |sort_by, _window, app| {
                     log_if_err!(this.update(app, |this, cx| {
                         this.change_sort_by(sort_by);
@@ -735,7 +735,7 @@ fn render_missing(theme: Theme) -> AnyElement {
         .gap_1()
         .child(
             // TODO: Use "image-exclamation-point" icon
-            Icon::new(assets::IconName::ImageOff)
+            Icon::new(AppIcon::ImageOff)
                 .text_color(theme.colors.text.secondary)
                 .size(px(32.)),
         )
@@ -757,7 +757,7 @@ fn render_thumb(theme: Theme, thumb: Option<ThumbnailState>) -> AnyElement {
             .into_any_element(),
         Some(ThumbnailState::Failed) => bg
             .child(
-                Icon::new(assets::IconName::ImageOff)
+                Icon::new(AppIcon::ImageOff)
                     .text_color(theme.colors.text.secondary)
                     .size(px(32.)),
             )

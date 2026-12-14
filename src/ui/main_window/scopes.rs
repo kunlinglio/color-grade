@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::diagnostics::TraceEvent;
 use crate::render::{RenderedFrame, ScopeGraph};
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 
@@ -33,10 +33,10 @@ impl SelectOption for ChosenScope {
     }
     fn display(self, _app: &App) -> impl IntoElement {
         match self {
-            Self::BrightnessHistogram => Icon::new(IconName::ChartColumn),
-            Self::RGBHistogram => Icon::new(IconName::ChartColumnIncreasing),
-            Self::Vectorscope => Icon::new(IconName::CircleDotDashed),
-            Self::Waveform => Icon::new(IconName::ZodiacAquarius),
+            Self::BrightnessHistogram => Icon::new(AppIcon::ChartColumn),
+            Self::RGBHistogram => Icon::new(AppIcon::ChartColumnIncreasing),
+            Self::Vectorscope => Icon::new(AppIcon::CircleDotDashed),
+            Self::Waveform => Icon::new(AppIcon::ZodiacAquarius),
         }
     }
 }

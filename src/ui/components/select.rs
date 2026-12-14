@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::{ElementExt, Popover, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use strum::IntoEnumIterator;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{Button, Dot, Icon};
 use crate::ui::get_theme;
 
@@ -196,7 +196,7 @@ pub struct PopupButton<T: SelectOption> {
     width: Option<Pixels>,
     height: Option<Pixels>,
     min_width: Option<Pixels>,
-    icon: Option<IconName>,
+    icon: Option<AppIcon>,
 }
 
 impl<T: SelectOption> PopupButton<T> {
@@ -219,7 +219,7 @@ impl<T: SelectOption> PopupButton<T> {
         self
     }
 
-    pub fn override_icon(mut self, icon: IconName) -> Self {
+    pub fn override_icon(mut self, icon: AppIcon) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -305,7 +305,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
                     })
                     .child(
                         Icon::new(match icon {
-                            None => IconName::ChevronsUpDown,
+                            None => AppIcon::ChevronsUpDown,
                             Some(icon) => icon,
                         })
                         .flex_none()
@@ -366,7 +366,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
                             //     is_selected,
                             //     |element| {
                             //         element.child(
-                            //             Icon::new(IconName::Check)
+                            //             Icon::new(AppIcon::Check)
                             //                 .text_color(theme.colors.text.primary)
                             //                 .size(theme.typography.content),
                             //         )

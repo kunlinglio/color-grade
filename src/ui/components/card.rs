@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::get_theme;
 
 use super::{CheckBox, Icon, Text};
@@ -14,7 +14,7 @@ use super::{CheckBox, Icon, Text};
 pub struct SectionCard {
     id: ElementId,
     title: SharedString,
-    icon: Option<IconName>,
+    icon: Option<AppIcon>,
     selected: bool,
     children: Vec<AnyElement>,
     on_selected_change: Option<Rc<dyn Fn(bool, &mut Window, &mut App)>>,
@@ -34,7 +34,7 @@ impl SectionCard {
         }
     }
 
-    pub fn icon(mut self, icon: IconName) -> Self {
+    pub fn icon(mut self, icon: AppIcon) -> Self {
         self.icon = Some(icon);
         self
     }

@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
 
 use crate::diagnostics::TraceEvent;
 use crate::render::RenderedFrame;
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{Button, Icon, Loading, ResizeSensitive, Text};
 use crate::ui::get_theme;
 
@@ -276,7 +276,7 @@ impl Render for Monitor {
                         .justify_center()
                         .gap_2()
                         .child(
-                            Icon::new(assets::IconName::ImagePlus)
+                            Icon::new(AppIcon::ImagePlus)
                                 .text_color(theme.colors.text.secondary)
                                 .size(px(50.)),
                         )
@@ -397,7 +397,7 @@ impl Render for Monitor {
                                                     );
                                                 }
                                             })
-                                            .child(Icon::new(IconName::Maximize).size(px(18.))),
+                                            .child(Icon::new(AppIcon::Maximize).size(px(18.))),
                                     ),
                             )
                             .into_any_element()

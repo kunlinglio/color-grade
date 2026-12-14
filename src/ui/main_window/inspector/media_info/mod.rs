@@ -4,12 +4,12 @@ mod transform_tab;
 
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::media::{Media, RawDecodeOptions};
 use crate::render::MediaTransform;
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 use crate::ui::get_theme;
 
@@ -38,9 +38,9 @@ impl SelectOption for TabTag {
     fn display(self, app: &App) -> impl IntoElement {
         let size = get_theme(app).typography.subtitle;
         match self {
-            Self::Info => Icon::new(IconName::Info).size(size),
-            Self::Transform => Icon::new(IconName::Layers2).size(size),
-            Self::Raw => Icon::from_data(include_bytes!("../../../assets/opacity.svg")).size(size),
+            Self::Info => Icon::new(AppIcon::Info).size(size),
+            Self::Transform => Icon::new(AppIcon::Layers2).size(size),
+            Self::Raw => Icon::new(AppIcon::Opacity).size(size),
         }
     }
 }

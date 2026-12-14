@@ -1,7 +1,7 @@
-use gpui_kit::assets::IconName;
 use gpui_kit::*;
 
 use crate::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{SectionCard, SliderRange, SliderWithField};
 
 use super::super::{Inspector, Panel, new_slider_field};
@@ -140,7 +140,7 @@ impl VfxTab {
         father: WeakEntity<Inspector>,
     ) -> impl IntoIterator<Item = AnyElement> {
         let vignette = SectionCard::new("vfx-vignette", "Vignette")
-            .icon(IconName::Aperture)
+            .icon(AppIcon::Aperture)
             .select(self.vignette_enabled)
             .on_selected_change({
                 let father = father.clone();

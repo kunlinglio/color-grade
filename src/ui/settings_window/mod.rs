@@ -6,7 +6,6 @@ mod ui;
 use about::AboutTab;
 use anyhow::Context as _;
 use colors::ColorsTab;
-use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -14,6 +13,7 @@ use performance::PerformanceTab;
 use strum::EnumIter;
 use ui::UITab;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{TitleBar, VerticalSelect};
 use crate::ui::get_theme;
 
@@ -38,19 +38,19 @@ impl SelectOption for TabTag {
             .justify_center()
             .map(|div| match self {
                 TabTag::UI => div
-                    .child(Icon::new(IconName::Brush).size(theme.typography.subtitle))
+                    .child(Icon::new(AppIcon::Brush).size(theme.typography.subtitle))
                     .child(Text::new("UI").subtitle()),
                 TabTag::Colors => div
                     .flex()
-                    .child(Icon::new(IconName::Axis3d).size(theme.typography.subtitle))
+                    .child(Icon::new(AppIcon::Axis3d).size(theme.typography.subtitle))
                     .child(Text::new("Colors").subtitle()),
                 TabTag::Performance => div
                     .flex()
-                    .child(Icon::new(IconName::Gauge).size(theme.typography.subtitle))
+                    .child(Icon::new(AppIcon::Gauge).size(theme.typography.subtitle))
                     .child(Text::new("Performance").subtitle()),
                 TabTag::About => div
                     .flex()
-                    .child(Icon::new(IconName::Info).size(theme.typography.subtitle))
+                    .child(Icon::new(AppIcon::Info).size(theme.typography.subtitle))
                     .child(Text::new("About").subtitle()),
             })
     }

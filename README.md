@@ -1,11 +1,15 @@
 # Color Grade
 
 ## Build
-1. init submodules
+1. Initialize submodules.
     ```bash
-    git submoudule update --init --recursive
+    git submodule update --init --recursive
     ```
-2. build app
+2. Install the UI icon package.
+    ```bash
+    npm ci --prefix src/ui/assets/icon
+    ```
+3. Build the app.
     ```bash
     cargo build
     ```

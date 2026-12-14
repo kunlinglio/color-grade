@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Context as _;
-use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -9,6 +8,7 @@ use gpui_kit::*;
 use crate::project::{
     EdgeTarget, GeneratorNodeKind, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff,
 };
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{Button, Icon, ResizeSensitive, Text};
 use crate::ui::main_window::editor::{self, Editor};
 use crate::ui::main_window::panel_header;
@@ -456,7 +456,7 @@ impl Render for Nodes {
                         Button::new("add-generator")
                             .normal()
                             .p_1()
-                            .child(Icon::new(IconName::Plus))
+                            .child(Icon::new(AppIcon::Plus))
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.add_generator(cx);
                             })),

@@ -1,9 +1,9 @@
-use gpui_kit::assets::IconName;
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::base::StyledExt;
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::*;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::components::Icon;
 use crate::ui::get_theme;
 
@@ -196,12 +196,12 @@ impl ControlIcon {
         }
     }
 
-    fn icon(&self) -> IconName {
+    fn icon(&self) -> AppIcon {
         match self {
-            Self::Minimize => IconName::WindowMinimize,
-            Self::Restore => IconName::WindowRestore,
-            Self::Maximize => IconName::WindowMaximize,
-            Self::Close => IconName::WindowClose,
+            Self::Minimize => AppIcon::WindowMinimize,
+            Self::Restore => AppIcon::WindowRestore,
+            Self::Maximize => AppIcon::WindowMaximize,
+            Self::Close => AppIcon::WindowClose,
         }
     }
 

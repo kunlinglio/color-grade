@@ -1,5 +1,4 @@
 use gpui_kit::IntoElement;
-use gpui_kit::assets::IconName;
 use gpui_kit::base::StyledExt;
 use gpui_kit::base::input::{Input, InputEditorStyle, InputState};
 use gpui_kit::component::spinner::Spinner as BaseSpinner;
@@ -7,6 +6,7 @@ use gpui_kit::component::{Sizable as _, Size as ComponentSize};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::ui::assets::AppIcon;
 use crate::ui::get_theme;
 
 #[derive(IntoElement)]
@@ -92,12 +92,6 @@ impl Icon {
     pub fn new(icon: impl Into<component::Icon>) -> Self {
         Self {
             icon: component::Icon::new(icon),
-            style: StyleRefinement::default(),
-        }
-    }
-    pub fn from_data(bytes: &'static [u8]) -> Self {
-        Self {
-            icon: component::Icon::default().data(bytes),
             style: StyleRefinement::default(),
         }
     }
@@ -198,7 +192,7 @@ impl RenderOnce for Loading {
         div()
             .child(
                 BaseSpinner::new()
-                    .icon(IconName::LoaderCircle)
+                    .icon(AppIcon::LoaderCircle)
                     .with_size(
                         self.size
                             .unwrap_or(ComponentSize::Size(theme.typography.content)),

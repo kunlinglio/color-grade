@@ -3,11 +3,11 @@ mod curves_tab;
 mod vfx_tab;
 mod wheels_tab;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::project::NormalNodeAttr;
+use crate::ui::assets::AppIcon;
 use crate::ui::components::{HorizontalSelect, Icon, SelectOption};
 
 use basic_tab::BasicTab;
@@ -48,10 +48,10 @@ impl SelectOption for TabTag {
 
     fn display(self, _app: &App) -> impl IntoElement {
         match self {
-            Self::Basic => Icon::new(IconName::SlidersHorizontal),
-            Self::Wheels => Icon::new(IconName::CircleDot),
-            Self::Curves => Icon::new(IconName::Spline),
-            Self::Vfx => Icon::new(IconName::Sparkles),
+            Self::Basic => Icon::new(AppIcon::SlidersHorizontal),
+            Self::Wheels => Icon::new(AppIcon::CircleDot),
+            Self::Curves => Icon::new(AppIcon::Spline),
+            Self::Vfx => Icon::new(AppIcon::Sparkles),
         }
     }
 }
