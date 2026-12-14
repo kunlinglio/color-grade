@@ -1,18 +1,22 @@
 # Color Grade
 
 ## Build
-1. Initialize submodules.
+1. Install [just](https://github.com/casey/just).
     ```bash
-    git submodule update --init --recursive
+    cargo install just
     ```
-2. Install the UI icon package.
+
+2. Initialize submodules and install the UI icon package.
     ```bash
-    npm ci --prefix src/ui/assets/icon
+    just setup
     ```
+
 3. Build the app.
     ```bash
     cargo build
     ```
+
+To remove the build artifacts and the UI icon package's dependencies, run `just clean`.
 
 ## Run
 Open a project folder on startup (skip the Project Manager):
@@ -21,18 +25,3 @@ cargo run -- /path/to/project
 ```
 A non-folder path is rejected at startup.
 Run `cargo run -- --help` for all options.
-
-## Debug UI (Optional)
-We have configured bacon to make UI debugging cycle more convenient.
-
-1. Install bacon
-    ```bash
-    cargo install bacon
-    ```
-
-2. Start watch task
-    ```bash
-    bacon
-    ```
-
-3. Then the binary will be automatically rebuild background when you saving files. Run `cargo run` when you want to preview UI.
