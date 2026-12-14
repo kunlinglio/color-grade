@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -55,7 +55,7 @@ impl DecodedImage {
         }
     }
 
-    fn decode_compressed(path: &PathBuf, thumb: Option<(u32, u32)>) -> anyhow::Result<Self> {
+    fn decode_compressed(path: &Path, thumb: Option<(u32, u32)>) -> anyhow::Result<Self> {
         let mut decoder = image::ImageReader::open(&path)
             .with_context(|| format!("Failed to open image {}", path.display()))?
             .with_guessed_format()

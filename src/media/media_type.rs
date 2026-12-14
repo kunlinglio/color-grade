@@ -2,7 +2,8 @@ use std::fs::{self, File};
 use std::io;
 use std::io::Read;
 use std::path::Path;
-use std::path::PathBuf;
+
+use crate::path::AbsolutePath;
 
 use super::raw;
 
@@ -39,7 +40,7 @@ impl MediaKind {
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct Media {
-    pub path: PathBuf,
+    pub path: AbsolutePath,
     pub kind: MediaKind,
     pub hash: MediaHash,
     /// (width, height) in pixels.
@@ -49,13 +50,15 @@ pub struct Media {
 }
 
 impl Media {
-    pub fn from_path(path: PathBuf) -> Option<Self> {
-        let Some((kind, size)) = MediaKind::detect(&path) else {
+    pub fn from_path(path: impl AsRef<Path>) -> Option<Self> {
+        let path = path.as_ref();
+        let Some((kind, size)) = MediaKind::detect(path) else {
             return None;
         };
-        let Ok(hash) = MediaHash::from_file(&path) else {
+        let Ok(hash) = MediaHash::from_file(path) else {
             return None;
         };
+        let path = AbsolutePath::canonicalize(path).ok()?;
         let file_size = fs::metadata(&path).map(|m| m.len()).ok();
         Some(Media {
             path,

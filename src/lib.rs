@@ -3,6 +3,7 @@ mod diagnostics;
 mod color;
 mod math;
 mod media;
+mod path;
 mod project;
 mod project_manager;
 mod render;

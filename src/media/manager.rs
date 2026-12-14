@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::Context;
 use futures::FutureExt;
 use futures::channel::mpsc;
 use notify_debouncer_full::notify::event::{ModifyKind, RenameMode};
@@ -13,6 +14,7 @@ use notify_debouncer_full::{
 };
 use rayon::ThreadPool;
 
+use crate::path::{AbsolutePath, ProjectRoot};
 use crate::task::OneFlight;
 
 use super::media_type::Media;
@@ -26,7 +28,7 @@ pub struct MediaManager {
     scan_rx: async_channel::Receiver<ScanOutput>,
 
     /// Path -> Media
-    media: HashMap<PathBuf, Arc<Media>>,
+    media: HashMap<AbsolutePath, Arc<Media>>,
     /// Whether at least one full scan has completed.
     complete_a_full_scan: bool,
     /// Sender for ui subscriber
@@ -46,13 +48,11 @@ enum ScanOutput {
     Found(Arc<Media>),
     Missing(PathBuf),
     Remove(Vec<PathBuf>),
-    Finished(HashSet<PathBuf>),
+    Finished(HashSet<AbsolutePath>),
 }
 
 impl MediaManager {
-    pub fn new(root: PathBuf, thread_pool: Arc<ThreadPool>) -> Self {
-        let root = root.canonicalize().unwrap();
-
+    pub fn new(root: ProjectRoot, thread_pool: Arc<ThreadPool>) -> anyhow::Result<Self> {
         let (watch_tx, watch_rx) = async_channel::unbounded();
         let mut watcher = new_debouncer(
             Duration::from_millis(500),
@@ -68,10 +68,10 @@ impl MediaManager {
                 }
             },
         )
-        .expect("failed to create notify watcher");
+        .context("failed to create notify watcher")?;
         watcher
             .watch(&root, RecursiveMode::Recursive)
-            .expect(&format!("Failed to watch dir {}", root.display()));
+            .with_context(|| format!("Failed to watch dir {}", root.display()))?;
 
         let (scan_tx, scan_rx) = async_channel::unbounded::<ScanOutput>();
 
@@ -114,7 +114,7 @@ impl MediaManager {
         // first full scan after init
         scan_task.submit(ScanTrigger::All);
 
-        MediaManager {
+        Ok(MediaManager {
             watch_rx,
             _watcher: watcher,
             scan_rx,
@@ -122,7 +122,7 @@ impl MediaManager {
             media: HashMap::new(),
             complete_a_full_scan: false,
             ui_tx: Vec::new(),
-        }
+        })
     }
 
     pub fn subscribe(&mut self) -> MediaSubscription {
@@ -224,7 +224,7 @@ impl MediaManager {
     }
 
     fn apply(
-        media: &mut HashMap<PathBuf, Arc<Media>>,
+        media: &mut HashMap<AbsolutePath, Arc<Media>>,
         output: ScanOutput,
         mut emit: impl FnMut(Event),
     ) {
@@ -260,7 +260,7 @@ impl MediaManager {
         }
     }
 
-    fn forget(media: &mut HashMap<PathBuf, Arc<Media>>, path: &Path, emit: &mut impl FnMut(Event)) {
+    fn forget(media: &mut HashMap<AbsolutePath, Arc<Media>>, path: &Path, emit: &mut impl FnMut(Event)) {
         media.retain(|p, media| {
             if p.starts_with(path) {
                 emit(Event::Remove(media.clone()));
@@ -287,7 +287,7 @@ fn recursive_scan(
         return;
     }
     if metadata.is_file() {
-        let Some(media) = Media::from_path(from.to_owned()) else {
+        let Some(media) = Media::from_path(from) else {
             on_unavailable(from);
             return;
         };

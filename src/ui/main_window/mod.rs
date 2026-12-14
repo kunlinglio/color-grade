@@ -6,7 +6,6 @@ mod nodes;
 mod scopes;
 
 use crate::diagnostics::format_error;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -18,6 +17,7 @@ use library::Library;
 use super::app::ColorGradeApp;
 use crate::diagnostics::TraceEvent;
 use crate::media::{Media, MediaSubscription};
+use crate::path::ProjectRoot;
 use crate::project::{OpenProgress, ProjectRuntimeHandler};
 use crate::task::Progress;
 use crate::thumbnail::ThumbnailManagerClient;
@@ -33,7 +33,7 @@ use super::{SettingsWindow, Theme, get_theme, set_theme};
 
 pub struct MainWindow {
     title: String,
-    path: PathBuf,
+    path: ProjectRoot,
     open_progress_factory: ProgressFactory<OpenProgress>,
     // Views
     monitor: Entity<monitor::Monitor>,
@@ -51,15 +51,16 @@ impl MainWindow {
         cx: &mut Context<Self>,
         title: String,
         runtime: ProjectRuntimeHandler,
-        project_path: PathBuf,
+        project_path: ProjectRoot,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
     ) -> Self {
         let path = project_path.clone();
+        let root = project_path.clone();
 
         cx.on_release(move |_, app| {
             ColorGradeApp::update_global(app, |cg_app, _| {
-                cg_app.close_project(&project_path);
+                cg_app.close_project(&root);
             });
         })
         .detach();
@@ -108,7 +109,7 @@ impl MainWindow {
     pub fn open(
         app: &mut App,
         runtime: ProjectRuntimeHandler,
-        project_path: PathBuf,
+        project_path: ProjectRoot,
         title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,

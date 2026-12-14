@@ -11,6 +11,7 @@ use strum::EnumIter;
 
 use crate::media::Media;
 use crate::media::{self, MediaSubscription};
+use crate::path::{AbsolutePath, ProjectRelPath};
 use crate::project::ProjectRuntimeHandler;
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::ui::assets::AppIcon;
@@ -352,7 +353,7 @@ impl Library {
         }
     }
 
-    fn apply_edited_media(&mut self, edited: Vec<PathBuf>, cx: &mut Context<Self>) {
+    fn apply_edited_media(&mut self, edited: Vec<ProjectRelPath>, cx: &mut Context<Self>) {
         let Some(root) = self
             .father
             .upgrade()
@@ -362,9 +363,9 @@ impl Library {
         };
         let edited: HashSet<PathBuf> = edited
             .into_iter()
-            .map(|rel_path| root.join(rel_path))
+            .map(|rel_path| root.resolve(&rel_path))
             .collect();
-        let media_paths: HashSet<PathBuf> = self
+        let media_paths: HashSet<AbsolutePath> = self
             .media_list
             .list
             .iter()
@@ -372,7 +373,9 @@ impl Library {
             .collect();
         self.media_list.list.retain(|entry| match entry {
             LibraryEntry::Media(_) => true,
-            LibraryEntry::Missing { path } => edited.contains(path) && !media_paths.contains(path),
+            LibraryEntry::Missing { path } => {
+                edited.contains(path) && !media_paths.contains(path.as_path())
+            }
         });
         let present: HashSet<PathBuf> = self
             .media_list
@@ -637,7 +640,7 @@ fn media_list(
                 // Use path rather than media to avoid select state change when media updated
                 let is_selected = selected_media
                     .as_ref()
-                    .is_some_and(|selected| selected.path == entry.path());
+                    .is_some_and(|selected| selected.path.as_path() == entry.path());
 
                 let this = this.clone();
 

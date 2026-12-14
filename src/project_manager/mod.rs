@@ -13,6 +13,7 @@ use rayon::ThreadPool;
 use uuid::Uuid;
 
 use crate::media::MediaSubscription;
+use crate::path::ProjectRoot;
 use crate::project::{ProjectRuntime, ProjectRuntimeThread};
 use crate::project::{ProjectRuntimeHandler, ProjectSummary};
 use crate::thumbnail::ThumbnailManagerClient;
@@ -132,32 +133,30 @@ impl ProjectManager {
         path: PathBuf,
         thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<(
-        PathBuf,
+        ProjectRoot,
         String,
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
     )> {
-        let path = path
-            .canonicalize()
-            .with_context(|| format!("Failed to canonicalize project path {}", path.display()))?;
+        let root = ProjectRoot::new(&path)?;
 
         if self
             .opened
-            .contains_key(&path.to_string_lossy().into_owned())
+            .contains_key(&root.to_string_lossy().into_owned())
         {
-            anyhow::bail!("Project {} already opened", path.display());
+            anyhow::bail!("Project {} already opened", root.display());
         }
         // record to db
         let (thread, handler, media_sub, thumb_client, summary) =
-            ProjectRuntime::new(path.clone(), thread_pool).with_context(|| {
-                format!("Failed to create project runtime on {}", path.display())
+            ProjectRuntime::new(root.clone(), thread_pool).with_context(|| {
+                format!("Failed to create project runtime on {}", root.display())
             })?;
-        let _ = self.store.open_or_create_project(&path, &summary)?;
+        let _ = self.store.open_or_create_project(&root, &summary)?;
         // the name will sync to project manager db later, so we do not need to write back here
         self.opened
-            .insert(path.to_string_lossy().into_owned(), thread);
-        Ok((path, summary.name, handler, media_sub, thumb_client))
+            .insert(root.to_string_lossy().into_owned(), thread);
+        Ok((root, summary.name, handler, media_sub, thumb_client))
     }
 
     fn close_project(&mut self, path: &Path) {
@@ -258,7 +257,7 @@ impl ProjectManagerHandler {
         path: PathBuf,
         thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<(
-        PathBuf,
+        ProjectRoot,
         String,
         ProjectRuntimeHandler,
         MediaSubscription,
@@ -321,7 +320,7 @@ enum Command {
         thread_pool: Arc<ThreadPool>,
         reply: oneshot::Sender<
             anyhow::Result<(
-                PathBuf,
+                ProjectRoot,
                 String,
                 ProjectRuntimeHandler,
                 MediaSubscription,

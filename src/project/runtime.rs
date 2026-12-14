@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
@@ -11,6 +11,7 @@ use rayon::ThreadPool;
 use crate::diagnostics::TraceEvent;
 use crate::media::MediaSubscription;
 use crate::media::{Media, MediaManager};
+use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::project::session::SessionClient;
 use crate::render;
 use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
@@ -24,8 +25,8 @@ use super::{OpenProgress, ProjectSummary};
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
     /// (Relative path from root, session)
-    opened: Option<(PathBuf, Session)>,
-    root: PathBuf,
+    opened: Option<(ProjectRelPath, Session)>,
+    root: ProjectRoot,
 
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
@@ -39,7 +40,7 @@ pub struct ProjectRuntime {
 
 impl ProjectRuntime {
     pub fn new(
-        project_path: PathBuf,
+        root: ProjectRoot,
         thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<(
         ProjectRuntimeThread,
@@ -48,17 +49,17 @@ impl ProjectRuntime {
         ThumbnailManagerClient,
         ProjectSummary,
     )> {
-        let default_name = project_path.file_name().map_or_else(
+        let default_name = root.file_name().map_or_else(
             || "New Project".to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
         let render_backend = render::new_backend(thread_pool.clone());
-        let media_manager = MediaManager::new(project_path.clone(), thread_pool.clone());
+        let media_manager = MediaManager::new(root.clone(), thread_pool.clone())?;
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
-        let (name, project_store) = ProjectStore::open_or_create(&project_path, &default_name)
+        let (name, project_store) = ProjectStore::open_or_create(&root, &default_name)
             .context("Failed to create or open project db")?;
         let mut this = ProjectRuntime {
-            root: project_path,
+            root,
             opened: None,
             media_manager,
             thumbnail_manager,
@@ -213,17 +214,8 @@ impl ProjectRuntime {
         Ok((session_client, scope_rx, monitor_rx))
     }
 
-    fn rel_from_root(&self, media: &Path) -> anyhow::Result<PathBuf> {
-        Ok(media
-            .strip_prefix(&self.root)
-            .with_context(|| {
-                format!(
-                    "Media {} is outside project {}",
-                    media.display(),
-                    self.root.display()
-                )
-            })?
-            .to_path_buf())
+    fn rel_from_root(&self, media: &AbsolutePath) -> anyhow::Result<ProjectRelPath> {
+        self.root.relativize(media)
     }
 }
 
@@ -280,7 +272,7 @@ impl ProjectRuntimeHandler {
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
     }
 
-    pub async fn list_edited_media(&self) -> Vec<PathBuf> {
+    pub async fn list_edited_media(&self) -> Vec<ProjectRelPath> {
         let (reply, rx) = oneshot::channel();
         if self
             .cmd_sender
@@ -312,6 +304,6 @@ enum Command {
         reply: oneshot::Sender<anyhow::Result<()>>,
     },
     ListEditedMedia {
-        reply: oneshot::Sender<Vec<PathBuf>>,
+        reply: oneshot::Sender<Vec<ProjectRelPath>>,
     },
 }

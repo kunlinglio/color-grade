@@ -1,9 +1,11 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use uuid::Uuid;
+
+use crate::path::{ProjectRelPath, ProjectRoot};
 
 use super::SessionSnapshot;
 
@@ -16,7 +18,7 @@ pub(super) struct ProjectStore {
 
 impl ProjectStore {
     pub(super) fn open_or_create(
-        project_root: &Path,
+        project_root: &ProjectRoot,
         default_name: &str,
     ) -> anyhow::Result<(ProjectSummary, Self)> {
         let db_dir = project_root.join(".color-grade").join("db");
@@ -43,13 +45,12 @@ impl ProjectStore {
 
     pub(super) fn save_edits(
         &mut self,
-        rel_path: &Path,
+        rel_path: &ProjectRelPath,
         edits: &SessionSnapshot,
     ) -> anyhow::Result<()> {
-        assert!(rel_path.is_relative());
         if edits == &SessionSnapshot::default() {
             // Forget the edits of an untouched media.
-            let rel_path = rel_path.to_str().context("failed to convert path to str")?;
+            let rel_path = rel_path.to_str()?;
             self.conn.execute(
                 "DELETE FROM media_edits WHERE rel_path = ?1",
                 params![rel_path],
@@ -68,7 +69,7 @@ impl ProjectStore {
                 updated_at      = excluded.updated_at
             ",
             params![
-                rel_path.to_str().context("failed to convert path to str")?,
+                rel_path.to_str()?,
                 serde_json::to_string(edits).expect("Serialize should not failed"),
                 EDITS_PAYLOAD_VERSION,
                 now,
@@ -78,23 +79,25 @@ impl ProjectStore {
         Ok(())
     }
 
-    pub(super) fn list_edited_media(&self) -> anyhow::Result<Vec<PathBuf>> {
+    pub(super) fn list_edited_media(&self) -> anyhow::Result<Vec<ProjectRelPath>> {
         let mut stmt = self.conn.prepare("SELECT rel_path FROM media_edits")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut paths = Vec::new();
         for rel_path in rows {
-            paths.push(PathBuf::from(rel_path?));
+            paths.push(ProjectRelPath::parse_str(rel_path?)?);
         }
         Ok(paths)
     }
 
-    pub(super) fn load_edits(&mut self, rel_path: &Path) -> anyhow::Result<SessionSnapshot> {
-        assert!(rel_path.is_relative());
+    pub(super) fn load_edits(
+        &mut self,
+        rel_path: &ProjectRelPath,
+    ) -> anyhow::Result<SessionSnapshot> {
         let tranx = self.conn.transaction()?;
         let row = tranx
             .query_row(
                 "SELECT payload, payload_version FROM media_edits WHERE rel_path = ?1",
-                params![rel_path.to_str().context("failed to convert path to str")?],
+                params![rel_path.to_str()?],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)),
             )
             .optional()?;
