@@ -126,7 +126,8 @@ impl ProjectRuntime {
                 }
             }
         });
-        if let Some((rel_path, session)) = &self.opened {
+        if let Some((rel_path, session)) = &mut self.opened {
+            session.flush_pending_commands();
             if let Err(e) = self.store.save_edits(rel_path, &session.snapshot()) {
                 error!("Failed to save edits: {e:#}");
             }
@@ -148,15 +149,20 @@ impl ProjectRuntime {
                 let _ = tx.send(result);
             }
             Command::CloseMedia { reply } => {
-                let result = match self.opened.take() {
-                    Some((rel_path, session)) => self
-                        .store
-                        .save_edits(&rel_path, &session.snapshot())
-                        .with_context(|| {
-                            format!("failed to save edits of {}", session.path().display())
-                        }),
+                let result = match &mut self.opened {
+                    Some((rel_path, session)) => {
+                        session.flush_pending_commands();
+                        self.store
+                            .save_edits(rel_path, &session.snapshot())
+                            .with_context(|| {
+                                format!("failed to save edits of {}", session.path().display())
+                            })
+                    }
                     None => Ok(()),
                 };
+                if result.is_ok() {
+                    self.opened = None;
+                }
                 let _ = reply.send(result);
             }
             Command::ListEditedMedia { reply } => {
@@ -180,7 +186,8 @@ impl ProjectRuntime {
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
         trace.mark("Queue in Runtime command channel");
-        if let Some((rel_path, old)) = &self.opened {
+        if let Some((rel_path, old)) = &mut self.opened {
+            old.flush_pending_commands();
             let edits = old.snapshot();
             self.store
                 .save_edits(rel_path, &edits)

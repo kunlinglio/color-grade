@@ -218,189 +218,209 @@ impl Session {
     }
 
     pub async fn handle_event(&mut self) {
-        let Session {
-            cmd_rx,
-            media,
-            transform,
-            decode_options,
-            pending_cmd,
-            workflow,
-            prepare_service,
-            prepare_receiver: prepare_stream,
-            decoded,
-            source,
-            scope_service,
-            scope_receiver,
-            rendered,
-            render_receiver,
-            monitor_tx,
-            scope_tx,
-            scope_size,
-            pending_scope_trace,
-            ..
-        } = self;
+        let ready_command = {
+            let Session {
+                cmd_rx,
+                pending_cmd,
+                prepare_receiver: prepare_stream,
+                source,
+                scope_service,
+                scope_receiver,
+                rendered,
+                render_receiver,
+                monitor_tx,
+                scope_tx,
+                scope_size,
+                pending_scope_trace,
+                ..
+            } = self;
 
-        futures::select! {
-            cmd = async {
-                match pending_cmd.take() {
-                    Some(cmd) => Ok(cmd),
-                    None => cmd_rx.recv().await,
-                }
-            }
-            .fuse() => {
-                let Ok(cmd) = cmd else { return; };
-                match cmd {
-                    Command::Update { diff, mut trace } => {
-                        trace.mark("Queue in Session channel");
-                        let need_render = workflow
-                            .apply_diff(&diff)
-                            .expect("The client has checked diff, here should not failed");
-                        if need_render {
-                            self.render(trace, None);
-                        }
-                    }
-                    Command::UpdateTransform {
-                        transform: new_transform,
-                        mut trace,
-                    } => {
-                        trace.mark("Queue in Session channel");
-                        if new_transform == *transform {
-                            return;
-                        }
-                        *transform = new_transform;
-                        prepare_service.submit((new_transform, trace, None, Arc::clone(decoded)));
-                    }
-                    Command::UpdateDecodeOptions {
-                        mut options,
-                        mut trace,
-                    } => {
-                        while let Ok(next) = cmd_rx.try_recv() {
-                            match next {
-                                Command::UpdateDecodeOptions {
-                                    options: next_options,
-                                    trace: next_trace,
-                                } => {
-                                    options = next_options;
-                                    trace = next_trace;
-                                }
-                                other => {
-                                    *pending_cmd = Some(other);
-                                    break;
-                                }
-                            }
-                        }
-                        trace.mark("Queue in Session channel");
-                        if options == *decode_options {
-                            return;
-                        }
-                        trace.set_param("decode", format!("{:?}", options));
-                        match DecodedImage::decode_from(media, options) {
-                            Ok(new_decoded) => {
-                                trace.mark("Decode Image");
-                                *decoded = Arc::new(new_decoded);
-                                *decode_options = options;
-                                prepare_service.submit((
-                                    *transform,
-                                    trace,
-                                    None,
-                                    Arc::clone(decoded),
-                                ));
-                            }
-                            Err(e) => {
-                                warn!("Failed to re-decode media with {options:?}: {e:#}");
-                            }
-                        }
-                    }
-                    Command::ReloadMedia {
-                        media: new_media,
-                        mut trace,
-                    } => {
-                        trace.mark("Queue in Session channel");
-                        if new_media.kind != media.kind {
-                            *decode_options =
-                                new_media.is_raw().then(RawDecodeOptions::default);
-                        }
-                        match DecodedImage::decode_from(&new_media, *decode_options) {
-                            Ok(new_decoded) => {
-                                trace.mark("Decode Image");
-                                *media = new_media;
-                                *decoded = Arc::new(new_decoded);
-                                prepare_service.submit((
-                                    *transform,
-                                    trace,
-                                    None,
-                                    Arc::clone(decoded),
-                                ));
-                            }
-                            Err(e) => {
-                                warn!(
-                                    "Failed to reload media {}: {e:#}",
-                                    new_media.path.display()
-                                );
-                            }
-                        }
-                    }
-                    Command::ScopeResize {
-                        new_height,
-                        new_width,
-                        mut trace,
-                    } => {
-                        trace.mark("Queue in Session channel");
-                        trace.set_param("gram_w", new_width);
-                        trace.set_param("gram_h", new_height);
-                        *scope_size = Some((new_width, new_height));
-                        // Wait for the rendered to be finished; the scope render will be  re-triggers a
-                        // once it is available.
-                        let Some(rendered) = rendered else {
-                            *pending_scope_trace = Some(trace);
-                            return;
-                        };
-                        scope_service.submit((rendered.clone(), new_width, new_height, trace));
+            futures::select! {
+                cmd = async {
+                    match pending_cmd.take() {
+                        Some(cmd) => Ok(cmd),
+                        None => cmd_rx.recv().await,
                     }
                 }
+                .fuse() => cmd.ok(),
+                frame = prepare_stream.recv().fuse() => {
+                    let Some((new_source, trace, progress)) = frame else {
+                        return;
+                    };
+                    *source = Some(new_source);
+                    self.render(trace, progress);
+                    None
+                }
+                render_res = render_receiver.recv().fuse() => {
+                    let Some((new_rendered, for_ui, trace)) = render_res else {
+                        return;
+                    };
+                    *rendered = Some(new_rendered.clone());
+                    if let Err(e) = monitor_tx.force_send((for_ui, trace)) {
+                        warn!("Failed to send monitor frame to UI: {e:#}");
+                    };
+                    let Some((width, height)) = scope_size else {
+                        return;
+                    };
+                    let trace = match pending_scope_trace.take() {
+                        Some(mut trace) => {
+                            trace.mark("Wait for rendered frame");
+                            trace
+                        }
+                        None => {
+                            let mut trace = TraceEvent::new("Scope Render");
+                            trace.set_param("trigger", "new render");
+                            trace.set_param("gram_w", *width);
+                            trace.set_param("gram_h", *height);
+                            trace
+                        }
+                    };
+                    scope_service.submit((new_rendered, *width, *height, trace));
+                    None
+                }
+                scope_res = scope_receiver.recv().fuse() => {
+                    let Some((scope_graph, trace)) = scope_res else {
+                        return;
+                    };
+                    if let Err(e) = scope_tx.force_send((scope_graph, trace)) {
+                        warn!("Failed to send scope to UI: {e:#}");
+                    };
+                    None
+                }
             }
-            frame = prepare_stream.recv().fuse() => {
-                let Some((new_source, trace, progress)) = frame else {
-                    return;
-                };
-                *source = Some(new_source);
-                self.render(trace, progress);
-            }
-            render_res = render_receiver.recv().fuse() =>{
-                let Some((new_rendered, for_ui, trace)) = render_res else {
-                    return;
-                };
-                *rendered = Some(new_rendered.clone());
-                if let Err(e) = monitor_tx.force_send(( for_ui, trace))  {
-                    warn!("Failed to send monitor frame to UI: {e:#}");
-                };
-                let Some((width, height)) = scope_size else {
-                    return;
-                };
-                let trace = match pending_scope_trace.take() {
-                    Some(mut trace) => {
-                        trace.mark("Wait for rendered frame");
-                        trace
-                    }
-                    None => {
-                        let mut trace = TraceEvent::new("Scope Render");
-                        trace.set_param("trigger", "new render");
-                        trace.set_param("gram_w", *width);
-                        trace.set_param("gram_h", *height);
-                        trace
-                    }
-                };
-                scope_service.submit((new_rendered.clone(), *width, *height, trace));
-            },
-            scope_res = scope_receiver.recv().fuse() =>{
-                let Some((scope_graph, trace)) = scope_res else {
-                    return;
-                };
-                if let Err(e) = scope_tx.force_send((scope_graph, trace))  {
-                    warn!("Failed to send scope to UI: {e:#}");
-                };
-            },
+        };
 
+        if let Some(cmd) = ready_command {
+            self.apply_command(cmd);
+        }
+    }
+
+    /// Apply every command that was queued before a persistence boundary
+    pub(super) fn flush_pending_commands(&mut self) {
+        while let Some(cmd) = self.try_next_command() {
+            self.apply_command(cmd);
+        }
+    }
+
+    fn try_next_command(&mut self) -> Option<Command> {
+        match self.pending_cmd.take() {
+            Some(cmd) => Some(cmd),
+            None => self.cmd_rx.try_recv().ok(),
+        }
+    }
+
+    fn apply_command(&mut self, cmd: Command) {
+        match cmd {
+            Command::Update { diff, mut trace } => {
+                trace.mark("Queue in Session channel");
+                let need_render = self
+                    .workflow
+                    .apply_diff(&diff)
+                    .expect("The client has checked diff, here should not failed");
+                if need_render {
+                    self.render(trace, None);
+                }
+            }
+            Command::UpdateTransform {
+                transform: new_transform,
+                mut trace,
+            } => {
+                trace.mark("Queue in Session channel");
+                if new_transform == self.transform {
+                    return;
+                }
+                self.transform = new_transform;
+                self.prepare_service.submit((
+                    new_transform,
+                    trace,
+                    None,
+                    Arc::clone(&self.decoded),
+                ));
+            }
+            Command::UpdateDecodeOptions {
+                mut options,
+                mut trace,
+            } => {
+                while let Ok(next) = self.cmd_rx.try_recv() {
+                    match next {
+                        Command::UpdateDecodeOptions {
+                            options: next_options,
+                            trace: next_trace,
+                        } => {
+                            options = next_options;
+                            trace = next_trace;
+                        }
+                        other => {
+                            self.pending_cmd = Some(other);
+                            break;
+                        }
+                    }
+                }
+                trace.mark("Queue in Session channel");
+                if options == self.decode_options {
+                    return;
+                }
+                trace.set_param("decode", format!("{:?}", options));
+                match DecodedImage::decode_from(&self.media, options) {
+                    Ok(new_decoded) => {
+                        trace.mark("Decode Image");
+                        self.decoded = Arc::new(new_decoded);
+                        self.decode_options = options;
+                        self.prepare_service.submit((
+                            self.transform,
+                            trace,
+                            None,
+                            Arc::clone(&self.decoded),
+                        ));
+                    }
+                    Err(e) => {
+                        warn!("Failed to re-decode media with {options:?}: {e:#}");
+                    }
+                }
+            }
+            Command::ReloadMedia {
+                media: new_media,
+                mut trace,
+            } => {
+                trace.mark("Queue in Session channel");
+                if new_media.kind != self.media.kind {
+                    self.decode_options = new_media.is_raw().then(RawDecodeOptions::default);
+                }
+                match DecodedImage::decode_from(&new_media, self.decode_options) {
+                    Ok(new_decoded) => {
+                        trace.mark("Decode Image");
+                        self.media = new_media;
+                        self.decoded = Arc::new(new_decoded);
+                        self.prepare_service.submit((
+                            self.transform,
+                            trace,
+                            None,
+                            Arc::clone(&self.decoded),
+                        ));
+                    }
+                    Err(e) => {
+                        warn!("Failed to reload media {}: {e:#}", new_media.path.display());
+                    }
+                }
+            }
+            Command::ScopeResize {
+                new_height,
+                new_width,
+                mut trace,
+            } => {
+                trace.mark("Queue in Session channel");
+                trace.set_param("gram_w", new_width);
+                trace.set_param("gram_h", new_height);
+                self.scope_size = Some((new_width, new_height));
+                // Wait for the rendered to be finished; the scope render will be re-triggered
+                // once it is available.
+                let Some(rendered) = &self.rendered else {
+                    self.pending_scope_trace = Some(trace);
+                    return;
+                };
+                self.scope_service
+                    .submit((rendered.clone(), new_width, new_height, trace));
+            }
         }
     }
 
