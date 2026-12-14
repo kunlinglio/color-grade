@@ -1,9 +1,11 @@
+use crate::diagnostics::format_error;
 use gpui_kit::component::*;
 use gpui_kit::*;
 
 use super::app::ColorGradeApp;
+use super::components::Alert;
 use crate::ui::assets::AppIcon;
-use crate::ui::components::{Button, Icon, Text, TitleBar};
+use crate::ui::components::{Button, DialogLayer, DialogWindowExt as _, Icon, Text, TitleBar};
 use crate::ui::get_theme;
 
 use super::{MainWindow, SettingsWindow};
@@ -39,8 +41,8 @@ impl ProjectManagerWindow {
     pub(super) fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
         let _ = app.update_window(handle, move |_view, window, app| {
             window.defer(app, move |window, app| {
-                window.open_alert_dialog(app, move |alert, _, _| {
-                    alert
+                window.show_alert(app, move || {
+                    Alert::new()
                         .title("Failed to open project")
                         .description(message.clone())
                 });
@@ -83,8 +85,9 @@ impl ProjectManagerWindow {
                     }
                     Err(e) => {
                         let message = format!(
-                            "Failed to open project at {}: {e:#}",
+                            "Failed to open project at {}, caused by:\n{}",
                             project_path.display(),
+                            format_error(&e),
                         );
                         error!("{message}");
                         cx.update(|app| {
@@ -138,5 +141,6 @@ impl Render for ProjectManagerWindow {
                             })),
                     ),
             )
+            .child(DialogLayer::new())
     }
 }

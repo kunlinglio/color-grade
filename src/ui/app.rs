@@ -1,3 +1,4 @@
+use crate::diagnostics::format_error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,8 +8,10 @@ use rayon::ThreadPool;
 
 use crate::project_manager::{ProjectManager, ProjectManagerHandler};
 use crate::settings;
+use crate::ui::components::Alert;
 
 use super::assets::AppAssets;
+use super::components::DialogAppExt as _;
 use super::{MainWindow, ProjectManagerWindow, init_theme};
 
 pub struct ColorGradeApp {
@@ -114,17 +117,28 @@ impl ColorGradeApp {
                                     }
                                     Err(e) => {
                                         error!("Failed to open project from args {e:#}");
-                                        // Create the fallback window first, then mount the error on it
                                         let message = format!(
-                                            "Failed to open project at {}: {e:#}",
-                                            project_path.display()
+                                            "Failed to open project at {}, caused by:\n{}",
+                                            project_path.display(),
+                                            format_error(&e)
                                         );
+                                        // No window exists yet, so the error gets a window of its
+                                        // own and the Project Manager opens once it is acknowledged.
                                         cx.update(|app| {
-                                            let (handle, _) = ProjectManagerWindow::open(app)
-                                                .expect("Failed to open Project Manager Window");
-                                            ProjectManagerWindow::show_open_error(
-                                                app, handle, message,
-                                            );
+                                            app.show_alert_window(|| {
+                                                Alert::new()
+                                                    .title("Failed to open project")
+                                                    .description(message)
+                                                    .on_ok(|_, app| {
+                                                        ColorGradeApp::update_global(
+                                                            app,
+                                                            |cg_app, app| {
+                                                                cg_app.open_project_manager(app)
+                                                            },
+                                                        );
+                                                        true
+                                                    })
+                                            });
                                         });
                                     }
                                 }

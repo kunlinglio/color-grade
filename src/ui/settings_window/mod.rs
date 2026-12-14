@@ -14,7 +14,7 @@ use strum::EnumIter;
 use ui::UITab;
 
 use crate::ui::assets::AppIcon;
-use crate::ui::components::{TitleBar, VerticalSelect};
+use crate::ui::components::{DialogLayer, TitleBar, VerticalSelect};
 use crate::ui::get_theme;
 
 use super::components::{SelectOption, Text};
@@ -179,5 +179,6 @@ impl Render for SettingsWindow {
                     .w_full()
                     .child(Text::new("Settings").title().ml_4()),
             )
+            .child(DialogLayer::new())
     }
 }

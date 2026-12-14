@@ -5,13 +5,13 @@ mod monitor;
 mod nodes;
 mod scopes;
 
+use crate::diagnostics::format_error;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use futures::channel::mpsc;
 use gpui_kit::base::StyledExt as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 use library::Library;
 
@@ -24,8 +24,8 @@ use crate::thumbnail::ThumbnailManagerClient;
 use crate::ui::assets::AppIcon;
 
 use super::components::{
-    Button, Icon, ProgressBar, ProgressFactory, Text, TitleBar, h_floating_resizable,
-    resizable_panel, v_floating_resizable, v_resizable,
+    Alert, Button, DialogLayer, DialogWindowExt as _, Icon, ProgressBar, ProgressFactory, Text,
+    TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
 use super::theme::ColorTheme;
@@ -174,10 +174,14 @@ impl MainWindow {
                     );
                 }
                 Err(e) => {
-                    let message = format!("Failed to open {}: {e:#}", new.path.display());
+                    let message = format!(
+                        "Failed to open {}, caused by:\n{}",
+                        new.path.display(),
+                        format_error(&e)
+                    );
                     let _ = this.update_in(cx, move |_main_window, window, cx| {
-                        window.open_alert_dialog(cx, move |alert, _, _| {
-                            alert
+                        window.show_alert(cx, move || {
+                            Alert::new()
                                 .title("Failed to open media")
                                 .description(message.clone())
                         });
@@ -200,20 +204,20 @@ impl MainWindow {
                 }
                 Err(e) => {
                     let message = format!(
-                        "The edits of the missing media could not be saved: {e:#}\n\n\
-                         The editor is still open and the edits remain in memory."
+                        "The edits of the missing media could not be saved, caused by:\n{}\n\n\
+                         The editor is still open and the edits remain in memory.",
+                        format_error(&e)
                     );
                     let retry = this.clone();
                     let _ = this.update_in(cx, move |_, window, cx| {
-                        window.open_alert_dialog(cx, move |alert, _, _| {
+                        window.show_alert(cx, move || {
                             let retry = retry.clone();
-                            alert
+                            Alert::new()
                                 .title("Failed to save edits")
                                 .description(message.clone())
-                                .confirm()
                                 .ok_text("Retry")
-                                .cancel_text("Keep Open")
-                                .on_ok(move |_, _, cx| {
+                                .show_cancel("Keep Open")
+                                .on_ok(move |_, cx| {
                                     let _ = retry
                                         .update(cx, |main_window, cx| main_window.close_media(cx));
                                     true
@@ -355,6 +359,7 @@ impl Render for MainWindow {
                         ),
                 ),
             )
+            .child(DialogLayer::new())
     }
 }
 

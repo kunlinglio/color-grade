@@ -15,7 +15,8 @@ use crate::project::ProjectRuntimeHandler;
 use crate::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::ui::assets::AppIcon;
 use crate::ui::components::{
-    Icon, Loading, PopupButton, ResizeSensitive, ScrollArea, SelectOption, Text,
+    Alert, DialogWindowExt as _, Icon, Loading, PopupButton, ResizeSensitive, ScrollArea,
+    SelectOption, Text,
 };
 use crate::ui::main_window::Editor;
 use crate::ui::{Theme, get_theme};
@@ -249,8 +250,8 @@ impl Library {
                             log_if_err!(
                                 this.update_in(cx, |_this, window, cx| {
                                     let path = media.path.display().to_string();
-                                    window.open_alert_dialog(cx, move |alert, _, _| {
-                                        alert.title("Media missing").description(format!(
+                                    window.show_alert(cx, move || {
+                                        Alert::new().title("Media missing").description(format!(
                                             "{path} is no longer in the project folder. \n\
                                             Its edits are kept and will be restored if the file comes back."
                                         ))
@@ -665,8 +666,8 @@ fn media_list(
                                      Its edits are kept and will be restored if the file comes back.",
                                     path.display()
                                 );
-                                window.open_alert_dialog(app, move |alert, _, _| {
-                                    alert
+                                window.show_alert(app, move || {
+                                    Alert::new()
                                         .title("Media missing")
                                         .description(description.clone())
                                 });
