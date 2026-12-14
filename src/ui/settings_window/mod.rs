@@ -172,7 +172,7 @@ impl Render for SettingsWindow {
             )
             .child(
                 TitleBar::new()
-                    .override_height(px(TITLE_BAR_HEIGHT))
+                    .h_high()
                     .absolute()
                     .top_0()
                     .left_0()

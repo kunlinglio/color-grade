@@ -1,6 +1,5 @@
 use gpui_kit::base::InteractiveElementExt as _;
 use gpui_kit::base::StyledExt;
-use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::*;
 
 use crate::ui::assets::AppIcon;
@@ -18,7 +17,21 @@ pub struct TitleBar {
     style: StyleRefinement,
     children: Vec<AnyElement>,
     overlay: Option<AnyElement>,
-    height: Option<Pixels>,
+    height: TitleBarHeight,
+}
+
+enum TitleBarHeight {
+    Normal,
+    High,
+}
+
+impl TitleBarHeight {
+    fn h(&self) -> f32 {
+        match self {
+            TitleBarHeight::Normal => 34.0,
+            TitleBarHeight::High => 44.0,
+        }
+    }
 }
 
 impl TitleBar {
@@ -27,15 +40,15 @@ impl TitleBar {
             style: StyleRefinement::default(),
             children: Vec::new(),
             overlay: None,
-            height: None,
+            height: TitleBarHeight::Normal,
         }
     }
     pub fn overlay(mut self, element: AnyElement) -> Self {
         self.overlay = Some(element);
         self
     }
-    pub fn override_height(mut self, height: Pixels) -> Self {
-        self.height = Some(height);
+    pub fn h_high(mut self) -> Self {
+        self.height = TitleBarHeight::High;
         self
     }
 }
@@ -76,10 +89,7 @@ impl RenderOnce for TitleBar {
             .id("title-bar")
             .flex()
             .items_center()
-            .h(match self.height {
-                Some(h) => h,
-                None => TITLE_BAR_HEIGHT,
-            })
+            .h(px(self.height.h()))
             .pl(if cfg!(target_os = "macos") {
                 MACOS_LEFT_PADDING
             } else {
