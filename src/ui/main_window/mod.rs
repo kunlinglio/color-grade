@@ -114,16 +114,13 @@ impl MainWindow {
         thumb_client: ThumbnailManagerClient,
     ) {
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds {
-                origin: Point {
-                    x: 0.0.into(),
-                    y: 0.0.into(),
-                },
-                size: gpui_kit::Size {
+            window_bounds: Some(WindowBounds::centered(
+                gpui_kit::Size {
                     height: 768.0.into(),
                     width: 1376.0.into(),
                 },
-            })),
+                app,
+            )),
             // Enable P3 mode to make GPUI activate color management
             use_display_p3: true,
             titlebar: Some(TitlebarOptions {
