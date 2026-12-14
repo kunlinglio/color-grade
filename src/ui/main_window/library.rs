@@ -260,8 +260,8 @@ impl Library {
                             );
                             let father = this.update(cx, |library, _cx| library.father.clone()).ok();
                             if let Some(father) = father {
-                                let _ = father.update_in(cx, |main_window, window, cx| {
-                                    main_window.close_media(window, cx)
+                                let _ = father.update_in(cx, |main_window, _window, cx| {
+                                    main_window.close_media(cx)
                                 });
                             }
                         } else if let Some(library) = this.upgrade() {

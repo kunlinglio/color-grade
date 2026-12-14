@@ -80,22 +80,29 @@ impl MediaManager {
             move |trigger| match trigger {
                 ScanTrigger::All => {
                     let mut seen = HashSet::new();
-                    recursive_scan(&root, &mut |media| {
-                        let media = Arc::new(media);
-                        seen.insert(media.path.clone());
-                        let _ = scan_tx.force_send(ScanOutput::Found(media));
-                    });
+                    recursive_scan(
+                        &root,
+                        &mut |media| {
+                            let media = Arc::new(media);
+                            seen.insert(media.path.clone());
+                            let _ = scan_tx.force_send(ScanOutput::Found(media));
+                        },
+                        &mut |_| {},
+                    );
                     let _ = scan_tx.force_send(ScanOutput::Finished(seen));
                 }
                 ScanTrigger::Rescan(paths) => {
                     for path in paths {
-                        if path.is_file() || path.is_dir() {
-                            recursive_scan(&path, &mut |media| {
+                        recursive_scan(
+                            &path,
+                            &mut |media| {
                                 let _ = scan_tx.force_send(ScanOutput::Found(Arc::new(media)));
-                            });
-                        } else {
-                            let _ = scan_tx.force_send(ScanOutput::Missing(path));
-                        }
+                            },
+                            &mut |unavailable| {
+                                let _ = scan_tx
+                                    .force_send(ScanOutput::Missing(unavailable.to_path_buf()));
+                            },
+                        );
                     }
                 }
                 ScanTrigger::Remove(paths) => {
@@ -265,15 +272,30 @@ impl MediaManager {
     }
 }
 
-fn recursive_scan(from: &Path, on_found: &mut impl FnMut(Media) -> ()) {
-    if from.is_file() {
+fn recursive_scan(
+    from: &Path,
+    on_found: &mut impl FnMut(Media) -> (),
+    on_unavailable: &mut impl FnMut(&Path) -> (),
+) {
+    let Ok(metadata) = fs::symlink_metadata(from) else {
+        warn!("Failed to read metadata from {}", from.display());
+        on_unavailable(from);
+        return;
+    };
+    if metadata.file_type().is_symlink() {
+        on_unavailable(from);
+        return;
+    }
+    if metadata.is_file() {
         let Some(media) = Media::from_path(from.to_owned()) else {
+            on_unavailable(from);
             return;
         };
         on_found(media)
-    } else if from.is_dir() {
+    } else if metadata.is_dir() {
         let Ok(mut entries) = fs::read_dir(&from) else {
             warn!("Failed to read directory entries from {}", from.display());
+            on_unavailable(from);
             return;
         };
         while let Some(entry) = entries.next() {
@@ -282,7 +304,7 @@ fn recursive_scan(from: &Path, on_found: &mut impl FnMut(Media) -> ()) {
                 continue;
             };
             let path = entry.path();
-            recursive_scan(&path, on_found);
+            recursive_scan(&path, on_found, on_unavailable);
         }
     }
 }

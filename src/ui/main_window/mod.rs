@@ -187,31 +187,52 @@ impl MainWindow {
         .detach();
     }
 
-    pub(super) fn close_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_media(&mut self, cx: &mut Context<Self>) {
+        let runtime = self.runtime.clone();
+        let library = self.library.clone();
+        cx.spawn(async move |this, cx| {
+            match runtime.close_media().await {
+                Ok(()) => {
+                    let _ = this.update_in(cx, |main_window, window, cx| {
+                        main_window.close_media_panels(window, cx);
+                    });
+                }
+                Err(e) => {
+                    let message = format!(
+                        "The edits of the missing media could not be saved: {e:#}\n\n\
+                         The editor is still open and the edits remain in memory."
+                    );
+                    let retry = this.clone();
+                    let _ = this.update_in(cx, move |_, window, cx| {
+                        window.open_alert_dialog(cx, move |alert, _, _| {
+                            let retry = retry.clone();
+                            alert
+                                .title("Failed to save edits")
+                                .description(message.clone())
+                                .confirm()
+                                .ok_text("Retry")
+                                .cancel_text("Keep Open")
+                                .on_ok(move |_, _, cx| {
+                                    let _ = retry
+                                        .update(cx, |main_window, cx| main_window.close_media(cx));
+                                    true
+                                })
+                        });
+                    });
+                }
+            }
+            Library::sync_missing_data(&library, cx).await;
+        })
+        .detach();
+    }
+
+    fn close_media_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.inspector.update(cx, |panel, cx| panel.close(cx));
         self.monitor.update(cx, |panel, cx| panel.close(window, cx));
         self.scopes.update(cx, |panel, cx| panel.close(window, cx));
         self.nodes.update(cx, |panel, cx| panel.close(cx));
         self.library.update(cx, |panel, cx| panel.close(cx));
         cx.notify();
-
-        let runtime = self.runtime.clone();
-        let library = self.library.clone();
-        cx.spawn(async move |this, cx| {
-            // send closed media to the backend
-            if let Err(e) = runtime.close_media().await {
-                let message = format!("The edits of the missing media could not be saved: {e:#}");
-                let _ = this.update_in(cx, |_, window, cx| {
-                    window.open_alert_dialog(cx, move |alert, _, _| {
-                        alert
-                            .title("Failed to save edits")
-                            .description(message.clone())
-                    });
-                });
-            };
-            Library::sync_missing_data(&library, cx).await;
-        })
-        .detach();
     }
 }
 
