@@ -114,6 +114,19 @@ impl ProjectsStore {
         Ok(projects)
     }
 
+    pub(super) fn update_cover(&mut self, on: &Uuid, cover: &[u8]) -> anyhow::Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE projects
+            SET cover_thumb = ?1
+            WHERE uuid = ?2",
+            params![cover, *on],
+        )?;
+        if changed != 1 {
+            anyhow::bail!("failed to find project row {on}")
+        }
+        Ok(())
+    }
+
     pub(super) fn update_basic_info(
         &mut self,
         on: &Uuid,

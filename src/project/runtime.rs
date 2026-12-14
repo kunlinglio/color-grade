@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
@@ -7,6 +6,7 @@ use futures::FutureExt;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
 use rayon::ThreadPool;
+use uuid::Uuid;
 
 use crate::diagnostics::TraceEvent;
 use crate::media::MediaSubscription;
@@ -28,6 +28,10 @@ pub struct ProjectRuntime {
     opened: Option<(ProjectRelPath, Session)>,
     root: ProjectRoot,
 
+    uuid: Uuid,
+    cover_tx: mpsc::UnboundedSender<ProjectCover>,
+    last_published_cover: Option<Vec<u8>>,
+
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
     render_backend: Arc<dyn RenderBackend>,
@@ -42,6 +46,7 @@ impl ProjectRuntime {
     pub fn new(
         root: ProjectRoot,
         thread_pool: Arc<ThreadPool>,
+        cover_tx: mpsc::UnboundedSender<ProjectCover>,
     ) -> anyhow::Result<(
         ProjectRuntimeThread,
         ProjectRuntimeHandler,
@@ -56,11 +61,14 @@ impl ProjectRuntime {
         let render_backend = render::new_backend(thread_pool.clone());
         let media_manager = MediaManager::new(root.clone(), thread_pool.clone())?;
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
-        let (name, project_store) = ProjectStore::open_or_create(&root, &default_name)
+        let (summary, project_store) = ProjectStore::open_or_create(&root, &default_name)
             .context("Failed to create or open project db")?;
         let mut this = ProjectRuntime {
             root,
             opened: None,
+            uuid: summary.uuid,
+            cover_tx,
+            last_published_cover: None,
             media_manager,
             thumbnail_manager,
             thread_pool,
@@ -93,7 +101,7 @@ impl ProjectRuntime {
             ProjectRuntimeHandler { cmd_sender: cmd_tx },
             media_sub,
             thumb_client,
-            name,
+            summary,
         ))
     }
 
@@ -132,7 +140,36 @@ impl ProjectRuntime {
             if let Err(e) = self.store.save_edits(rel_path, &session.snapshot()) {
                 error!("Failed to save edits: {e:#}");
             }
+            let cover = Self::encode_cover(session);
+            self.publish_cover(cover);
+        };
+    }
+
+    fn encode_cover(session: &Session) -> Option<Vec<u8>> {
+        match session.cover_thumbnail() {
+            Ok(cover) => cover,
+            Err(e) => {
+                warn!("Failed to encode project cover thumbnail: {e:#}");
+                None
+            }
         }
+    }
+
+    fn publish_cover(&mut self, cover: Option<Vec<u8>>) {
+        let Some(cover) = cover else {
+            return;
+        };
+        if self.last_published_cover.as_deref() == Some(cover.as_slice()) {
+            return;
+        }
+        if let Err(e) = self.cover_tx.unbounded_send(ProjectCover {
+            uuid: self.uuid,
+            image: cover.clone(),
+        }) {
+            warn!("Failed to send project cover thumbnail to Project Manager: {e}");
+            return;
+        }
+        self.last_published_cover = Some(cover);
     }
 
     fn handle_command(&mut self, cmd: Command) {
@@ -162,6 +199,11 @@ impl ProjectRuntime {
                     None => Ok(()),
                 };
                 if result.is_ok() {
+                    let cover = self
+                        .opened
+                        .as_ref()
+                        .and_then(|(_, session)| Self::encode_cover(session));
+                    self.publish_cover(cover);
                     self.opened = None;
                 }
                 let _ = reply.send(result);
@@ -193,7 +235,10 @@ impl ProjectRuntime {
             self.store
                 .save_edits(rel_path, &edits)
                 .with_context(|| format!("failed to save edits of {}", old.path().display()))?;
-        }
+            // TODO: Move this really heavy encode step to avoid stuck the runtime thread
+            let cover = Self::encode_cover(old);
+            self.publish_cover(cover);
+        };
 
         let rel_path = self.rel_from_root(&from.path)?;
         let edits = self
@@ -217,6 +262,12 @@ impl ProjectRuntime {
     fn rel_from_root(&self, media: &AbsolutePath) -> anyhow::Result<ProjectRelPath> {
         self.root.relativize(media)
     }
+}
+
+pub struct ProjectCover {
+    pub uuid: Uuid,
+    /// Encoded PNG bytes
+    pub image: Vec<u8>,
 }
 
 pub struct ProjectRuntimeThread {

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::media::MediaSubscription;
 use crate::path::ProjectRoot;
-use crate::project::{ProjectRuntime, ProjectRuntimeThread};
+use crate::project::{ProjectCover, ProjectRuntime, ProjectRuntimeThread};
 use crate::project::{ProjectRuntimeHandler, ProjectSummary};
 use crate::thumbnail::ThumbnailManagerClient;
 
@@ -51,15 +51,18 @@ pub struct ProjectManager {
     /// Project path -> project runtime.
     opened: HashMap<String, ProjectRuntimeThread>,
     store: ProjectsStore,
+    cover_tx: mpsc::UnboundedSender<ProjectCover>,
 }
 
 impl ProjectManager {
     /// Open the global database and spawn the manager thread.
     pub fn new(global_root: &Path) -> anyhow::Result<ProjectManagerHandler> {
+        let (cover_tx, cover_rx) = mpsc::unbounded();
         let mut manager = Self {
             opened: HashMap::new(),
             store: ProjectsStore::open_or_create(global_root)
                 .context("Failed to open or create ProjectManager db")?,
+            cover_tx,
         };
 
         let (quit_sender, quit_receiver) = oneshot::channel();
@@ -68,7 +71,7 @@ impl ProjectManager {
             .name("Project Manager".to_string())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    manager.main_loop(quit_receiver, cmd_receiver)
+                    manager.main_loop(quit_receiver, cmd_receiver, cover_rx)
                 }));
                 if result.is_err() {
                     error!("Project Manager thread panicked; aborting process");
@@ -88,10 +91,12 @@ impl ProjectManager {
         &mut self,
         quit_receiver: oneshot::Receiver<()>,
         cmd_receiver: mpsc::UnboundedReceiver<Command>,
+        cover_receiver: mpsc::UnboundedReceiver<ProjectCover>,
     ) {
-        futures::executor::block_on(async {
+        let mut cover_receiver = futures::executor::block_on(async {
             let mut quit_receiver = quit_receiver.fuse();
             let mut cmd_receiver = cmd_receiver.fuse();
+            let mut cover_receiver = cover_receiver.fuse();
             loop {
                 futures::select! {
                     _ = quit_receiver => break,
@@ -99,12 +104,33 @@ impl ProjectManager {
                         Some(command) => self.handle_command(command),
                         None => break,
                     },
+                    cover = cover_receiver.next() => {
+                        if let Some(cover) = cover {
+                            self.apply_cover(cover);
+                        }
+                    },
                 }
             }
+            cover_receiver
         });
 
         for (_, runtime) in self.opened.drain() {
             runtime.quit();
+        }
+        // Runtimes publish their last cover while quitting; flush those updates
+        // before the thread exits.
+        while let Ok(cover) = cover_receiver.get_mut().try_recv() {
+            self.apply_cover(cover);
+        }
+    }
+
+    fn apply_cover(&mut self, cover: ProjectCover) {
+        if let Err(e) = self
+            .store
+            .update_cover(&cover.uuid, &cover.image)
+            .with_context(|| format!("Failed to save cover thumbnail for {}", cover.uuid))
+        {
+            warn!("{e:#}");
         }
     }
 
@@ -149,9 +175,9 @@ impl ProjectManager {
         }
         // record to db
         let (thread, handler, media_sub, thumb_client, summary) =
-            ProjectRuntime::new(root.clone(), thread_pool).with_context(|| {
-                format!("Failed to create project runtime on {}", root.display())
-            })?;
+            ProjectRuntime::new(root.clone(), thread_pool, self.cover_tx.clone()).with_context(
+                || format!("Failed to create project runtime on {}", root.display()),
+            )?;
         let _ = self.store.open_or_create_project(&root, &summary)?;
         // the name will sync to project manager db later, so we do not need to write back here
         self.opened

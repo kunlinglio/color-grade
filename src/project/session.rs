@@ -68,6 +68,8 @@ pub(super) struct Session {
     /// A frame after whole render and is ready to display on screen. But this is
     /// used to generate scopes currently.
     rendered: Option<BackendFrame>,
+    /// The last frame sent to the monitor, used to generate the project cover.
+    last_rendered: Option<Arc<RenderedFrame>>,
 
     // Communications with UI
     monitor_tx: async_channel::Sender<(Arc<RenderedFrame>, TraceEvent)>,
@@ -203,6 +205,7 @@ impl Session {
             decoded,
             source: None,
             rendered: None,
+            last_rendered: None,
             scope_tx,
             monitor_tx,
             scope_size: None,
@@ -227,6 +230,7 @@ impl Session {
                 scope_service,
                 scope_receiver,
                 rendered,
+                last_rendered,
                 render_receiver,
                 monitor_tx,
                 scope_tx,
@@ -256,6 +260,7 @@ impl Session {
                         return;
                     };
                     *rendered = Some(new_rendered.clone());
+                    *last_rendered = Some(for_ui.clone());
                     if let Err(e) = monitor_tx.force_send((for_ui, trace)) {
                         warn!("Failed to send monitor frame to UI: {e:#}");
                     };
@@ -445,6 +450,20 @@ impl Session {
 
     pub fn path(&self) -> &Path {
         &self.media.path
+    }
+
+    pub(super) fn cover_thumbnail(&self) -> anyhow::Result<Option<Vec<u8>>> {
+        self.last_rendered
+            .clone()
+            .map(|frame| {
+                frame.to_png_thumbnail(512, 512).with_context(|| {
+                    format!(
+                        "Failed to encode cover thumbnail from {}",
+                        self.media.path.display()
+                    )
+                })
+            })
+            .transpose()
     }
 }
 

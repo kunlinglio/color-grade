@@ -83,7 +83,7 @@ impl DecodedImage {
         })
     }
 
-    pub fn thumbnail(&self, max_width: u32, max_height: u32) -> Self {
+    fn thumbnail(&self, max_width: u32, max_height: u32) -> Self {
         let (width, height) = (self.width as u32, self.height as u32);
         let (target_w, target_h) = {
             let scale = (max_width as f64 / width as f64)
