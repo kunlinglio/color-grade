@@ -286,7 +286,7 @@ impl Render for MainWindow {
                                 Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
                             )
                             .on_click(|_event, _window, cx| {
-                                SettingsWindow::open(cx).ok();
+                                SettingsWindow::open(cx).expect("failed to open settings window");
                             }),
                     ),
             )

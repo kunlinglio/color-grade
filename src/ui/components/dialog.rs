@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::base::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use uuid::Uuid;
 
 use crate::ui::get_theme;
 
@@ -15,6 +17,7 @@ const ALERT_SIZE: Size<Pixels> = Size {
 };
 
 pub struct Alert {
+    id: Uuid,
     title: SharedString,
     description: Option<SharedString>,
     ok_text: SharedString,
@@ -26,6 +29,7 @@ pub struct Alert {
 impl Alert {
     pub fn new() -> Self {
         Self {
+            id: Uuid::new_v4(),
             title: SharedString::default(),
             description: None,
             ok_text: "OK".into(),
@@ -141,6 +145,30 @@ fn render_alert(alert: &Alert, cx: &mut App, on_close: Rc<dyn Fn(&mut Window, &m
 #[derive(Default)]
 struct DialogQueue {
     alerts: Vec<Alert>,
+    /// The front alert is playing its exit animation.
+    closing: bool,
+}
+
+impl DialogQueue {
+    fn dismiss(&mut self, cx: &mut Context<Self>) {
+        if self.closing || self.alerts.is_empty() {
+            return;
+        }
+        self.closing = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            this.update(cx, |this, cx| {
+                this.alerts.remove(0);
+                this.closing = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
 }
 
 impl Render for DialogQueue {
@@ -149,32 +177,68 @@ impl Render for DialogQueue {
             return div().into_any_element();
         };
         let theme = get_theme(cx);
+        let closing = self.closing;
+        let animation_id = alert.id;
         let queue = cx.entity();
         let panel = render_alert(
             alert,
             cx,
             Rc::new(move |_, cx| {
-                queue.update(cx, |queue, cx| {
-                    queue.alerts.remove(0);
-                    cx.notify();
-                })
+                queue.update(cx, |queue, cx| queue.dismiss(cx));
             }),
         )
         .w(ALERT_SIZE.width)
         .h(ALERT_SIZE.height)
         .rounded(theme.radii.panel)
-        .shadow_lg();
+        .shadow_lg()
+        .relative()
+        .with_animation(
+            format!(
+                "alert-panel-{animation_id}-{}",
+                if closing { "out" } else { "in" }
+            ),
+            Animation::new(Duration::from_millis(200)).with_easing(move |delta| {
+                if closing {
+                    1.0 - delta
+                } else {
+                    1.0 - (1.0 - delta)
+                }
+            }),
+            |this, delta| this.opacity(delta).top(px(-(1.0 - delta) * 12.0)),
+        );
         let viewport = window.viewport_size();
         deferred(
             anchored().position(point(px(0.), px(0.))).child(
                 div()
+                    .relative()
                     .flex()
                     .items_center()
                     .justify_center()
                     .w(viewport.width)
                     .h(viewport.height)
-                    .bg(black().alpha(0.65))
                     .occlude()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(black().alpha(0.65))
+                            .with_animation(
+                                format!(
+                                    "alert-backdrop-{animation_id}-{}",
+                                    if closing { "out" } else { "in" }
+                                ),
+                                Animation::new(Duration::from_millis(200)).with_easing(
+                                    move |delta| {
+                                        if closing {
+                                            1.0 - delta
+                                        } else {
+                                            1.0 - (1.0 - delta)
+                                        }
+                                    },
+                                ),
+                                |this, delta| this.opacity(delta),
+                            ),
+                    )
                     .child(panel),
             ),
         )
@@ -245,9 +309,10 @@ impl DialogAppExt for App {
             ..Default::default()
         };
         let alert = build();
-        let _ = gpui_kit::open_window(options, self, |_window: &mut Window, app| {
+        gpui_kit::open_window(options, self, |_window: &mut Window, app| {
             app.new(|_| AlertWindow(alert))
-        });
+        })
+        .expect("failed to open alert window");
     }
 }
 
