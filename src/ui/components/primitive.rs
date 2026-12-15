@@ -1,8 +1,8 @@
+use std::time::Duration;
+
 use gpui_kit::IntoElement;
 use gpui_kit::base::StyledExt;
 use gpui_kit::base::input::{Input, InputEditorStyle, InputState};
-use gpui_kit::component::spinner::Spinner as BaseSpinner;
-use gpui_kit::component::{Sizable as _, Size as ComponentSize};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -84,14 +84,14 @@ impl RenderOnce for Text {
 
 #[derive(IntoElement)]
 pub struct Icon {
-    icon: component::Icon,
+    icon: AppIcon,
     style: StyleRefinement,
 }
 
 impl Icon {
-    pub fn new(icon: impl Into<component::Icon>) -> Self {
+    pub fn new(icon: AppIcon) -> Self {
         Self {
-            icon: component::Icon::new(icon),
+            icon,
             style: StyleRefinement::default(),
         }
     }
@@ -101,17 +101,13 @@ impl Styled for Icon {
     fn style(&mut self) -> &mut StyleRefinement {
         &mut self.style
     }
-
-    fn text_color(mut self, color: impl Into<Hsla>) -> Self {
-        self.icon = self.icon.text_color(color);
-        self
-    }
 }
 
 impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
         let theme = get_theme(app);
-        self.icon
+        svg()
+            .path(self.icon.asset_path())
             .size(theme.typography.content)
             .refine_style(&self.style)
     }
@@ -156,7 +152,7 @@ impl RenderOnce for Warn {
 
 #[derive(IntoElement)]
 pub struct Loading {
-    size: Option<ComponentSize>,
+    size: Option<Pixels>,
     color: Option<Hsla>,
     style: StyleRefinement,
 }
@@ -169,7 +165,7 @@ impl Loading {
             style: StyleRefinement::default(),
         }
     }
-    pub fn size(mut self, size: impl Into<ComponentSize>) -> Self {
+    pub fn size(mut self, size: impl Into<Pixels>) -> Self {
         self.size = Some(size.into());
         self
     }
@@ -189,17 +185,24 @@ impl Styled for Loading {
 impl RenderOnce for Loading {
     fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
         let theme = get_theme(app);
+        let size = self.size.unwrap_or(theme.typography.content);
+        let color = self
+            .color
+            .unwrap_or_else(|| theme.colors.text.secondary.into());
         div()
             .child(
-                BaseSpinner::new()
-                    .icon(AppIcon::LoaderCircle)
-                    .with_size(
-                        self.size
-                            .unwrap_or(ComponentSize::Size(theme.typography.content)),
-                    )
-                    .color(
-                        self.color
-                            .unwrap_or_else(|| theme.colors.text.secondary.into()),
+                svg()
+                    .path(AppIcon::LoaderCircle.asset_path())
+                    .size(size)
+                    .text_color(color)
+                    .with_animation(
+                        "circle",
+                        Animation::new(Duration::from_secs_f64(0.8))
+                            .repeat()
+                            .with_easing(ease_in_out),
+                        |icon, delta| {
+                            icon.with_transformation(Transformation::rotate(percentage(delta)))
+                        },
                     ),
             )
             .refine_style(&self.style)

@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::component::*;
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 use strum::EnumIter;
 
 use crate::diagnostics::TraceEvent;
 use crate::render::{RenderedFrame, ScopeGraph};
 use crate::ui::assets::AppIcon;
-use crate::ui::components::{HorizontalSelect, ResizeSensitive, SelectOption, Text};
+use crate::ui::components::{HorizontalSelect, Icon, ResizeSensitive, SelectOption, Text};
 use crate::ui::get_theme;
 
 use super::editor::Editor;

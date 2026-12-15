@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 
-use gpui_kit::component::IconNamed;
 use gpui_kit::{AssetSource, Result, SharedString};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,12 +76,6 @@ define_icons! {
         WindowMaximize => "chrome-maximize",
         WindowMinimize => "chrome-minimize",
         WindowRestore => "chrome-restore",
-    }
-}
-
-impl IconNamed for AppIcon {
-    fn path(self) -> SharedString {
-        self.asset_path().into()
     }
 }
 

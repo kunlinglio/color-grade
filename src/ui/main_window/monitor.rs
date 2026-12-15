@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::component::*;
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
 use crate::diagnostics::TraceEvent;

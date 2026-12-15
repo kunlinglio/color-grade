@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use generator::GeneratorPanel;
-use gpui_kit::component::*;
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use media_info::MediaPanel;

@@ -1,5 +1,5 @@
 use crate::diagnostics::format_error;
-use gpui_kit::component::*;
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::*;
 
 use super::app::ColorGradeApp;

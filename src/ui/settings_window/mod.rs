@@ -6,7 +6,7 @@ mod ui;
 use about::AboutTab;
 use anyhow::Context as _;
 use colors::ColorsTab;
-use gpui_kit::component::*;
+use gpui_kit::base::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use performance::PerformanceTab;
@@ -14,7 +14,7 @@ use strum::EnumIter;
 use ui::UITab;
 
 use crate::ui::assets::AppIcon;
-use crate::ui::components::{DialogLayer, TitleBar, VerticalSelect};
+use crate::ui::components::{DialogLayer, Icon, TitleBar, VerticalSelect};
 use crate::ui::get_theme;
 
 use super::components::{SelectOption, Text};
