@@ -3,12 +3,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui_kit::*;
+use gpui::*;
 use rayon::ThreadPool;
 
+use crate::components::Alert;
 use color_grade_core::project_manager::{ProjectManager, ProjectManagerHandler};
 use color_grade_core::settings;
-use crate::components::Alert;
 
 use super::assets::AppAssets;
 use super::components::DialogAppExt as _;
@@ -70,11 +70,11 @@ impl ColorGradeApp {
     }
 
     pub fn run(self) {
-        gpui_kit::application()
+        gpui_platform::application()
             .with_assets(AppAssets)
             .run(move |app| {
-                // This must be called before using any GPUI Component features.
-                gpui_kit::init(app);
+                // Initialize gpui-base globals used by inputs, overlays, and popovers.
+                gpui_base::init(app);
 
                 app.set_global(self);
                 init_theme(app);

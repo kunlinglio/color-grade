@@ -4,14 +4,14 @@ mod transform_tab;
 
 use std::sync::Arc;
 
-use gpui_kit::*;
+use gpui::*;
 use strum::EnumIter;
 
-use color_grade_core::media::{Media, RawDecodeOptions};
-use color_grade_core::render::MediaTransform;
 use crate::assets::AppIcon;
 use crate::components::{HorizontalSelect, Icon, SelectOption};
 use crate::get_theme;
+use color_grade_core::media::{Media, RawDecodeOptions};
+use color_grade_core::render::MediaTransform;
 
 use super::{Inspector, Panel};
 

@@ -1,6 +1,6 @@
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::base::StyledExt;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::InteractiveElementExt as _;
+use gpui_base::StyledExt;
 
 use crate::assets::AppIcon;
 use crate::components::Icon;

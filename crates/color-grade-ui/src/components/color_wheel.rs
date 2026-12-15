@@ -2,9 +2,9 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
-use gpui_kit::base::InteractiveElementExt as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_base::InteractiveElementExt as _;
 
 use color_grade_core::color::hsv;
 use color_grade_core::diagnostics::TraceEvent;

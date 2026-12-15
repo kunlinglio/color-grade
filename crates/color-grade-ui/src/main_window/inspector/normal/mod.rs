@@ -3,12 +3,12 @@ mod curves_tab;
 mod vfx_tab;
 mod wheels_tab;
 
-use gpui_kit::*;
+use gpui::*;
 use strum::EnumIter;
 
-use color_grade_core::project::NormalNodeAttr;
 use crate::assets::AppIcon;
 use crate::components::{HorizontalSelect, Icon, SelectOption};
+use color_grade_core::project::NormalNodeAttr;
 
 use basic_tab::BasicTab;
 use curves_tab::CurvesTab;

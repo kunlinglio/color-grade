@@ -1,11 +1,11 @@
-use gpui_kit::prelude::*;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
 
-use color_grade_core::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 use crate::assets::AppIcon;
 use crate::components::{Button, Icon, Outline, Text};
 use crate::get_theme;
 use crate::main_window::editor::Editor;
+use color_grade_core::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 
 use super::edge::Edge;
 use super::hud::{NodePosHud, PosInfo};

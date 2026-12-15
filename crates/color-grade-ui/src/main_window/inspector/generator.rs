@@ -1,10 +1,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::*;
+use gpui::*;
 
-use color_grade_core::project::{GeneratorNodeKind, WorkflowDiff};
 use crate::components::{SliderRange, SliderWithField};
+use color_grade_core::project::{GeneratorNodeKind, WorkflowDiff};
 
 use super::{Inspector, new_slider_field};
 

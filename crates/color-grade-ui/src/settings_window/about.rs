@@ -1,5 +1,5 @@
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt as _;
 
 use crate::components::Text;
 

@@ -1,8 +1,8 @@
-use gpui_kit::*;
+use gpui::*;
 
-use color_grade_core::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::assets::AppIcon;
 use crate::components::{SectionCard, SliderRange, SliderWithField};
+use color_grade_core::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 
 use super::super::{Inspector, Panel, new_slider_field};
 

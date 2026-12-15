@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui_kit::*;
+use gpui::*;
 
-use color_grade_core::task::Progress;
 use crate::get_theme;
+use color_grade_core::task::Progress;
 
 pub struct ProgressFactory<P: Progress> {
     produce: Box<dyn Fn(&mut App) -> Arc<P>>,

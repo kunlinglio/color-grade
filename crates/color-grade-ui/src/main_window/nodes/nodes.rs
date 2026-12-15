@@ -1,17 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt;
-use gpui_kit::prelude::*;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
+use gpui_base::StyledExt;
 
-use color_grade_core::project::{
-    EdgeTarget, GeneratorNodeKind, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff,
-};
 use crate::assets::AppIcon;
 use crate::components::{Button, Icon, ResizeSensitive, Text};
 use crate::main_window::editor::{self, Editor};
 use crate::main_window::panel_header;
+use color_grade_core::project::{
+    EdgeTarget, GeneratorNodeKind, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff,
+};
 
 use super::NODES_PADDING;
 use super::edge::Edge;

@@ -6,9 +6,9 @@ mod ui;
 use about::AboutTab;
 use anyhow::Context as _;
 use colors::ColorsTab;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt as _;
 use performance::PerformanceTab;
 use strum::EnumIter;
 use ui::UITab;
@@ -82,10 +82,10 @@ impl SettingsWindow {
             about_tab: cx.new(|_| AboutTab::new()),
         }
     }
-    pub fn open(app: &mut App) -> Result<(AnyWindowHandle, Entity<Self>)> {
+    pub fn open(app: &mut App) -> Result<WindowHandle<Self>> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
-                gpui_kit::Size {
+                gpui::Size {
                     height: 500.0.into(),
                     width: 800.0.into(),
                 },
@@ -102,7 +102,7 @@ impl SettingsWindow {
             is_resizable: true,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |_window: &mut Window, app| {
+        app.open_window(options, |_window: &mut Window, app| {
             app.new(|cx| SettingsWindow::new(cx))
         })
     }

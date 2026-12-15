@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::base::StyledExt;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt;
 use uuid::Uuid;
 
 use crate::get_theme;
@@ -309,7 +309,7 @@ impl DialogAppExt for App {
             ..Default::default()
         };
         let alert = build();
-        gpui_kit::open_window(options, self, |_window: &mut Window, app| {
+        self.open_window(options, |_window: &mut Window, app| {
             app.new(|_| AlertWindow(alert))
         })
         .expect("failed to open alert window");

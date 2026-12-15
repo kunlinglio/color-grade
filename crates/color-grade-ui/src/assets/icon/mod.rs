@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use gpui_kit::{AssetSource, Result, SharedString};
+use gpui::{AssetSource, Result, SharedString};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AppAssets;

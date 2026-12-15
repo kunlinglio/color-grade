@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
-use gpui_kit::base::{ElementExt, Popover, StyledExt};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::{ElementExt, Popover, StyledExt};
 use strum::IntoEnumIterator;
 
 use crate::assets::AppIcon;

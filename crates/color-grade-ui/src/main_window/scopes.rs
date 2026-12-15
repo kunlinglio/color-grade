@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
-use color_grade_core::diagnostics::TraceEvent;
-use color_grade_core::render::{RenderedFrame, ScopeGraph};
 use crate::assets::AppIcon;
 use crate::components::{HorizontalSelect, Icon, ResizeSensitive, SelectOption, Text};
 use crate::get_theme;
+use color_grade_core::diagnostics::TraceEvent;
+use color_grade_core::render::{RenderedFrame, ScopeGraph};
 
 use super::editor::Editor;
 use super::panel_header;

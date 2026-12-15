@@ -1,6 +1,6 @@
 use color_grade_core::diagnostics::format_error;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt as _;
 
 use super::app::ColorGradeApp;
 use super::components::Alert;
@@ -16,10 +16,10 @@ impl ProjectManagerWindow {
     fn new() -> Self {
         ProjectManagerWindow {}
     }
-    pub fn open(app: &mut App) -> Result<(AnyWindowHandle, Entity<Self>)> {
+    pub fn open(app: &mut App) -> Result<WindowHandle<Self>> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
-                gpui_kit::Size {
+                gpui::Size {
                     height: 300.0.into(),
                     width: 400.0.into(),
                 },
@@ -33,7 +33,7 @@ impl ProjectManagerWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |_window: &mut Window, app| {
+        app.open_window(options, |_window: &mut Window, app| {
             app.new(|_cx| ProjectManagerWindow::new())
         })
     }

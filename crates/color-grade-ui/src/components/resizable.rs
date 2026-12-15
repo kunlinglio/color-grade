@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
-use gpui_kit::base::{ElementExt, ResizablePanel, StyledExt};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
+use gpui_base as base;
+use gpui_base::{ElementExt, ResizablePanel, StyledExt};
 
 use crate::get_theme;
 
@@ -78,19 +79,19 @@ fn floating_handle_appearance() -> base::ResizeHandleRenderer {
 }
 
 pub fn resizable_panel() -> ResizablePanel {
-    gpui_kit::base::resizable_panel()
+    gpui_base::resizable_panel()
 }
 
 pub fn v_resizable(id: impl Into<ElementId>) -> base::ResizablePanelGroup {
-    gpui_kit::base::v_resizable(id).with_handle_appearance(divider_handle_appearance())
+    gpui_base::v_resizable(id).with_handle_appearance(divider_handle_appearance())
 }
 
 pub fn h_floating_resizable(id: impl Into<ElementId>) -> base::ResizablePanelGroup {
-    gpui_kit::base::h_resizable(id).with_handle_appearance(floating_handle_appearance())
+    gpui_base::h_resizable(id).with_handle_appearance(floating_handle_appearance())
 }
 
 pub fn v_floating_resizable(id: impl Into<ElementId>) -> base::ResizablePanelGroup {
-    gpui_kit::base::v_resizable(id).with_handle_appearance(floating_handle_appearance())
+    gpui_base::v_resizable(id).with_handle_appearance(floating_handle_appearance())
 }
 
 #[derive(IntoElement)]

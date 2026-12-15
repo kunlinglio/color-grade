@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use gpui_kit::{Context, EntityId, EventEmitter};
+use gpui::{Context, EntityId, EventEmitter};
 
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, RawDecodeOptions};

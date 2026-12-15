@@ -1,10 +1,10 @@
 use std::time::Duration;
 
-use gpui_kit::IntoElement;
-use gpui_kit::base::StyledExt;
-use gpui_kit::base::input::{Input, InputEditorStyle, InputState};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::IntoElement;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt;
+use gpui_base::input::{Input, InputEditorStyle, InputState};
 
 use crate::assets::AppIcon;
 use crate::get_theme;
@@ -371,7 +371,7 @@ impl RenderOnce for TextInput {
         let accent: Hsla = theme.colors.accent.into();
         let align = self.align;
 
-        // Overwrite gpui-kit's default theme
+        // Override gpui-base input defaults with the application theme.
         self.state.update(app, |state, cx| {
             state.set_text_align(align, cx);
             state.set_editor_style(InputEditorStyle {

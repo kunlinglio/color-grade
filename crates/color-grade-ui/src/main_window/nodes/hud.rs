@@ -1,5 +1,5 @@
-use gpui_kit::prelude::*;
-use gpui_kit::*;
+use gpui::prelude::*;
+use gpui::*;
 
 use crate::components::Text;
 use crate::get_theme;

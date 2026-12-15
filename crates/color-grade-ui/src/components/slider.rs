@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui_kit::base::StyledExt;
-use gpui_kit::base::input::{InputEvent, InputState};
-use gpui_kit::base::slider::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
-use gpui_kit::base::slider::{SliderEvent, SliderState, SliderValue};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt;
+use gpui_base::input::{InputEvent, InputState};
+use gpui_base::slider::{Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack};
+use gpui_base::slider::{SliderEvent, SliderState, SliderValue};
 
 use crate::components::{Text, TextInput};
 use crate::get_theme;

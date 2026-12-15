@@ -10,18 +10,18 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use futures::channel::mpsc;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt as _;
 use library::Library;
 
 use super::app::ColorGradeApp;
+use crate::assets::AppIcon;
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, MediaSubscription};
 use color_grade_core::path::ProjectRoot;
 use color_grade_core::project::{OpenProgress, ProjectRuntimeHandler};
 use color_grade_core::task::Progress;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
-use crate::assets::AppIcon;
 
 use super::components::{
     Alert, Button, DialogLayer, DialogWindowExt as _, Icon, ProgressBar, ProgressFactory, Text,
@@ -116,7 +116,7 @@ impl MainWindow {
     ) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
-                gpui_kit::Size {
+                gpui::Size {
                     height: 768.0.into(),
                     width: 1376.0.into(),
                 },
@@ -132,11 +132,8 @@ impl MainWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        gpui_kit::open_window(options, app, |_window, app| {
-            let main_window_handler = app.new(|cx| {
-                MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client)
-            });
-            main_window_handler
+        app.open_window(options, |_window, app| {
+            app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
         })
         .expect("Failed to open MainWindow");
     }

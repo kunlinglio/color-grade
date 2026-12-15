@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt as _;
 
-use color_grade_core::diagnostics::TraceEvent;
-use color_grade_core::render::RenderedFrame;
 use crate::assets::AppIcon;
 use crate::components::{Button, Icon, Loading, ResizeSensitive, Text};
 use crate::get_theme;
+use color_grade_core::diagnostics::TraceEvent;
+use color_grade_core::render::RenderedFrame;
 
 #[derive(Clone)]
 struct MonitorDrag;

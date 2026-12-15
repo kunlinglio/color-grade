@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use crate::components::Icon;
-use gpui_kit::IntoElement;
-use gpui_kit::base::{CheckboxState, StyledExt};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::IntoElement;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::{CheckboxState, StyledExt};
 
 use crate::assets::AppIcon;
 use crate::get_theme;
@@ -48,7 +48,7 @@ impl RenderOnce for CheckBox {
         let checked = self.selected;
         let on_change = self.on_change.clone();
 
-        gpui_kit::base::Checkbox::new(self.id)
+        gpui_base::Checkbox::new(self.id)
             .checked(checked)
             .on_change(move |state, _event, window, app| {
                 if let Some(cb) = on_change.as_ref() {

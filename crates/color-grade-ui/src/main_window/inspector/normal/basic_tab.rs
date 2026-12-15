@@ -1,9 +1,9 @@
-use gpui_kit::*;
+use gpui::*;
 
+use crate::components::{SliderRange, SliderWithField};
 use color_grade_core::color::aces_cct::ACES_WHITE_POINT;
 use color_grade_core::color::{PLANCKIAN_MAX_CCT, PLANCKIAN_MIN_CCT};
 use color_grade_core::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
-use crate::components::{SliderRange, SliderWithField};
 
 use super::super::{Inspector, new_slider_field};
 

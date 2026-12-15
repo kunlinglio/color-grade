@@ -1,10 +1,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::*;
+use gpui::*;
 
-use color_grade_core::media::{DemosaicMode, FbddMode, HighlightClip, RawDecodeOptions, WaveletDenoiseLevel};
 use crate::components::{PopupButton, SelectOption, Text};
+use color_grade_core::media::{
+    DemosaicMode, FbddMode, HighlightClip, RawDecodeOptions, WaveletDenoiseLevel,
+};
 
 use super::super::{Inspector, single_line_item};
 

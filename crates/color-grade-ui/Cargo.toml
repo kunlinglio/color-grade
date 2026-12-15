@@ -6,7 +6,9 @@ rust-version.workspace = true
 
 [dependencies]
 color-grade-core.workspace = true
-gpui-kit.workspace = true
+gpui.workspace = true
+gpui-base.workspace = true
+gpui-platform.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true
 futures.workspace = true

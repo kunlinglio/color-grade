@@ -2,11 +2,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::*;
+use gpui::*;
 
+use crate::components::{PopupButton, SelectOption, SliderRange, SliderWithField, Text};
 use color_grade_core::media::Media;
 use color_grade_core::render::{CropRect, MediaTransform, Rotation};
-use crate::components::{PopupButton, SelectOption, SliderRange, SliderWithField, Text};
 
 use super::super::{Inspector, single_line_item};
 

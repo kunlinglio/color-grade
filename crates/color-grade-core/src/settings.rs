@@ -1,4 +1,4 @@
-use std::sync::{OnceLock, RwLock, RwLockReadGuard};
+use std::sync::{OnceLock, RwLock};
 
 static SETTINGS: OnceLock<RwLock<Settings>> = OnceLock::new();
 

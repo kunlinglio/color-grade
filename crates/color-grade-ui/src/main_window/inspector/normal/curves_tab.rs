@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt;
 use strum::EnumIter;
 
+use crate::components::{CurveEditor, HorizontalSelect, SelectOption, Text};
 use color_grade_core::math::spline;
 use color_grade_core::project::{NodeKind, NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
-use crate::components::{CurveEditor, HorizontalSelect, SelectOption, Text};
 
 use super::super::{Inspector, Panel, single_line_item};
 

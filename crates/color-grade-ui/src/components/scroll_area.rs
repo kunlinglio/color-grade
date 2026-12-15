@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use gpui_kit::base::{
+use gpui::*;
+use gpui_base::{
     ElementExt as _, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarStyles,
     StyledExt as _,
 };
-use gpui_kit::*;
 
 use crate::{Theme, get_theme};
 

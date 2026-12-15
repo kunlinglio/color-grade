@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
 use anyhow::Context as _;
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder as _;
+use gpui::*;
 
-use color_grade_core::math::spline;
 use crate::{Theme, get_theme};
+use color_grade_core::math::spline;
 
 use super::ResizeSensitive;
 

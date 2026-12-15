@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
-use gpui_kit::IntoElement;
-use gpui_kit::base::StyledExt;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::IntoElement;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt;
 
 use crate::{Theme, get_theme};
 
@@ -24,7 +24,7 @@ enum ButtonPreset {
 }
 
 impl ButtonPreset {
-    fn apply(self, button: gpui::base::Button, theme: &Theme) -> gpui::base::Button {
+    fn apply(self, button: gpui_base::Button, theme: &Theme) -> gpui_base::Button {
         match self {
             // Unselected controls stay transparent so they blend into whatever
             // surface they sit on, like a toolbar button.
@@ -96,7 +96,7 @@ impl RenderOnce for Button {
         let theme = get_theme(app);
         let on_click = self.on_click.clone();
         let allow_propagation = self.allow_propagation;
-        gpui_kit::base::Button::new(self.id)
+        gpui_base::Button::new(self.id)
             .text_size(theme.typography.content)
             .rounded(theme.radii.medium)
             .p_2()

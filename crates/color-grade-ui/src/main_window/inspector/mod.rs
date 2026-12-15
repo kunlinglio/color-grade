@@ -7,18 +7,18 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use generator::GeneratorPanel;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt as _;
 use media_info::MediaPanel;
 use merge::MergePanel;
 use normal::NormalPanel;
 
+use crate::components::{ScrollArea, SliderRange, SliderWithField, Text};
+use crate::main_window::{Editor, editor};
 use color_grade_core::media::{Media, RawDecodeOptions};
 use color_grade_core::project::{NodeId, NodeKind, NormalNodeAttr, WorkflowDiff};
 use color_grade_core::render::MediaTransform;
-use crate::components::{ScrollArea, SliderRange, SliderWithField, Text};
-use crate::main_window::{Editor, editor};
 
 /// Color grading panel
 pub struct Inspector {

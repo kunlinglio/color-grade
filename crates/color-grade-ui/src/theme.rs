@@ -1,4 +1,4 @@
-use gpui_kit::*;
+use gpui::*;
 
 #[inline]
 pub fn get_theme(app: &App) -> Theme {

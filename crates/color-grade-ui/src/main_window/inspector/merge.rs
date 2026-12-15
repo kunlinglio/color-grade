@@ -1,10 +1,10 @@
 use anyhow::Context as _;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
 
+use crate::components::{CheckBox, PopupButton, SelectOption, Text};
 use color_grade_core::project::{MergeNodeKind, NodeId, WorkflowDiff};
 use color_grade_core::render::BlendMode;
-use crate::components::{CheckBox, PopupButton, SelectOption, Text};
 
 use super::{Inspector, Panel, single_line_item};
 

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use gpui_kit::*;
+use gpui::*;
 
-use color_grade_core::media::Media;
 use crate::components::Text;
+use color_grade_core::media::Media;
 
 use super::super::single_line_item;
 

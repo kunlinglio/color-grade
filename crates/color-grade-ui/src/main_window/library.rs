@@ -4,16 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt as _;
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use gpui::prelude::FluentBuilder;
+use gpui::*;
+use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
-use color_grade_core::media::Media;
-use color_grade_core::media::{self, MediaSubscription};
-use color_grade_core::path::{AbsolutePath, ProjectRelPath};
-use color_grade_core::project::ProjectRuntimeHandler;
-use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 use crate::assets::AppIcon;
 use crate::components::{
     Alert, DialogWindowExt as _, Icon, Loading, PopupButton, ResizeSensitive, ScrollArea,
@@ -21,6 +16,10 @@ use crate::components::{
 };
 use crate::main_window::Editor;
 use crate::{Theme, get_theme};
+use color_grade_core::media::{self, Media, MediaSubscription};
+use color_grade_core::path::{AbsolutePath, ProjectRelPath};
+use color_grade_core::project::ProjectRuntimeHandler;
+use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 
 use super::{MainWindow, panel_header};
 

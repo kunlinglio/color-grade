@@ -1,9 +1,9 @@
 use anyhow::Context as _;
-use gpui_kit::base::StyledExt;
-use gpui_kit::*;
+use gpui::*;
+use gpui_base::StyledExt;
 
-use color_grade_core::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 use crate::components::{ColorWheel, SliderRange, SliderWithField, Text};
+use color_grade_core::project::{NormalNodeAttr, NormalNodeAttrDiff, WorkflowDiff};
 
 use super::super::{Inspector, new_slider_field};
 
