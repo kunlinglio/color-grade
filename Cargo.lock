@@ -990,23 +990,31 @@ dependencies = [
 name = "color-grade"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "clap",
+ "color-grade-core",
+ "color-grade-ui",
+ "heifer",
+ "mimalloc",
+ "ocio-rs",
+]
+
+[[package]]
+name = "color-grade-core"
+version = "0.1.0"
+dependencies = [
  "anyhow",
  "async-channel",
  "atomic_enum",
  "chrono",
- "clap",
  "futures",
- "gpui-kit",
- "heifer",
  "image",
  "lcms2",
  "libm",
  "libraw-sys",
  "lru",
- "mimalloc",
  "notify-debouncer-full",
  "ocio-rs",
- "ocio-sys",
  "rayon",
  "rusqlite",
  "serde",
@@ -1014,8 +1022,23 @@ dependencies = [
  "struct-patch",
  "strum",
  "uuid",
- "windows-sys 0.101.0",
  "xxhash-rust",
+]
+
+[[package]]
+name = "color-grade-ui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "color-grade-core",
+ "futures",
+ "gpui-kit",
+ "image",
+ "rayon",
+ "strum",
+ "uuid",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

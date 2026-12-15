@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
-use color_grade::ColorGradeApp;
-use color_grade::logger;
+use color_grade_ui::ColorGradeApp;
+use color_grade_core::logger;
 
 use mimalloc::MiMalloc;
 use ocio_rs::set_env_variable;

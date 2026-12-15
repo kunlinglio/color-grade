@@ -1,18 +1,29 @@
 [package]
 name = "color-grade"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[workspace]
+members = [
+    "crates/color-grade-core",
+    "crates/color-grade-ui",
+    "crates/libraw-sys",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 
-[workspace]
-members = ["crates/libraw-sys"]
-
-[dependencies]
+[workspace.dependencies]
 anyhow = "1.0.104"
 async-channel = "2.5.0"
 atomic_enum = "0.3.0"
 chrono = "0.4.45"
 clap = { version = "4.6.10", features = ["derive"] }
+color-grade-core = { path = "crates/color-grade-core" }
+color-grade-ui = { path = "crates/color-grade-ui" }
 futures = "0.3.34"
 gpui-kit = { version = "0.9.1", default-features = false, features = [
     "gpui-fast",
@@ -34,14 +45,22 @@ serde_json = "1.0.157"
 struct-patch = "0.14.5"
 strum = { version = "0.28.0", features = ["derive"] }
 uuid = "1.29.3"
-windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
-
-[target.'cfg(target_arch = "x86_64")'.dependencies]
 libm = "0.2.16"
-
-[target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }
+
+[dependencies]
+chrono.workspace = true
+clap.workspace = true
+color-grade-core.workspace = true
+color-grade-ui.workspace = true
+heifer.workspace = true
+mimalloc.workspace = true
+ocio-rs.workspace = true
+
+[build-dependencies]
+# To make ./build.rs execute after ocio-sys build complete
+ocio-rs.workspace = true
 
 [profile.dev]
 opt-level = 0
@@ -55,7 +74,3 @@ opt-level = 3
 
 [profile.dev.package.libraw-sys]
 opt-level = 3
-
-[build-dependencies]
-# To make ./build.rs execute after ocio-sys build complete
-ocio-sys = { version = "0.4", features = ["bundled", "v2_6"] }
