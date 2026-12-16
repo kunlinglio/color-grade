@@ -159,7 +159,7 @@ impl ColorGradeApp {
     }
 
     fn open_project_manager(&self, app: &mut App) {
-        ProjectManagerWindow::open(app).expect("Failed to open Project Manager Window");
+        ProjectManagerWindow::open(app);
     }
 
     pub fn project_manager_handler(&self) -> ProjectManagerHandler {

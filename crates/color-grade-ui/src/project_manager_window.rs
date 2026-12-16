@@ -16,7 +16,7 @@ impl ProjectManagerWindow {
     fn new() -> Self {
         ProjectManagerWindow {}
     }
-    pub fn open(app: &mut App) -> Result<WindowHandle<Self>> {
+    pub fn open(app: &mut App) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 gpui::Size {
@@ -36,6 +36,7 @@ impl ProjectManagerWindow {
         app.open_window(options, |_window: &mut Window, app| {
             app.new(|_cx| ProjectManagerWindow::new())
         })
+        .expect("failed to open project manager window");
     }
 
     pub(super) fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
@@ -114,7 +115,7 @@ impl Render for ProjectManagerWindow {
                         .ml_auto()
                         .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
                         .on_click(|_event, _window, cx| {
-                            SettingsWindow::open(cx).expect("failed to open settings window");
+                            SettingsWindow::open(cx);
                         }),
                 ),
             )

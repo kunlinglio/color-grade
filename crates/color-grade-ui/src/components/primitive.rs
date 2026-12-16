@@ -86,6 +86,7 @@ impl RenderOnce for Text {
 pub struct Icon {
     icon: AppIcon,
     style: StyleRefinement,
+    text_color: Option<Hsla>,
 }
 
 impl Icon {
@@ -93,7 +94,13 @@ impl Icon {
         Self {
             icon,
             style: StyleRefinement::default(),
+            text_color: None,
         }
+    }
+
+    pub fn text_color(mut self, color: impl Into<Hsla>) -> Self {
+        self.text_color = Some(color.into());
+        self
     }
 }
 
@@ -104,12 +111,15 @@ impl Styled for Icon {
 }
 
 impl RenderOnce for Icon {
-    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, app: &mut App) -> impl IntoElement {
         let theme = get_theme(app);
+        let text_color = self.text_color.unwrap_or(window.text_style().color);
+
         svg()
             .path(self.icon.asset_path())
             .size(theme.typography.content)
             .refine_style(&self.style)
+            .text_color(text_color)
     }
 }
 

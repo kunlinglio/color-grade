@@ -82,7 +82,7 @@ impl SettingsWindow {
             about_tab: cx.new(|_| AboutTab::new()),
         }
     }
-    pub fn open(app: &mut App) -> Result<WindowHandle<Self>> {
+    pub fn open(app: &mut App) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 gpui::Size {
@@ -105,6 +105,7 @@ impl SettingsWindow {
         app.open_window(options, |_window: &mut Window, app| {
             app.new(|cx| SettingsWindow::new(cx))
         })
+        .expect("failed to open settings window");
     }
 }
 
