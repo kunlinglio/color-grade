@@ -49,7 +49,7 @@ serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = "1.0.157"
 struct-patch = "0.14.5"
 strum = { version = "0.28.0", features = ["derive"] }
-uuid = "1.29.3"
+uuid = { version = "1.29.3", features = ["v4"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 libm = "0.2.16"
 windows-sys = { version = "0.101.0", features = ["Win32_System_Threading"] }

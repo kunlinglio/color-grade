@@ -25,21 +25,29 @@ type PrepareRequest = (
 );
 type PrepareResult = (BackendFrame, TraceEvent, Option<Arc<OpenProgress>>);
 
+type DecodeRequest = (Arc<Media>, Option<RawDecodeOptions>, TraceEvent);
+type DecodeResult = (
+    Arc<Media>,
+    Option<RawDecodeOptions>,
+    anyhow::Result<DecodedImage>,
+    TraceEvent,
+);
+
 /// A opened or edited media inside a project.
 pub(super) struct Session {
     cmd_rx: mpsc::UnboundedReceiver<Command>,
-    /// The next cmd. Hacking this because async_channel does not support peek.
-    pending_cmd: Option<Command>,
 
     // States for current session
     media: Arc<Media>,
     transform: MediaTransform,
-    /// Options currently applied to `decoded`.
     decode_options: Option<RawDecodeOptions>,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
 
     // Services
+    /// Single-flight, latest-wins media decode service.
+    decode_service: OneFlight<DecodeRequest, DecodeResult>,
+    decode_receiver: OneFlightReceiver<DecodeResult>,
     /// Single-flight, latest-wins source prepare service
     prepare_service: OneFlight<PrepareRequest, PrepareResult>,
     prepare_receiver: OneFlightReceiver<PrepareResult>,
@@ -146,6 +154,14 @@ impl Session {
         trace.mark("Decode Image");
         let (cmd_tx, cmd_rx) = mpsc::unbounded();
 
+        // re-decode service
+        let (decode_service, decode_receiver) =
+            OneFlight::new_last_wins(thread_pool.clone(), |request: DecodeRequest| {
+                let (media, options, trace) = request;
+                let decoded = DecodedImage::decode_from(&media, options);
+                (media, options, decoded, trace)
+            });
+
         // prepare service
         let (prepare_service, prepare_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let backend = render_backend.clone();
@@ -195,7 +211,8 @@ impl Session {
             workflow: workflow.clone(),
             transform,
             decode_options,
-            pending_cmd: None,
+            decode_service,
+            decode_receiver,
             prepare_service,
             prepare_receiver,
             render_service,
@@ -224,7 +241,7 @@ impl Session {
         let ready_command = {
             let Session {
                 cmd_rx,
-                pending_cmd,
+                decode_receiver,
                 prepare_receiver: prepare_stream,
                 source,
                 scope_service,
@@ -240,13 +257,32 @@ impl Session {
             } = self;
 
             futures::select! {
-                cmd = async {
-                    match pending_cmd.take() {
-                        Some(cmd) => Ok(cmd),
-                        None => cmd_rx.recv().await,
+                cmd = cmd_rx.recv().fuse() => cmd.ok(),
+                decode_res = decode_receiver.recv().fuse() => {
+                    let Some((new_media, options, decoded, mut trace)) = decode_res else {
+                        return;
+                    };
+                    match decoded {
+                        Ok(new_decoded) => {
+                            trace.mark("Decode Image");
+                            let new_decoded = Arc::new(new_decoded);
+                            self.decoded = new_decoded.clone();
+                            self.prepare_service.submit((
+                                self.transform,
+                                trace,
+                                None,
+                                new_decoded,
+                            ));
+                        }
+                        Err(e) => {
+                            warn!(
+                                "Failed to decode media {} with {options:?}: {e:#}",
+                                new_media.path.display()
+                            );
+                        }
                     }
+                    None
                 }
-                .fuse() => cmd.ok(),
                 frame = prepare_stream.recv().fuse() => {
                     let Some((new_source, trace, progress)) = frame else {
                         return;
@@ -302,15 +338,8 @@ impl Session {
 
     /// Apply every command that was queued before a persistence boundary
     pub(super) fn flush_pending_commands(&mut self) {
-        while let Some(cmd) = self.try_next_command() {
+        while let Ok(cmd) = self.cmd_rx.try_recv() {
             self.apply_command(cmd);
-        }
-    }
-
-    fn try_next_command(&mut self) -> Option<Command> {
-        match self.pending_cmd.take() {
-            Some(cmd) => Some(cmd),
-            None => self.cmd_rx.try_recv().ok(),
         }
     }
 
@@ -342,71 +371,28 @@ impl Session {
                     Arc::clone(&self.decoded),
                 ));
             }
-            Command::UpdateDecodeOptions {
-                mut options,
-                mut trace,
-            } => {
-                while let Ok(next) = self.cmd_rx.try_recv() {
-                    match next {
-                        Command::UpdateDecodeOptions {
-                            options: next_options,
-                            trace: next_trace,
-                        } => {
-                            options = next_options;
-                            trace = next_trace;
-                        }
-                        other => {
-                            self.pending_cmd = Some(other);
-                            break;
-                        }
-                    }
-                }
-                trace.mark("Queue in Session channel");
+            Command::UpdateDecodeOptions { options, mut trace } => {
                 if options == self.decode_options {
                     return;
                 }
-                trace.set_param("decode", format!("{:?}", options));
-                match DecodedImage::decode_from(&self.media, options) {
-                    Ok(new_decoded) => {
-                        trace.mark("Decode Image");
-                        self.decoded = Arc::new(new_decoded);
-                        self.decode_options = options;
-                        self.prepare_service.submit((
-                            self.transform,
-                            trace,
-                            None,
-                            Arc::clone(&self.decoded),
-                        ));
-                    }
-                    Err(e) => {
-                        warn!("Failed to re-decode media with {options:?}: {e:#}");
-                    }
-                }
+                self.decode_options = options;
+                trace.mark("Queue in Session channel");
+                trace.set_param("decode", format!("{:?}", self.decode_options));
+                self.decode_service
+                    .submit((self.media.clone(), self.decode_options, trace));
             }
             Command::ReloadMedia {
                 media: new_media,
                 mut trace,
             } => {
-                trace.mark("Queue in Session channel");
                 if new_media.kind != self.media.kind {
                     self.decode_options = new_media.is_raw().then(RawDecodeOptions::default);
                 }
-                match DecodedImage::decode_from(&new_media, self.decode_options) {
-                    Ok(new_decoded) => {
-                        trace.mark("Decode Image");
-                        self.media = new_media;
-                        self.decoded = Arc::new(new_decoded);
-                        self.prepare_service.submit((
-                            self.transform,
-                            trace,
-                            None,
-                            Arc::clone(&self.decoded),
-                        ));
-                    }
-                    Err(e) => {
-                        warn!("Failed to reload media {}: {e:#}", new_media.path.display());
-                    }
-                }
+                self.media = new_media;
+                trace.mark("Queue in Session channel");
+                trace.set_param("decode", format!("{:?}", self.decode_options));
+                self.decode_service
+                    .submit((self.media.clone(), self.decode_options, trace));
             }
             Command::ScopeResize {
                 new_height,
