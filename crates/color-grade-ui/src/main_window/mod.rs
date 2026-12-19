@@ -28,8 +28,7 @@ use super::components::{
     TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
-use super::theme::ColorTheme;
-use super::{SettingsWindow, Theme, get_theme, set_theme};
+use super::{SettingsWindow, Theme, get_theme};
 
 actions!(color_grade, [Save]);
 
@@ -111,8 +110,11 @@ impl MainWindow {
 
         let weak_this = cx.weak_entity();
 
+        let settings = runtime.settings();
+
         let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
-        let library = cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, cx));
+        let library =
+            cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, settings, cx));
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
@@ -275,43 +277,14 @@ impl Render for MainWindow {
                     .child(Text::new(self.path.to_string_lossy()).hint()),
             )
             .child(
-                div()
-                    .flex()
-                    .child(
-                        // Toggle button
-                        Button::new("theme-toggle")
-                            .child(
-                                Icon::new(if theme.colors.is_dark {
-                                    AppIcon::Sun
-                                } else {
-                                    AppIcon::Moon
-                                })
-                                .text_color(theme.colors.text.primary),
-                            )
-                            .on_click(move |_event, _window, cx| {
-                                let mut current = get_theme(cx);
-                                set_theme(
-                                    if current.colors.is_dark {
-                                        current.colors = ColorTheme::light();
-                                        current
-                                    } else {
-                                        current.colors = ColorTheme::dark();
-                                        current
-                                    },
-                                    cx,
-                                );
-                            }),
-                    )
-                    .child(
-                        // Settings button
-                        Button::new("open-settings")
-                            .child(
-                                Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
-                            )
-                            .on_click(|_event, _window, cx| {
-                                SettingsWindow::open(cx);
-                            }),
-                    ),
+                div().flex().child(
+                    // Settings button
+                    Button::new("open-settings")
+                        .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
+                        .on_click(|_event, _window, cx| {
+                            SettingsWindow::open(cx);
+                        }),
+                ),
             )
             .overlay(self.progress_bar.clone().into_any_element());
 

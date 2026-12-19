@@ -4,6 +4,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 
+use anyhow::Context as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 static SETTINGS_STORE: OnceLock<RwLock<SettingsStore>> = OnceLock::new();
@@ -54,9 +55,17 @@ impl SettingsStore {
             .clone()
     }
 
-    pub fn update_settings(_new: &Settings) -> anyhow::Result<()> {
-        // TODO: Support write and atomic replace
-        todo!()
+    pub fn update_settings(new: &Settings) -> anyhow::Result<()> {
+        let store = SETTINGS_STORE
+            .get()
+            .context("settings store not initialized")?;
+        let mut store = store.write().unwrap();
+        let json = serde_json::to_string_pretty(new)?;
+        let tmp_path = store.path.with_extension("json.tmp");
+        fs::write(&tmp_path, json)?;
+        fs::rename(&tmp_path, &store.path)?;
+        store.settings_snapshot = new.clone();
+        Ok(())
     }
 }
 
@@ -157,8 +166,10 @@ pub struct Settings {
     pub appearance: SettingField<Appearance, Immediate>,
     pub focus_after_startup: SettingField<bool, AfterRestart>,
     // Performance
+    /// Number of rayon worker threads; 0 means use all available cores.
+    pub thread_pool_size: SettingField<usize, AfterRestart>,
     pub thumbnail_lru_size: SettingField<ThumbnailLruSize, AfterReloadProject>,
-    pub thumbnail_prefacth_ration: SettingField<f32, AfterReloadProject>,
+    pub thumbnail_prefetch_ratio: SettingField<f32, AfterReloadProject>,
     pub backend: SettingField<Backend, AfterReloadProject>,
 }
 
@@ -167,20 +178,20 @@ impl Default for Settings {
         Self {
             appearance: SettingField::new(Appearance::default()),
             focus_after_startup: SettingField::new(true),
+            thread_pool_size: SettingField::new(0),
             thumbnail_lru_size: SettingField::new(ThumbnailLruSize::default()),
-            thumbnail_prefacth_ration: SettingField::new(1.0),
+            thumbnail_prefetch_ratio: SettingField::new(1.0),
             backend: SettingField::new(Backend::default()),
         }
     }
 }
 
-#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Appearance {
     Light,
     #[default]
     Dark,
-    FollowSystem,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]

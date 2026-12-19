@@ -25,8 +25,20 @@ pub struct ColorGradeApp {
 
 impl ColorGradeApp {
     pub fn new(global_store_root: &Path, startup_project: Option<PathBuf>) -> anyhow::Result<Self> {
+        fs::create_dir_all(global_store_root).unwrap();
+
+        SettingsStore::init_settings(global_store_root);
+        let app_settings = AppSettingsContext::new(SettingsStore::get_settings());
+
+        let configured_threads = app_settings.resolve(|settings| &settings.thread_pool_size);
+        let num_threads = if configured_threads == 0 {
+            std::thread::available_parallelism().unwrap().get()
+        } else {
+            configured_threads.max(1)
+        };
+
         let thread_pool_builder = rayon::ThreadPoolBuilder::new()
-            .num_threads(std::thread::available_parallelism().unwrap().get())
+            .num_threads(num_threads)
             .thread_name(|index| format!("Rayon worker for CG #{index}"))
             .spawn_handler(|thread| {
                 let mut b = std::thread::Builder::new();
@@ -61,11 +73,6 @@ impl ColorGradeApp {
             },
             env!("CARGO_PKG_VERSION")
         );
-
-        fs::create_dir_all(global_store_root).unwrap();
-
-        SettingsStore::init_settings(global_store_root);
-        let app_settings = AppSettingsContext::new(SettingsStore::get_settings());
 
         Ok(ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),

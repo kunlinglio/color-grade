@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use color_grade_core::settings::ProjectSettingsContext;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
@@ -19,10 +20,6 @@ use color_grade_core::media::{self, LibraryItem, Media, MediaSubscription};
 use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 
 use super::{MainWindow, panel_header};
-
-/// The constant to control how many thumbnails will be loaded.
-/// prefetched thumbs = PREFETCH_RATIO * number of Visible thumbs
-const PREFETCH_RATIO: f32 = 1.0;
 
 /// Height / width
 /// Use to evaluate height for each thumbnail.
@@ -116,6 +113,8 @@ pub struct Library {
     list_scroll_handle: UniformListScrollHandle,
     thumbnail_size: ThumbnailSize,
     width: Pixels,
+    /// Prefetched thumbs = ratio * number of visible thumbs.
+    prefetch_ratio: f32,
 
     editor: Option<Entity<Editor>>,
 
@@ -127,6 +126,7 @@ impl Library {
         mut media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
         father: WeakEntity<MainWindow>,
+        settings: &ProjectSettingsContext,
         cx: &mut Context<Self>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
@@ -167,6 +167,9 @@ impl Library {
             button.set_selected(Some(MediaSortBy::Path), cx);
             button
         });
+        let prefetch_ratio = settings
+            .resolve(|settings| &settings.thumbnail_prefetch_ratio)
+            .clamp(0.0, 4.0);
         Library {
             media_list: MediaList::new(Vec::new(), MediaSortBy::Path),
             sort_popup,
@@ -176,6 +179,7 @@ impl Library {
             list_scroll_handle: UniformListScrollHandle::new(),
             thumbnail_size: ThumbnailSize::Px256,
             width: px(200.),
+            prefetch_ratio,
             editor: None,
             _listen_media_task,
         }
@@ -440,6 +444,7 @@ impl Render for Library {
                         this,
                         self.list_scroll_handle.clone(),
                         self.width,
+                        self.prefetch_ratio,
                     )),
             )
     }
@@ -452,6 +457,7 @@ fn media_list(
     this: WeakEntity<Library>,
     scroll_handle: UniformListScrollHandle,
     width: Pixels,
+    prefetch_ratio: f32,
 ) -> AnyElement {
     let list = uniform_list("library_list", medias_len, move |range, window, app| {
         let rows = this
@@ -476,7 +482,7 @@ fn media_list(
                     let total = library.media_list.list.len();
                     let start = range.start.min(total);
                     let end = range.end.min(total);
-                    let margin = ((end - start) as f32 * PREFETCH_RATIO * 0.5).round() as usize;
+                    let margin = ((end - start) as f32 * prefetch_ratio * 0.5).round() as usize;
                     (start.saturating_sub(margin)..(end + margin).min(total))
                         .filter_map(|i| library.media_list.list.get(i))
                         .filter_map(|entry| entry.media().cloned())

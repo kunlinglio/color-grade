@@ -1,3 +1,4 @@
+use color_grade_core::settings::{Appearance, SettingsStore};
 use gpui::*;
 
 #[inline]
@@ -9,9 +10,36 @@ pub fn set_theme(new_theme: Theme, app: &mut App) {
     Theme::update_global(app, |slot, _app| *slot = new_theme);
 }
 
-/// Register the default theme and make every window re-render when it changes.
+pub fn apply_appearance(appearance: Appearance, app: &mut App) {
+    match appearance {
+        Appearance::Light => app.set_window_appearance(Some(WindowAppearance::Light)),
+        Appearance::Dark => app.set_window_appearance(Some(WindowAppearance::Dark)),
+    }
+    let colors = match appearance {
+        Appearance::Light => ColorTheme::light(),
+        Appearance::Dark => ColorTheme::dark(),
+    };
+    let mut theme = get_theme(app);
+    if theme.colors == colors {
+        return;
+    }
+    theme.colors = colors;
+    set_theme(theme, app);
+}
+
+/// Register the theme from settings and make every window re-render when it changes.
 pub fn init_theme(app: &mut App) {
-    app.set_global(Theme::default());
+    let appearance = *SettingsStore::get_settings().appearance.value();
+    match appearance {
+        Appearance::Light => app.set_window_appearance(Some(WindowAppearance::Light)),
+        Appearance::Dark => app.set_window_appearance(Some(WindowAppearance::Dark)),
+    }
+    let mut theme = Theme::default();
+    match appearance {
+        Appearance::Light => theme.colors = ColorTheme::light(),
+        Appearance::Dark => theme.colors = ColorTheme::dark(),
+    }
+    app.set_global(theme);
     app.observe_global::<Theme>(|cx| cx.refresh_windows())
         .detach();
 }
@@ -28,7 +56,7 @@ pub struct Theme {
     pub divider_width: Pixels,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct ColorTheme {
     pub background: BackgroundColors,
     pub text: TextColors,
@@ -39,7 +67,7 @@ pub struct ColorTheme {
     pub is_dark: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct BackgroundColors {
     pub canvas: Rgba,
     pub surface: Rgba,
@@ -52,7 +80,7 @@ pub struct BackgroundColors {
     pub selected: Rgba,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct TextColors {
     pub primary: Rgba,
     pub secondary: Rgba,
@@ -60,7 +88,7 @@ pub struct TextColors {
     pub inverse: Rgba,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct BorderColors {
     pub subtle: Rgba,
 }
@@ -75,7 +103,7 @@ pub struct Radii {
 
 /// Neutral interaction fills shared by controls such as buttons and segmented
 /// selectors. They form a ramp above whatever surface a control sits on.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct InteractiveColors {
     /// Hover fill for an unselected control.
     pub hover: Rgba,

@@ -13,4 +13,4 @@ pub use app::ColorGradeApp;
 pub use main_window::MainWindow;
 pub use project_manager_window::ProjectManagerWindow;
 pub use settings_window::SettingsWindow;
-pub use theme::{Theme, get_theme, init_theme, set_theme};
+pub use theme::{Theme, apply_appearance, get_theme, init_theme, set_theme};
