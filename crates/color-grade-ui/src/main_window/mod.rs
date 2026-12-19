@@ -112,7 +112,7 @@ impl MainWindow {
 
         let settings = runtime.settings();
 
-        let monitor = cx.new(|_cx| monitor::Monitor::new_empty());
+        let monitor = cx.new(|cx| monitor::Monitor::new_empty(cx));
         let library =
             cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, settings, cx));
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
@@ -189,7 +189,7 @@ impl MainWindow {
                                 inspector.open(editor.clone(), cx, window);
                             });
                             main_window.monitor.update(cx, |monitor, cx| {
-                                monitor.open(monitor_rx, cx, window);
+                                monitor.open(monitor_rx, editor.clone(), cx, window);
                             });
                             main_window.scopes.update(cx, |scopes, cx| {
                                 scopes.open(scope_rx, editor.clone(), cx, window);

@@ -545,6 +545,10 @@ impl SessionClient {
         self.decode_options
     }
 
+    pub fn get_render_option(&self) -> RenderOption {
+        self.render_option
+    }
+
     pub fn is_stale(&self) -> bool {
         matches!(self.state, SessionClientState::Stale)
     }

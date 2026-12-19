@@ -9,23 +9,27 @@ macro_rules! define_icons {
     (
         lucide { $($lucide_variant:ident => $lucide_slug:literal),* $(,)? }
         codicon { $($codicon_variant:ident => $codicon_slug:literal),* $(,)? }
+        custom { $($custom_variant:ident => $custom_slug:literal),* $(,)? }
     ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum AppIcon {
             $($lucide_variant,)*
             $($codicon_variant,)*
+            $($custom_variant,)*
         }
 
         impl AppIcon {
             const ALL: &[Self] = &[
                 $(Self::$lucide_variant,)*
                 $(Self::$codicon_variant,)*
+                $(Self::$custom_variant,)*
             ];
 
             pub const fn asset_path(self) -> &'static str {
                 match self {
                     $(Self::$lucide_variant => concat!("icons/", $lucide_slug, ".svg"),)*
                     $(Self::$codicon_variant => concat!("icons/", $codicon_slug, ".svg"),)*
+                    $(Self::$custom_variant => concat!("icons/", $custom_slug, ".svg"),)*
                 }
             }
 
@@ -33,6 +37,7 @@ macro_rules! define_icons {
                 match self {
                     $(Self::$lucide_variant => include_bytes!(concat!("node_modules/lucide-static/icons/", $lucide_slug, ".svg")),)*
                     $(Self::$codicon_variant => include_bytes!(concat!("node_modules/@vscode/codicons/src/icons/", $codicon_slug, ".svg")),)*
+                    $(Self::$custom_variant => include_bytes!(concat!($custom_slug, ".svg")),)*
                 }
             }
         }
@@ -63,6 +68,7 @@ define_icons! {
         Maximize => "maximize",
         Moon => "moon",
         Opacity => "opacity",
+        Palette => "palette",
         Plus => "plus",
         Settings => "settings",
         SlidersHorizontal => "sliders-horizontal",
@@ -76,6 +82,9 @@ define_icons! {
         WindowMaximize => "chrome-maximize",
         WindowMinimize => "chrome-minimize",
         WindowRestore => "chrome-restore",
+    }
+    custom {
+        ColorfulPalette => "colorful-palette",
     }
 }
 

@@ -5,7 +5,7 @@ use gpui::{Context, EntityId, EventEmitter};
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, RawDecodeOptions};
 use color_grade_core::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
-use color_grade_core::render::MediaTransform;
+use color_grade_core::render::{MediaTransform, RenderOption};
 
 /// A edit state shared by multiple panel inside mainwindow.
 /// Since they all need to edit on same data structure, so a unified
@@ -42,6 +42,9 @@ impl Editor {
     }
     pub fn get_decode_options(&self) -> Option<RawDecodeOptions> {
         self.client.get_decode_options()
+    }
+    pub fn get_render_option(&self) -> RenderOption {
+        self.client.get_render_option()
     }
     /// Close the underlying session while keeping the cached state for display.
     /// This method is used to debounce when change selected session
@@ -94,6 +97,11 @@ impl Editor {
     ) -> anyhow::Result<()> {
         let trace = TraceEvent::new("Decode Options");
         self.client.update_decode_options(options, trace)?;
+        Ok(())
+    }
+    pub fn update_render_option(&mut self, option: RenderOption) -> anyhow::Result<()> {
+        let trace = TraceEvent::new("Render Option");
+        self.client.update_render_option(option, trace)?;
         Ok(())
     }
     pub fn select_node(&mut self, id: Option<NodeId>, origin: EntityId, cx: &mut Context<Self>) {

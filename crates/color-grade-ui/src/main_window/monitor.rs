@@ -3,25 +3,69 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use gpui::*;
 use gpui_base::StyledExt as _;
+use strum::EnumIter;
 
 use crate::assets::AppIcon;
-use crate::components::{Button, Icon, Loading, ResizeSensitive, Text};
+use crate::components::{Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Text};
 use crate::get_theme;
 use color_grade_core::diagnostics::TraceEvent;
-use color_grade_core::render::RenderedFrame;
+use color_grade_core::render::{OutputColorSpace, RenderedFrame};
+
+use super::editor::Editor;
 
 #[derive(Clone)]
 struct MonitorDrag;
 
+#[derive(Clone, Copy, PartialEq, Eq, EnumIter)]
+enum OutputSpaceOption {
+    DisplayP3,
+    ACEScct,
+}
+
+impl SelectOption for OutputSpaceOption {
+    fn id(self) -> &'static str {
+        match self {
+            Self::DisplayP3 => "monitor-output-space-display-p3",
+            Self::ACEScct => "monitor-output-space-acescct",
+        }
+    }
+
+    fn display(self, _app: &App) -> impl IntoElement {
+        Text::new(match self {
+            Self::DisplayP3 => "Display P3",
+            Self::ACEScct => "ACEScct",
+        })
+        .content()
+    }
+}
+
+impl OutputSpaceOption {
+    fn from_color_space(space: OutputColorSpace) -> Self {
+        match space {
+            OutputColorSpace::DisplayP3 => Self::DisplayP3,
+            OutputColorSpace::ACEScct => Self::ACEScct,
+        }
+    }
+
+    fn to_color_space(self) -> OutputColorSpace {
+        match self {
+            Self::DisplayP3 => OutputColorSpace::DisplayP3,
+            Self::ACEScct => OutputColorSpace::ACEScct,
+        }
+    }
+}
+
 pub struct Monitor {
     viewport: Option<Bounds<Pixels>>,
     state: MonitorState,
+    output_space_popup: Entity<PopupButton<OutputSpaceOption>>,
 }
 
 enum MonitorState {
     Inactive,
     Active {
         _listen_frame_task: Task<()>,
+        editor: Entity<Editor>,
         frame_state: FrameState,
     },
 }
@@ -61,10 +105,40 @@ impl FrameState {
 }
 
 impl Monitor {
-    pub fn new_empty() -> Self {
+    pub fn new_empty(cx: &mut Context<Self>) -> Self {
+        let this = cx.weak_entity();
+        let theme = get_theme(cx);
+        let output_space_popup = cx.new(|cx| {
+            let mut button = PopupButton::new("monitor-output-space")
+                .min_width(px(106.))
+                .height(px(26.))
+                .bg(theme.colors.background.surface)
+                .on_select_changed(move |space: OutputSpaceOption, _window, app| {
+                    log_if_err!(
+                        this.update(app, |monitor, cx| {
+                            let editor = match &monitor.state {
+                                MonitorState::Active { editor, .. } => editor.clone(),
+                                MonitorState::Inactive => return,
+                            };
+                            let mut option = editor.read(cx).get_render_option();
+                            option.output_color_space = space.to_color_space();
+                            if let Err(e) =
+                                editor.update(cx, |editor, _cx| editor.update_render_option(option))
+                            {
+                                warn!("Failed to update output color space: {e:#}");
+                            }
+                            cx.notify();
+                        })
+                        .context("Failed to update output color space in Monitor")
+                    );
+                });
+            button.set_selected(Some(OutputSpaceOption::DisplayP3), cx);
+            button
+        });
         Monitor {
             viewport: None,
             state: MonitorState::Inactive,
+            output_space_popup,
         }
     }
 
@@ -87,6 +161,7 @@ impl Monitor {
     pub fn open(
         &mut self,
         frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
+        editor: Entity<Editor>,
         cx: &mut Context<Self>,
         window: &mut Window,
     ) {
@@ -105,10 +180,17 @@ impl Monitor {
                 );
             }
         });
+        let output_space = OutputSpaceOption::from_color_space(
+            editor.read(cx).get_render_option().output_color_space,
+        );
+        self.output_space_popup.update(cx, |button, cx| {
+            button.set_selected(Some(output_space), cx);
+        });
         let previous = std::mem::replace(
             &mut self.state,
             MonitorState::Active {
                 _listen_frame_task,
+                editor,
                 frame_state: FrameState::loading(),
             },
         );
@@ -293,6 +375,7 @@ impl Render for Monitor {
                         .child(Loading::new().size(px(50.)))
                         .into_any_element(),
                     MonitorState::Active {
+                        editor,
                         frame_state:
                             FrameState::Ready {
                                 frame,
@@ -303,6 +386,8 @@ impl Render for Monitor {
                             },
                         ..
                     } => {
+                        let render_option = editor.read(cx).get_render_option();
+                        let media_name = editor.read(cx).get_selected_media().file_name();
                         // View port container
                         div()
                             .id("monitor-viewport")
@@ -375,11 +460,103 @@ impl Render for Monitor {
                                 }
                             })
                             .child(
-                                // Floating button: Fit
+                                // Floating panel: media name
+                                div()
+                                    .absolute()
+                                    .bottom(px(6.))
+                                    .left_0()
+                                    .right_0()
+                                    .flex()
+                                    .h(px(26.))
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .h(px(26.))
+                                            .max_w(px(420.))
+                                            .p_2()
+                                            .flex()
+                                            .items_center()
+                                            .rounded(theme.radii.medium)
+                                            .bg(theme.colors.background.surface)
+                                            .shadow_lg()
+                                            .child(
+                                                Text::new(media_name)
+                                                    .content()
+                                                    .min_w_0()
+                                                    .whitespace_nowrap()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis_middle(),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                // Floating panel: bypass grading and output color space
                                 div()
                                     .absolute()
                                     .bottom(px(6.))
                                     .right(px(6.))
+                                    .flex()
+                                    .h(px(26.))
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .shadow_lg()
+                                            .rounded(theme.radii.medium)
+                                            .overflow_hidden()
+                                            .child(self.output_space_popup.clone()),
+                                    )
+                                    .child(
+                                        div().shadow_lg().child(
+                                            Button::new("monitor-bypass")
+                                                .normal()
+                                                .p_1()
+                                                .bg(theme.colors.background.surface)
+                                                .on_click({
+                                                    let editor = editor.clone();
+                                                    let this = this.clone();
+                                                    move |_evt, _window, app| {
+                                                        let mut option =
+                                                            editor.read(app).get_render_option();
+                                                        option.bypass = !option.bypass;
+                                                        log_if_err!(
+                                                            editor
+                                                                .update(app, |editor, _cx| editor
+                                                                    .update_render_option(option))
+                                                                .context(
+                                                                    "Failed to update render option"
+                                                                )
+                                                        );
+                                                        log_if_err!(
+                                                            this.update(app, |_this, cx| cx.notify())
+                                                                .context(
+                                                                    "Failed to notify Monitor after updating render option"
+                                                                )
+                                                        );
+                                                    }
+                                                })
+                                                .child(if render_option.bypass {
+                                                    Icon::new(AppIcon::Palette)
+                                                        .size(px(18.))
+                                                        .text_color(theme.colors.text.secondary)
+                                                        .into_any_element()
+                                                } else {
+                                                    // GPUI's icon only support single color, 
+                                                    // so we use img here
+                                                    img(AppIcon::ColorfulPalette.asset_path())
+                                                        .size(px(18.))
+                                                        .into_any_element()
+                                                }),
+                                        ),
+                                    )
+                            )
+                            .child(
+                                // Floating panel: Fit button
+                                div()
+                                    .absolute()
+                                    .bottom(px(6.))
+                                    .left(px(6.))
+                                    .h(px(26.))
                                     .shadow_lg()
                                     .child(
                                         Button::new("monitor-fit-screen")

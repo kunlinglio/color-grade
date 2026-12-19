@@ -196,6 +196,8 @@ pub struct PopupButton<T: SelectOption> {
     width: Option<Pixels>,
     height: Option<Pixels>,
     min_width: Option<Pixels>,
+    trigger_height: Option<Pixels>,
+    trigger_bg: Option<Hsla>,
     icon: Option<AppIcon>,
 }
 
@@ -210,12 +212,24 @@ impl<T: SelectOption> PopupButton<T> {
             width: None,
             height: None,
             min_width: None,
+            trigger_height: None,
+            trigger_bg: None,
             icon: None,
         }
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
         self.min_width = Some(width);
+        self
+    }
+
+    pub fn height(mut self, height: Pixels) -> Self {
+        self.trigger_height = Some(height);
+        self
+    }
+
+    pub fn bg(mut self, bg: impl Into<Hsla>) -> Self {
+        self.trigger_bg = Some(bg.into());
         self
     }
 
@@ -268,9 +282,11 @@ impl<T: SelectOption> Render for PopupButton<T> {
         let this_for_resize = this.clone();
         let this_for_min_width = this.clone();
         let id = self.id.clone();
-        let trigger_height = self.height.unwrap_or(px(0.));
-        let menu_offset = -(trigger_height + MENU_PADDING);
+        let measured_height = self.height.unwrap_or(px(0.));
+        let menu_offset = -(measured_height + MENU_PADDING);
+        let trigger_height = self.trigger_height;
         let icon = self.icon.clone();
+        let trigger_bg = self.trigger_bg.clone();
 
         Popover::new(("popup-button", cx.entity_id()))
             .anchor(Anchor::TopLeft)
@@ -283,7 +299,10 @@ impl<T: SelectOption> Render for PopupButton<T> {
             .trigger_with(move |_is_open, _window, cx| {
                 let this = this_for_min_width;
                 Button::new(id)
-                    .bg(theme.colors.background.elevated)
+                    .bg(match trigger_bg {
+                        Some(bg) => bg.into(),
+                        None => theme.colors.background.elevated,
+                    })
                     .p_1()
                     .flex()
                     .justify_start()
@@ -296,6 +315,10 @@ impl<T: SelectOption> Render for PopupButton<T> {
                         } else {
                             button
                         }
+                    })
+                    .map(|button| match trigger_height {
+                        Some(height) => button.h(height),
+                        None => button,
                     })
                     .on_prepaint(move |bounds, _window, app| {
                         this_for_resize.update(app, |this, _cx| {
