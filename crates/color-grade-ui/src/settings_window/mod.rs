@@ -1,11 +1,9 @@
 mod about;
-mod colors;
 mod performance;
 mod ui;
 
 use about::AboutTab;
 use anyhow::Context as _;
-use colors::ColorsTab;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
@@ -22,7 +20,6 @@ use super::components::{SelectOption, Text};
 #[derive(EnumIter, PartialEq, Eq, Clone, Copy)]
 enum TabTag {
     UI,
-    Colors,
     Performance,
     About,
 }
@@ -40,10 +37,6 @@ impl SelectOption for TabTag {
                 TabTag::UI => div
                     .child(Icon::new(AppIcon::Brush).size(theme.typography.subtitle))
                     .child(Text::new("UI").subtitle()),
-                TabTag::Colors => div
-                    .flex()
-                    .child(Icon::new(AppIcon::Axis3d).size(theme.typography.subtitle))
-                    .child(Text::new("Colors").subtitle()),
                 TabTag::Performance => div
                     .flex()
                     .child(Icon::new(AppIcon::Gauge).size(theme.typography.subtitle))
@@ -57,7 +50,6 @@ impl SelectOption for TabTag {
     fn id(self) -> &'static str {
         match self {
             TabTag::UI => "settings-ui-tab",
-            TabTag::Colors => "settings-colors-tab",
             TabTag::Performance => "settings-performance-tab",
             TabTag::About => "settings-about-tab",
         }
@@ -67,7 +59,6 @@ impl SelectOption for TabTag {
 pub struct SettingsWindow {
     active: TabTag,
     ui_tab: Entity<UITab>,
-    colors_tab: Entity<ColorsTab>,
     performance_tab: Entity<PerformanceTab>,
     about_tab: Entity<AboutTab>,
 }
@@ -77,7 +68,6 @@ impl SettingsWindow {
         Self {
             active: TabTag::UI,
             ui_tab: cx.new(|_| UITab::new()),
-            colors_tab: cx.new(|_| ColorsTab::new()),
             performance_tab: cx.new(|_| PerformanceTab::new()),
             about_tab: cx.new(|_| AboutTab::new()),
         }
@@ -163,7 +153,6 @@ impl Render for SettingsWindow {
                             .pt(px(TITLE_BAR_HEIGHT - 10.0))
                             .child(match self.active {
                                 TabTag::UI => self.ui_tab.clone().into_any_element(),
-                                TabTag::Colors => self.colors_tab.clone().into_any_element(),
                                 TabTag::Performance => {
                                     self.performance_tab.clone().into_any_element()
                                 }

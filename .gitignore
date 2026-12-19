@@ -2,4 +2,4 @@
 .DS_Store
 /compile_commands.json
 *.log
-*.db
+/global_store

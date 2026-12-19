@@ -22,7 +22,9 @@ impl SettingsStore {
                 .parent()
                 .expect("settings file path should has parent");
             fs::create_dir_all(parent).expect("failed to create folders");
-            fs::write(&settings_file_path, "{}").expect("failed to initialize settings file");
+            let content = serde_json::to_string_pretty(&Settings::default())
+                .expect("failed to serialize default settings");
+            fs::write(&settings_file_path, content).expect("failed to initialize settings file");
         }
         let metadata = settings_file_path
             .metadata()
@@ -163,13 +165,19 @@ impl<'de, T: Deserialize<'de>, A: Scope> Deserialize<'de> for SettingField<T, A>
 #[serde(default)]
 pub struct Settings {
     // UI
+    #[serde(rename = "ui.appearance")]
     pub appearance: SettingField<Appearance, Immediate>,
+    #[serde(rename = "ui.focusAfterStartup")]
     pub focus_after_startup: SettingField<bool, AfterRestart>,
     // Performance
     /// Number of rayon worker threads; 0 means use all available cores.
+    #[serde(rename = "performance.threadPoolSize")]
     pub thread_pool_size: SettingField<usize, AfterRestart>,
+    #[serde(rename = "performance.thumbnailLRUSize")]
     pub thumbnail_lru_size: SettingField<ThumbnailLruSize, AfterReloadProject>,
+    #[serde(rename = "performance.thumbnailPrefetchRatio")]
     pub thumbnail_prefetch_ratio: SettingField<f32, AfterReloadProject>,
+    #[serde(rename = "performance.backend")]
     pub backend: SettingField<Backend, AfterReloadProject>,
 }
 
