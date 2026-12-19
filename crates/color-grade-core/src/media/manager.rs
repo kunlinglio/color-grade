@@ -14,12 +14,13 @@ use notify_debouncer_full::{
 };
 use rayon::ThreadPool;
 
-use crate::path::{AbsolutePath, ProjectRoot};
+use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::task::OneFlight;
 
 use super::media_type::Media;
 
 pub struct MediaManager {
+    root: ProjectRoot,
     // Handlers for notify
     _watcher: Debouncer<RecommendedWatcher, RecommendedCache>,
     watch_rx: async_channel::Receiver<Vec<DebouncedEvent>>,
@@ -29,11 +30,10 @@ pub struct MediaManager {
 
     /// Path -> Media
     media: HashMap<AbsolutePath, Arc<Media>>,
-    /// Whether at least one full scan has completed.
-    complete_a_full_scan: bool,
+    /// Paths of media that have saved edits, resolved against `root`.
+    edited: HashSet<PathBuf>,
     /// Sender for ui subscriber
-    /// TODO: Support remove subscribers
-    ui_tx: Vec<mpsc::UnboundedSender<Event>>,
+    ui_tx: mpsc::UnboundedSender<Event>,
 }
 
 enum ScanTrigger {
@@ -52,7 +52,10 @@ enum ScanOutput {
 }
 
 impl MediaManager {
-    pub fn new(root: ProjectRoot, thread_pool: Arc<ThreadPool>) -> anyhow::Result<Self> {
+    pub fn new(
+        root: ProjectRoot,
+        thread_pool: Arc<ThreadPool>,
+    ) -> anyhow::Result<(Self, MediaSubscription)> {
         let (watch_tx, watch_rx) = async_channel::unbounded();
         let mut watcher = new_debouncer(
             Duration::from_millis(500),
@@ -114,27 +117,29 @@ impl MediaManager {
         // first full scan after init
         scan_task.submit(ScanTrigger::All);
 
-        Ok(MediaManager {
-            watch_rx,
-            _watcher: watcher,
-            scan_rx,
-            scan_task,
-            media: HashMap::new(),
-            complete_a_full_scan: false,
-            ui_tx: Vec::new(),
-        })
+        let (ui_tx, ui_rx) = mpsc::unbounded();
+
+        Ok((
+            MediaManager {
+                root,
+                watch_rx,
+                _watcher: watcher,
+                scan_rx,
+                scan_task,
+                media: HashMap::new(),
+                edited: HashSet::new(),
+                ui_tx,
+            },
+            MediaSubscription::new(ui_rx),
+        ))
     }
 
-    pub fn subscribe(&mut self) -> MediaSubscription {
-        let (tx, rx) = mpsc::unbounded();
-        let media_list = self.media.values().cloned().collect();
-        tx.unbounded_send(Event::Sync(media_list)).unwrap();
-        if self.complete_a_full_scan {
-            let _ = tx.unbounded_send(Event::ScanFinished);
-        }
-        self.ui_tx.push(tx);
-
-        MediaSubscription::new(rx)
+    pub fn set_edited_media(&mut self, rel_paths: impl IntoIterator<Item = ProjectRelPath>) {
+        self.edited = rel_paths
+            .into_iter()
+            .map(|rel_path| self.root.resolve(&rel_path))
+            .collect();
+        self.sync_to_ui();
     }
 
     pub async fn handle_event(&mut self) {
@@ -143,27 +148,23 @@ impl MediaManager {
             watch_rx,
             scan_task,
             media,
-            complete_a_full_scan,
-            ui_tx,
             ..
         } = self;
         futures::select! {
             watch_batch = watch_rx.recv().fuse() => {
-                let Ok(batch) = watch_batch else { return };
+                let Ok(batch) = watch_batch else {
+                    return
+                };
                 for trigger in Self::batch_triggers(batch) {
                     scan_task.submit(trigger);
                 }
             }
             output = scan_rx.recv().fuse() => {
-                let Ok(output) = output else { return };
-                if matches!(&output, ScanOutput::Finished(_)){
-                    *complete_a_full_scan = true;
+                let Ok(output) = output else {
+                    return
                 };
-                Self::apply(media, output, |event| {
-                    for tx in ui_tx.iter() {
-                        let _ = tx.unbounded_send(event.clone());
-                    }
-                });
+                Self::apply_scan_result(media, output);
+                self.sync_to_ui();
             }
         }
     }
@@ -223,52 +224,42 @@ impl MediaManager {
         triggers
     }
 
-    fn apply(
-        media: &mut HashMap<AbsolutePath, Arc<Media>>,
-        output: ScanOutput,
-        mut emit: impl FnMut(Event),
-    ) {
+    fn apply_scan_result(media: &mut HashMap<AbsolutePath, Arc<Media>>, output: ScanOutput) {
         match output {
             ScanOutput::Found(new_media) => match media.get(&new_media.path) {
                 Some(old) if old.hash == new_media.hash => {}
-                Some(_) => {
-                    media.insert(new_media.path.clone(), new_media.clone());
-                    emit(Event::Changed(new_media));
-                }
-                None => {
-                    media.insert(new_media.path.clone(), new_media.clone());
-                    emit(Event::Add(new_media));
+                Some(_) | None => {
+                    media.insert(new_media.path.clone(), new_media);
                 }
             },
-            ScanOutput::Missing(path) => Self::forget(media, &path, &mut emit),
+            ScanOutput::Missing(path) => {
+                media.retain(|p, _| !p.starts_with(&path));
+            }
             ScanOutput::Remove(paths) => {
                 for path in &paths {
-                    Self::forget(media, path, &mut emit);
+                    media.retain(|p, _| !p.starts_with(path));
                 }
             }
             ScanOutput::Finished(seen) => {
-                media.retain(|path, media| {
-                    if seen.contains(path) {
-                        true
-                    } else {
-                        emit(Event::Remove(media.clone()));
-                        false
-                    }
-                });
-                emit(Event::ScanFinished);
+                media.retain(|path, _| seen.contains(path));
             }
         }
     }
 
-    fn forget(media: &mut HashMap<AbsolutePath, Arc<Media>>, path: &Path, emit: &mut impl FnMut(Event)) {
-        media.retain(|p, media| {
-            if p.starts_with(path) {
-                emit(Event::Remove(media.clone()));
-                false
-            } else {
-                true
+    fn sync_to_ui(&self) {
+        let mut items: Vec<LibraryItem> = self
+            .media
+            .values()
+            .cloned()
+            .map(LibraryItem::Media)
+            .collect();
+        for path in &self.edited {
+            if !self.media.contains_key(path.as_path()) {
+                items.push(LibraryItem::Missing { path: path.clone() });
             }
-        });
+        }
+        let event = Event::Sync(items);
+        let _ = self.ui_tx.unbounded_send(event.clone());
     }
 }
 
@@ -310,13 +301,33 @@ fn recursive_scan(
 }
 
 #[derive(Clone)]
+pub enum LibraryItem {
+    Media(Arc<Media>),
+    /// Media with saved edits whose file is currently missing from disk.
+    Missing {
+        path: PathBuf,
+    },
+}
+
+impl LibraryItem {
+    pub fn path(&self) -> &Path {
+        match self {
+            LibraryItem::Media(media) => media.path.as_path(),
+            LibraryItem::Missing { path } => path,
+        }
+    }
+
+    pub fn media(&self) -> Option<&Arc<Media>> {
+        match self {
+            LibraryItem::Media(media) => Some(media),
+            LibraryItem::Missing { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone)]
 pub enum Event {
-    Sync(Vec<Arc<Media>>),
-    Add(Arc<Media>),
-    Changed(Arc<Media>),
-    Remove(Arc<Media>),
-    /// A full scan of the project finished; the media list is now trustable.
-    ScanFinished,
+    Sync(Vec<LibraryItem>),
 }
 
 #[derive(Debug)]

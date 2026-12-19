@@ -221,7 +221,7 @@ impl Session {
             pending_scope_trace: None,
         };
         let client = SessionClient {
-            cmd_tx,
+            state: SessionClientState::Active(cmd_tx),
             workflow,
             transform,
             decode_options,
@@ -456,8 +456,16 @@ impl Session {
     }
 }
 
+enum SessionClientState {
+    /// Connected to a running session; edits are forwarded to it.
+    Active(mpsc::UnboundedSender<Command>),
+    /// The session has exited; edits are rejected, but the cached state stays
+    /// available so the UI can keep rendering the previous media.
+    Stale,
+}
+
 pub struct SessionClient {
-    cmd_tx: mpsc::UnboundedSender<Command>,
+    state: SessionClientState,
     /// A copy of workflow in Session.
     /// Although the workflow inside Session is the only source of truth,
     /// all edit of workflow are based on client, so this copy is aligned with workflow
@@ -485,6 +493,21 @@ impl SessionClient {
         self.decode_options
     }
 
+    pub fn is_stale(&self) -> bool {
+        matches!(self.state, SessionClientState::Stale)
+    }
+
+    pub fn close(&mut self) {
+        self.state = SessionClientState::Stale;
+    }
+
+    fn send(&self, cmd: Command) -> bool {
+        match &self.state {
+            SessionClientState::Active(tx) => tx.unbounded_send(cmd).is_ok(),
+            SessionClientState::Stale => false,
+        }
+    }
+
     pub fn update_decode_options(
         &mut self,
         options: Option<RawDecodeOptions>,
@@ -494,24 +517,18 @@ impl SessionClient {
             return Ok(());
         }
         trace.mark("Verify Decode Options");
-        let Ok(_) = self
-            .cmd_tx
-            .unbounded_send(Command::UpdateDecodeOptions { options, trace })
-        else {
+        if !self.send(Command::UpdateDecodeOptions { options, trace }) {
             anyhow::bail!("Failed to update decode options, because the Session has quit");
-        };
+        }
         self.decode_options = options;
         Ok(())
     }
 
     pub fn reload_media(&mut self, media: Arc<Media>, mut trace: TraceEvent) -> anyhow::Result<()> {
         trace.mark("Reload Media Request");
-        let Ok(_) = self
-            .cmd_tx
-            .unbounded_send(Command::ReloadMedia { media, trace })
-        else {
+        if !self.send(Command::ReloadMedia { media, trace }) {
             anyhow::bail!("Failed to reload media, because the Session has quit");
-        };
+        }
         Ok(())
     }
 
@@ -524,12 +541,9 @@ impl SessionClient {
             return Ok(());
         }
         trace.mark("Verify Transform");
-        let Ok(_) = self
-            .cmd_tx
-            .unbounded_send(Command::UpdateTransform { transform, trace })
-        else {
+        if !self.send(Command::UpdateTransform { transform, trace }) {
             anyhow::bail!("Failed to update transform, because the Session has quit");
-        };
+        }
         self.transform = transform;
         Ok(())
     }
@@ -541,12 +555,12 @@ impl SessionClient {
     ) -> anyhow::Result<()> {
         self.workflow.verify_diff(&diff)?;
         trace.mark("Verify Workflow Diff");
-        let Ok(_) = self.cmd_tx.unbounded_send(Command::Update {
+        if !self.send(Command::Update {
             diff: diff.clone(),
             trace,
-        }) else {
+        }) {
             anyhow::bail!("Failed to update workflow, because the Session has quit");
-        };
+        }
         // Apply to workflow copy.
         // Since the copy is always synchronous with workflow inside Session,
         // so if this passed, the session will not return error, and we do not
@@ -558,12 +572,12 @@ impl SessionClient {
     }
 
     pub fn resize_scope(&self, new_w: usize, new_h: usize, trace: TraceEvent) {
-        if let Err(e) = self.cmd_tx.unbounded_send(Command::ScopeResize {
+        if !self.send(Command::ScopeResize {
             new_width: new_w,
             new_height: new_h,
             trace,
         }) {
-            warn!("Failed to send ScopeResize to Session: {e:#}");
+            warn!("Failed to send ScopeResize to Session: the Session has quit");
         };
     }
 }

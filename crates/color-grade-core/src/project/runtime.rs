@@ -76,10 +76,14 @@ impl ProjectRuntime {
             |n| n.to_string_lossy().into_owned(),
         );
         let render_backend = render::new_backend(thread_pool.clone());
-        let media_manager = MediaManager::new(root.clone(), thread_pool.clone())?;
+        let (mut media_manager, media_sub) = MediaManager::new(root.clone(), thread_pool.clone())?;
         let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
         let (summary, project_store) = ProjectStore::open_or_create(&root, &default_name)
             .context("Failed to create or open project db")?;
+        media_manager.set_edited_media(project_store.list_edited_media().unwrap_or_else(|e| {
+            error!("Failed to list edited media: {e:#}");
+            Vec::new()
+        }));
         let mut this = ProjectRuntime {
             root,
             to_save: HashMap::new(),
@@ -95,7 +99,6 @@ impl ProjectRuntime {
             store: project_store,
         };
         // subscribe
-        let media_sub = this.media_manager.subscribe();
         let thumb_client = this.thumbnail_manager.client();
         // start to run
         let (quit_tx, quit_rx) = oneshot::channel();
@@ -144,7 +147,13 @@ impl ProjectRuntime {
                         None => break,
                     }
                 },
-                cover = self.pending_covers.next().fuse() => {
+                cover = async {
+                    if self.pending_covers.is_empty() {
+                        std::future::pending().await
+                    } else {
+                        self.pending_covers.next().await
+                    }
+                }.fuse() => {
                     let Some(Ok(cover)) = cover else {
                         continue;
                     };
@@ -239,6 +248,12 @@ impl ProjectRuntime {
                     Err(e) => results.push(Err(e)),
                 }
 
+                let edited = self.store.list_edited_media().unwrap_or_else(|e| {
+                    error!("Failed to list edited media: {e:#}");
+                    Vec::new()
+                });
+                self.media_manager.set_edited_media(edited);
+
                 // TODO: We need a more sesible method to choose covers
                 if let Some(cover) = self.cover_to_save.take() {
                     if let Err(e) = self.cover_tx.unbounded_send(ProjectCover {
@@ -246,7 +261,6 @@ impl ProjectRuntime {
                         image: cover.clone(),
                     }) {
                         warn!("Failed to send project cover thumbnail to Project Manager: {e}");
-                        return;
                     }
                 }
 
@@ -274,8 +288,10 @@ impl ProjectRuntime {
         };
 
         let rel_path = self.rel_from_root(&from.path)?;
-        let edits = match self.to_save.remove(&rel_path) {
-            Some(edit) => edit,
+        // Keep the pending edits in `to_save` until the new session is actually
+        // created, so a failed open never discards them.
+        let edits = match self.to_save.get(&rel_path) {
+            Some(edit) => edit.clone(),
             None => self
                 .store
                 .load_edits(&rel_path)
@@ -296,6 +312,7 @@ impl ProjectRuntime {
             return Err(anyhow::anyhow!("Failed to spawn session task: {e}"));
         }
 
+        self.to_save.remove(&rel_path);
         let _ = std::mem::replace(&mut self.opened, Some((rel_path, handle, save_tx)));
         Ok((session_client, scope_rx, monitor_rx))
     }

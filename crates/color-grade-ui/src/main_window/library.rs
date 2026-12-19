@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -16,9 +15,7 @@ use crate::components::{
 };
 use crate::main_window::Editor;
 use crate::{Theme, get_theme};
-use color_grade_core::media::{self, Media, MediaSubscription};
-use color_grade_core::path::{AbsolutePath, ProjectRelPath};
-use color_grade_core::project::ProjectRuntimeHandler;
+use color_grade_core::media::{self, LibraryItem, Media, MediaSubscription};
 use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 
 use super::{MainWindow, panel_header};
@@ -56,43 +53,21 @@ impl SelectOption for MediaSortBy {
     }
 }
 
-#[derive(Clone)]
-enum LibraryEntry {
-    Media(Arc<Media>),
-    Missing { path: PathBuf },
-}
-
-impl LibraryEntry {
-    fn path(&self) -> &Path {
-        match self {
-            LibraryEntry::Media(media) => &media.path,
-            LibraryEntry::Missing { path } => path,
-        }
-    }
-
-    fn media(&self) -> Option<&Arc<Media>> {
-        match self {
-            LibraryEntry::Media(media) => Some(media),
-            LibraryEntry::Missing { .. } => None,
-        }
-    }
-}
-
 /// A sorted list for storing media in a specific order.
 #[derive(Clone)]
 struct MediaList {
-    list: Vec<LibraryEntry>,
+    list: Vec<LibraryItem>,
     sort_by: MediaSortBy,
 }
 
 impl MediaList {
-    fn compare_factory(sort_by: &MediaSortBy) -> fn(&LibraryEntry, &LibraryEntry) -> Ordering {
+    fn compare_factory(sort_by: &MediaSortBy) -> fn(&LibraryItem, &LibraryItem) -> Ordering {
         match sort_by {
             MediaSortBy::Hash => |a, b| match (a, b) {
-                (LibraryEntry::Media(a), LibraryEntry::Media(b)) => a.hash.cmp(&b.hash),
-                (LibraryEntry::Media(_), LibraryEntry::Missing { .. }) => Ordering::Less,
-                (LibraryEntry::Missing { .. }, LibraryEntry::Media(_)) => Ordering::Greater,
-                (LibraryEntry::Missing { .. }, LibraryEntry::Missing { .. }) => {
+                (LibraryItem::Media(a), LibraryItem::Media(b)) => a.hash.cmp(&b.hash),
+                (LibraryItem::Media(_), LibraryItem::Missing { .. }) => Ordering::Less,
+                (LibraryItem::Missing { .. }, LibraryItem::Media(_)) => Ordering::Greater,
+                (LibraryItem::Missing { .. }, LibraryItem::Missing { .. }) => {
                     a.path().cmp(b.path())
                 }
             },
@@ -101,7 +76,7 @@ impl MediaList {
         }
     }
 
-    fn new(mut list: Vec<LibraryEntry>, sort_by: MediaSortBy) -> Self {
+    fn new(mut list: Vec<LibraryItem>, sort_by: MediaSortBy) -> Self {
         list.sort_by(Self::compare_factory(&sort_by));
         Self { list, sort_by }
     }
@@ -114,30 +89,9 @@ impl MediaList {
         self.list.sort_by(MediaList::compare_factory(&new));
     }
 
-    fn replace(&mut self, by: Vec<Arc<Media>>) {
-        self.list = by.into_iter().map(LibraryEntry::Media).collect();
+    fn replace(&mut self, by: Vec<LibraryItem>) {
+        self.list = by;
         self.list.sort_by(Self::compare_factory(&self.sort_by));
-    }
-
-    fn upsert(&mut self, entry: LibraryEntry) -> Option<LibraryEntry> {
-        if let Some(index) = self.list.iter().position(|e| e.path() == entry.path()) {
-            let old = std::mem::replace(&mut self.list[index], entry);
-            self.list.sort_by(Self::compare_factory(&self.sort_by));
-            Some(old)
-        } else {
-            let compare = Self::compare_factory(&self.sort_by);
-            let index = self
-                .list
-                .binary_search_by(|e| compare(e, &entry))
-                .unwrap_or_else(|i| i);
-            self.list.insert(index, entry);
-            None
-        }
-    }
-
-    fn remove(&mut self, path: &Path) -> Option<LibraryEntry> {
-        let index = self.list.iter().position(|e| e.path() == path)?;
-        Some(self.list.remove(index))
     }
 }
 
@@ -184,119 +138,20 @@ impl Library {
                 // The library has dropped
                 return;
             }
-            while let Some(e) = media_sub.get().await {
-                match e {
-                    media::Event::Sync(list) => {
-                        log_if_err!(
-                            this.update(cx, |library, cx| {
-                                library.media_list.replace(list);
-                                cx.notify();
-                            })
-                            .context("Failed to update synced media list into Library")
-                        );
+            while let Some(media::Event::Sync(list)) = media_sub.get().await {
+                let need_close_selected = this
+                    .update_in(cx, |library, window, cx| {
+                        library.apply_sync(list, window, cx)
+                    })
+                    .unwrap_or(false);
+                if need_close_selected {
+                    let father = this.update(cx, |library, _cx| library.father.clone()).ok();
+                    if let Some(father) = father {
+                        let _ = father.update_in(cx, |main_window, window, cx| {
+                            main_window.close_media(window, cx)
+                        });
                     }
-                    media::Event::Add(media) => {
-                        log_if_err!(
-                            this.update_in(cx, |this, window, cx| {
-                                let old =
-                                    this.media_list.upsert(LibraryEntry::Media(media.clone()));
-                                if let Some(LibraryEntry::Media(old)) = old {
-                                    if let Some(ThumbnailState::Loaded(thumb)) =
-                                        this.thumbnails.remove(&old)
-                                    {
-                                        log_if_err!(
-                                            window
-                                                .drop_image(thumb)
-                                                .context("Failed to drop old thumbnail")
-                                        );
-                                    };
-                                }
-                                this.reload_if_selected(media, cx);
-                                cx.notify();
-                            })
-                            .context("Failed to add newly scanned media into Library")
-                        );
-                    }
-                    media::Event::Remove(media) => {
-                        let Ok(was_selected) = this.read_with(cx, |this, cx| {
-                            this.editor.as_ref().is_some_and(|editor| {
-                                editor.read(cx).get_selected_media().path == media.path
-                            })
-                        }) else {
-                            warn!("Failed to read library");
-                            continue;
-                        };
-                        log_if_err!(
-                            this.update_in(cx, |library, window, cx| {
-                                if let Some(LibraryEntry::Media(old)) =
-                                    library.media_list.remove(&media.path)
-                                {
-                                    if let Some(ThumbnailState::Loaded(thumb)) =
-                                        library.thumbnails.remove(&old)
-                                    {
-                                        log_if_err!(
-                                            window
-                                                .drop_image(thumb)
-                                                .context("Failed to drop old thumbnail")
-                                        );
-                                    }
-                                }
-                                cx.notify();
-                            })
-                            .context("failed to remove media from Library")
-                        );
-
-                        if was_selected {
-                            log_if_err!(
-                                this.update_in(cx, |_this, window, cx| {
-                                    let path = media.path.display().to_string();
-                                    window.show_alert(cx, move || {
-                                        Alert::new().title("Media missing").description(format!(
-                                            "{path} is no longer in the project folder. \n\
-                                            Its edits are kept and will be restored if the file comes back."
-                                        ))
-                                    });
-                                })
-                                .context("failed to show missing media dialog")
-                            );
-                            let father = this.update(cx, |library, _cx| library.father.clone()).ok();
-                            if let Some(father) = father {
-                                let _ = father.update_in(cx, |main_window, _window, cx| {
-                                    main_window.close_media(cx)
-                                });
-                            }
-                        } else if let Some(library) = this.upgrade() {
-                            Self::sync_missing_data(&library, cx).await;
-                        }
-                    }
-                    media::Event::Changed(media) => {
-                        log_if_err!(
-                            this.update_in(cx, |this, window, cx| {
-                                let old =
-                                    this.media_list.upsert(LibraryEntry::Media(media.clone()));
-                                if let Some(LibraryEntry::Media(old)) = old {
-                                    if let Some(ThumbnailState::Loaded(thumb)) =
-                                        this.thumbnails.remove(&old)
-                                    {
-                                        log_if_err!(
-                                            window
-                                                .drop_image(thumb)
-                                                .context("Failed to drop old thumbnail")
-                                        );
-                                    };
-                                }
-                                this.reload_if_selected(media, cx);
-                                cx.notify();
-                            })
-                            .context("Failed to update changed media in Library")
-                        );
-                    }
-                    media::Event::ScanFinished => {
-                        if let Some(library) = this.upgrade() {
-                            Self::sync_missing_data(&library, cx).await;
-                        }
-                    }
-                };
+                }
             }
         });
         let this = cx.weak_entity();
@@ -320,8 +175,8 @@ impl Library {
             client: None,
             list_scroll_handle: UniformListScrollHandle::new(),
             thumbnail_size: ThumbnailSize::Px256,
-            editor: None,
             width: px(200.),
+            editor: None,
             _listen_media_task,
         }
     }
@@ -336,58 +191,81 @@ impl Library {
         cx.notify();
     }
 
-    fn get_father_runtime(&self, cx: &App) -> Option<ProjectRuntimeHandler> {
-        self.father
-            .upgrade()
-            .map(|main_window| main_window.read(cx).runtime.clone())
-    }
+    fn apply_sync(
+        &mut self,
+        list: Vec<LibraryItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let old_selected = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.read(cx).get_selected_media());
 
-    pub(super) async fn sync_missing_data(this: &Entity<Library>, cx: &mut AsyncApp) {
-        let runtime = this.update(cx, |library, cx| library.get_father_runtime(cx));
-        if let Some(runtime) = runtime {
-            let edited = runtime.list_edited_media().await;
-            let _ = this.update(cx, |library, cx| {
-                library.apply_edited_media(edited, cx);
-            });
-        }
-    }
+        self.media_list.replace(list);
 
-    fn apply_edited_media(&mut self, edited: Vec<ProjectRelPath>, cx: &mut Context<Self>) {
-        let Some(root) = self
-            .father
-            .upgrade()
-            .map(|main_window| main_window.read(cx).path.clone())
-        else {
-            return;
-        };
-        let edited: HashSet<PathBuf> = edited
-            .into_iter()
-            .map(|rel_path| root.resolve(&rel_path))
-            .collect();
-        let media_paths: HashSet<AbsolutePath> = self
+        // Drop GPU thumbnails for media that left the list
+        let present: HashSet<Arc<Media>> = self
             .media_list
             .list
             .iter()
-            .filter_map(|entry| entry.media().map(|media| media.path.clone()))
+            .filter_map(|entry| entry.media().cloned())
             .collect();
-        self.media_list.list.retain(|entry| match entry {
-            LibraryEntry::Media(_) => true,
-            LibraryEntry::Missing { path } => {
-                edited.contains(path) && !media_paths.contains(path.as_path())
+        let stale: Vec<_> = self
+            .thumbnails
+            .keys()
+            .filter(|media| !present.contains(*media))
+            .cloned()
+            .collect();
+        for media in stale {
+            if let Some(ThumbnailState::Loaded(image)) = self.thumbnails.remove(&media) {
+                log_if_err!(
+                    window
+                        .drop_image(image)
+                        .context("Failed to drop stale thumbnail texture in Library")
+                );
             }
-        });
-        let present: HashSet<PathBuf> = self
-            .media_list
-            .list
-            .iter()
-            .map(|entry| entry.path().to_path_buf())
-            .collect();
-        for path in edited {
-            if !present.contains(&path) {
-                self.media_list.upsert(LibraryEntry::Missing { path });
+        }
+
+        let mut need_close_selected = false;
+        if let Some(selected) = old_selected {
+            let found = self
+                .media_list
+                .list
+                .iter()
+                .find(|entry| entry.path() == selected.path.as_path());
+            match found {
+                // Still valid: only trigger reload media
+                Some(LibraryItem::Media(updated)) => {
+                    if updated.as_ref() != selected.as_ref() {
+                        let updated = updated.clone();
+                        if let Some(editor) = &self.editor {
+                            if editor.read(cx).get_selected_media().path == updated.path {
+                                let editor = editor.clone();
+                                editor.update(cx, |editor, cx| {
+                                    if let Err(e) = editor.reload_media(updated, cx) {
+                                        warn!("Failed to reload media: {e:#}");
+                                    }
+                                });
+                            }
+                        };
+                    }
+                }
+                // Missing: close and alert user
+                Some(LibraryItem::Missing { .. }) | None => {
+                    let path = selected.path.display().to_string();
+                    window.show_alert(cx, move || {
+                        Alert::new().title("Media missing").description(format!(
+                            "{path} is no longer in the project folder. \n\
+                            Its edits are kept and will be restored if the file comes back."
+                        ))
+                    });
+                    need_close_selected = true;
+                }
             }
         }
         cx.notify();
+        need_close_selected
     }
 
     fn fetch_thumbs(
@@ -498,21 +376,6 @@ impl Library {
             this.open_media(new, cx);
         })
     }
-
-    fn reload_if_selected(&self, media: Arc<Media>, cx: &mut Context<Self>) {
-        let Some(editor) = &self.editor else {
-            return;
-        };
-        if editor.read(cx).get_selected_media().path != media.path {
-            return;
-        }
-        let editor = editor.clone();
-        editor.update(cx, |editor, cx| {
-            if let Err(e) = editor.reload_media(media, cx) {
-                warn!("Failed to reload media: {e:#}");
-            }
-        });
-    }
 }
 
 impl Render for Library {
@@ -522,7 +385,7 @@ impl Render for Library {
         let selected_media = self
             .editor
             .as_ref()
-            .and_then(|editor| Some(editor.read(cx).get_selected_media()));
+            .map(|editor| editor.read(cx).get_selected_media());
         let this = cx.weak_entity();
         let this_for_resize = this.clone();
         div()
@@ -644,7 +507,7 @@ fn media_list(
                 let this = this.clone();
 
                 match entry {
-                    LibraryEntry::Media(media) => {
+                    LibraryItem::Media(media) => {
                         let path = media.path.clone();
                         media_item(theme, width, is_selected, render_thumb(theme, thumb))
                             .id(format!("media-{}", path.display()))
@@ -659,7 +522,7 @@ fn media_list(
                             })
                             .into_any_element()
                     }
-                    LibraryEntry::Missing { path } => {
+                    LibraryItem::Missing { path } => {
                         media_item(theme, width, false, render_missing(theme, ))
                             .id(format!("missing-{}", path.display()))
                             .on_click(move |_event, window, app| {

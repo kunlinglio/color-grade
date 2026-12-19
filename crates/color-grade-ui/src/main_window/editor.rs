@@ -43,6 +43,11 @@ impl Editor {
     pub fn get_decode_options(&self) -> Option<RawDecodeOptions> {
         self.client.get_decode_options()
     }
+    /// Close the underlying session while keeping the cached state for display.
+    /// This method is used to debounce when change selected session
+    pub fn close_session(&mut self) {
+        self.client.close();
+    }
     pub fn reload_media(
         &mut self,
         media: Arc<Media>,

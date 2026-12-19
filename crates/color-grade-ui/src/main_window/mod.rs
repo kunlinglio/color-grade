@@ -12,10 +12,7 @@ use anyhow::Context as _;
 use futures::channel::mpsc;
 use gpui::*;
 use gpui_base::StyledExt as _;
-use library::Library;
 
-use super::app::ColorGradeApp;
-use crate::assets::AppIcon;
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, MediaSubscription};
 use color_grade_core::path::ProjectRoot;
@@ -23,6 +20,9 @@ use color_grade_core::project::{OpenProgress, ProjectRuntimeHandler};
 use color_grade_core::task::Progress;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
+use crate::assets::AppIcon;
+
+use super::app::ColorGradeApp;
 use super::components::{
     Alert, Button, DialogLayer, DialogWindowExt as _, Icon, ProgressBar, ProgressFactory, Text,
     TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
@@ -42,8 +42,14 @@ pub struct MainWindow {
     inspector: Entity<inspector::Inspector>,
     scopes: Entity<scopes::Scopes>,
     progress_bar: Entity<ProgressBar>,
+
     /// Handler for communicating with ProjectRuntime
     runtime: ProjectRuntimeHandler,
+    /// In-flight open request; dropping it cancels the previous selection.
+    open_media_task: Option<Task<()>>,
+
+    /// The editor of the currently opened media.
+    editor: Option<Entity<Editor>>,
 }
 
 impl MainWindow {
@@ -103,6 +109,8 @@ impl MainWindow {
             scopes,
             runtime,
             open_progress_factory,
+            editor: None,
+            open_media_task: None,
         }
     }
 
@@ -138,16 +146,25 @@ impl MainWindow {
         .expect("Failed to open MainWindow");
     }
 
-    fn open_media(&self, new: Arc<Media>, cx: &mut Context<Self>) {
+    fn open_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
         let runtime = self.runtime.clone();
         let progress = self.open_progress_factory.create(cx);
-        cx.spawn(async move |this, cx| {
+        self.open_media_task = Some(cx.spawn(async move |this, cx| {
+            // Drop the old session's command channel so the runtime can open the
+            // next media, while keeping panels showing the previous state.
+            // The session client will be dropped after new client opened.
+            let _ = this.update(cx, |main_window, cx| {
+                if let Some(editor) = main_window.editor.clone() {
+                    editor.update(cx, |editor, _cx| editor.close_session());
+                }
+            });
             let trace = TraceEvent::new("First Render");
             match runtime.open_media(new.clone(), trace, progress).await {
                 Ok((client, scope_rx, monitor_rx)) => {
                     log_if_err!(
                         this.update_in(cx, move |main_window, window, cx| {
                             let editor = cx.new(|_| Editor::new(client, new));
+                            main_window.editor = Some(editor.clone());
                             main_window.inspector.update(cx, |inspector, cx| {
                                 inspector.open(editor.clone(), cx, window);
                             });
@@ -174,7 +191,8 @@ impl MainWindow {
                         new.path.display(),
                         format_error(&e)
                     );
-                    let _ = this.update_in(cx, move |_main_window, window, cx| {
+                    let _ = this.update_in(cx, move |main_window, window, cx| {
+                        main_window.close_media(window, cx);
                         window.show_alert(cx, move || {
                             Alert::new()
                                 .title("Failed to open media")
@@ -183,50 +201,11 @@ impl MainWindow {
                     });
                 }
             }
-        })
-        .detach();
+        }));
     }
 
-    pub(super) fn close_media(&mut self, cx: &mut Context<Self>) {
-        let runtime = self.runtime.clone();
-        let library = self.library.clone();
-        cx.spawn(async move |this, cx| {
-            match runtime.close_media().await {
-                Ok(()) => {
-                    let _ = this.update_in(cx, |main_window, window, cx| {
-                        main_window.close_media_panels(window, cx);
-                    });
-                }
-                Err(e) => {
-                    let message = format!(
-                        "The edits of the missing media could not be saved, caused by:\n{}\n\n\
-                         The editor is still open and the edits remain in memory.",
-                        format_error(&e)
-                    );
-                    let retry = this.clone();
-                    let _ = this.update_in(cx, move |_, window, cx| {
-                        window.show_alert(cx, move || {
-                            let retry = retry.clone();
-                            Alert::new()
-                                .title("Failed to save edits")
-                                .description(message.clone())
-                                .ok_text("Retry")
-                                .show_cancel("Keep Open")
-                                .on_ok(move |_, cx| {
-                                    let _ = retry
-                                        .update(cx, |main_window, cx| main_window.close_media(cx));
-                                    true
-                                })
-                        });
-                    });
-                }
-            }
-            Library::sync_missing_data(&library, cx).await;
-        })
-        .detach();
-    }
-
-    fn close_media_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
         self.inspector.update(cx, |panel, cx| panel.close(cx));
         self.monitor.update(cx, |panel, cx| panel.close(window, cx));
         self.scopes.update(cx, |panel, cx| panel.close(window, cx));

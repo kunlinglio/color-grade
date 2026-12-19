@@ -163,8 +163,7 @@ impl ThumbnailManagerClient {
     pub async fn request(&self, media: Arc<Media>, size: ThumbnailSize) -> Option<Arc<Thumbnail>> {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.unbounded_send((media, size, tx));
-        rx.await
-            .expect("The Project Runtime thread should not quit!")
+        rx.await.unwrap_or(None)
     }
 }
 
