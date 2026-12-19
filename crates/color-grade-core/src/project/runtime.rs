@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread;
 
@@ -5,6 +6,10 @@ use anyhow::Context;
 use futures::FutureExt;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
+use futures::executor::LocalSpawner;
+use futures::future::RemoteHandle;
+use futures::stream::FuturesUnordered;
+use futures::task::SpawnExt;
 use rayon::ThreadPool;
 use uuid::Uuid;
 
@@ -20,17 +25,29 @@ use crate::thumbnail::ThumbnailManagerClient;
 
 use super::session::Session;
 use super::store::ProjectStore;
-use super::{OpenProgress, ProjectSummary};
+use super::{OpenProgress, ProjectSummary, SessionSnapshot};
 
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
-    /// (Relative path from root, session)
-    opened: Option<(ProjectRelPath, Session)>,
-    root: ProjectRoot,
-
     uuid: Uuid,
+    root: ProjectRoot,
     cover_tx: mpsc::UnboundedSender<ProjectCover>,
-    last_published_cover: Option<Vec<u8>>,
+
+    /// (Relative path from root, session handler)
+    opened: Option<(
+        ProjectRelPath,
+        RemoteHandle<(
+            SessionSnapshot,
+            oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>,
+        )>,
+        async_channel::Sender<oneshot::Sender<SessionSnapshot>>,
+    )>,
+
+    /// For quit sessions
+    to_save: HashMap<ProjectRelPath, SessionSnapshot>,
+    /// The cover will be publish when saving
+    cover_to_save: Option<Vec<u8>>,
+    pending_covers: FuturesUnordered<oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>>,
 
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
@@ -65,10 +82,12 @@ impl ProjectRuntime {
             .context("Failed to create or open project db")?;
         let mut this = ProjectRuntime {
             root,
+            to_save: HashMap::new(),
+            pending_covers: FuturesUnordered::new(),
             opened: None,
             uuid: summary.uuid,
             cover_tx,
-            last_published_cover: None,
+            cover_to_save: None,
             media_manager,
             thumbnail_manager,
             thread_pool,
@@ -85,7 +104,10 @@ impl ProjectRuntime {
             .name(format!("Project Runtime").to_string())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    this.main_loop(quit_rx, cmd_rx)
+                    let mut pool = futures::executor::LocalPool::new();
+                    let spawner = pool.spawner();
+
+                    pool.run_until(async { this.main_loop(&spawner, quit_rx, cmd_rx).await });
                 }));
                 if result.is_err() {
                     error!("Project Runtime thread panicked; aborting process");
@@ -105,74 +127,46 @@ impl ProjectRuntime {
         ))
     }
 
-    fn main_loop(
+    async fn main_loop(
         &mut self,
+        spawner: &LocalSpawner,
         quit_rx: oneshot::Receiver<()>,
         cmd_rx: mpsc::UnboundedReceiver<Command>,
     ) {
-        futures::executor::block_on(async {
-            let mut quit_rx = quit_rx.fuse();
-            let mut cmd_rx = cmd_rx.fuse();
-            loop {
-                futures::select! {
-                    _ = quit_rx => break,
-                    command = cmd_rx.next() => {
-                        match command {
-                            Some(command) => { self.handle_command(command); }
-                            None => break,
-                        }
-                    },
-                    _ = self.media_manager.handle_event().fuse() => {},
-                    _ = self.thumbnail_manager.handle_event().fuse() => {},
-                    _ = async {
-                        match &mut self.opened {
-                            Some((_, session)) => session.handle_event(
-                            ).await,
-                            None => std::future::pending::<()>().await,
-                        }
+        let mut quit_rx = quit_rx.fuse();
+        let mut cmd_rx = cmd_rx.fuse();
+        loop {
+            futures::select! {
+                _ = quit_rx => break,
+                command = cmd_rx.next() => {
+                    match command {
+                        Some(command) => { self.handle_command(command, spawner).await; }
+                        None => break,
                     }
-                    .fuse() => {},
+                },
+                cover = self.pending_covers.next().fuse() => {
+                    let Some(Ok(cover)) = cover else {
+                        continue;
+                    };
+                    let cover = match cover {
+                        Ok(cover) => cover,
+                        Err(e) => {
+                            warn!("Render Cover pending task failed {e:#}");
+                            continue;
+                        }
+                    };
+                    let Some(cover) = cover else {
+                        continue;
+                    };
+                    self.cover_to_save = Some(cover);
                 }
-            }
-        });
-        if let Some((rel_path, session)) = &mut self.opened {
-            session.flush_pending_commands();
-            if let Err(e) = self.store.save_edits(rel_path, &session.snapshot()) {
-                error!("Failed to save edits: {e:#}");
-            }
-            let cover = Self::encode_cover(session);
-            self.publish_cover(cover);
-        };
-    }
-
-    fn encode_cover(session: &Session) -> Option<Vec<u8>> {
-        match session.cover_thumbnail() {
-            Ok(cover) => cover,
-            Err(e) => {
-                warn!("Failed to encode project cover thumbnail: {e:#}");
-                None
+                _ = self.media_manager.handle_event().fuse() => {},
+                _ = self.thumbnail_manager.handle_event().fuse() => {},
             }
         }
     }
 
-    fn publish_cover(&mut self, cover: Option<Vec<u8>>) {
-        let Some(cover) = cover else {
-            return;
-        };
-        if self.last_published_cover.as_deref() == Some(cover.as_slice()) {
-            return;
-        }
-        if let Err(e) = self.cover_tx.unbounded_send(ProjectCover {
-            uuid: self.uuid,
-            image: cover.clone(),
-        }) {
-            warn!("Failed to send project cover thumbnail to Project Manager: {e}");
-            return;
-        }
-        self.last_published_cover = Some(cover);
-    }
-
-    fn handle_command(&mut self, cmd: Command) {
+    async fn handle_command(&mut self, cmd: Command, spawner: &LocalSpawner) {
         // Inside this method, we can ignore all the send/recv failure, since the runtime may lives longer than UI
         match cmd {
             Command::OpenMedia {
@@ -182,31 +176,10 @@ impl ProjectRuntime {
                 progress,
             } => {
                 let result = self
-                    .open_media(from, trace, progress)
+                    .open_media(from, trace, progress, spawner)
+                    .await
                     .context("Failed to open media");
                 let _ = tx.send(result);
-            }
-            Command::CloseMedia { reply } => {
-                let result = match &mut self.opened {
-                    Some((rel_path, session)) => {
-                        session.flush_pending_commands();
-                        self.store
-                            .save_edits(rel_path, &session.snapshot())
-                            .with_context(|| {
-                                format!("failed to save edits of {}", session.path().display())
-                            })
-                    }
-                    None => Ok(()),
-                };
-                if result.is_ok() {
-                    let cover = self
-                        .opened
-                        .as_ref()
-                        .and_then(|(_, session)| Self::encode_cover(session));
-                    self.publish_cover(cover);
-                    self.opened = None;
-                }
-                let _ = reply.send(result);
             }
             Command::ListEditedMedia { reply } => {
                 let edited = self.store.list_edited_media().unwrap_or_else(|e| {
@@ -215,36 +188,99 @@ impl ProjectRuntime {
                 });
                 let _ = reply.send(edited);
             }
+            Command::Save { tx } => {
+                // Check if session closed
+                match &mut self.opened {
+                    Some((_, handle, _)) => {
+                        if let Some((snapshot, cover_rx)) = (&mut *handle).fuse().now_or_never() {
+                            let (rel_path, _, _) = self.opened.take().unwrap();
+                            self.to_save.insert(rel_path, snapshot);
+                            self.pending_covers.push(cover_rx);
+                        }
+                    }
+                    None => {}
+                };
+
+                // Save edits in to_save
+                let to_save = std::mem::take(&mut self.to_save);
+                let mut results = Vec::new();
+                for (rel_path, edits) in to_save {
+                    match self.store.save_edits(&rel_path, &edits) {
+                        Ok(()) => results.push(Ok(())),
+                        Err(e) => {
+                            // put back to avoid lose edit
+                            self.to_save.insert(rel_path, edits);
+                            results.push(Err(e));
+                        }
+                    }
+                }
+
+                // Save edits in opened session
+                let saved_snapshot = 'save: {
+                    let Some((rel_path, _, save_tx)) = &self.opened else {
+                        break 'save Ok(None);
+                    };
+                    let (snap_tx, snap_rx) = oneshot::channel();
+                    if let Err(e) = save_tx.force_send(snap_tx) {
+                        break 'save Err(anyhow::anyhow!(
+                            "Failed to send save command to session: {e}"
+                        ));
+                    }
+                    match snap_rx.await {
+                        Ok(snapshot) => Ok(Some((rel_path.clone(), snapshot))),
+                        Err(_) => Err(anyhow::anyhow!("Session quit before replying snapshot")),
+                    }
+                };
+                match saved_snapshot {
+                    Ok(Some((rel_path, snapshot))) => {
+                        results.push(self.store.save_edits(&rel_path, &snapshot));
+                    }
+                    Ok(None) => {}
+                    Err(e) => results.push(Err(e)),
+                }
+
+                // TODO: We need a more sesible method to choose covers
+                if let Some(cover) = self.cover_to_save.take() {
+                    if let Err(e) = self.cover_tx.unbounded_send(ProjectCover {
+                        uuid: self.uuid,
+                        image: cover.clone(),
+                    }) {
+                        warn!("Failed to send project cover thumbnail to Project Manager: {e}");
+                        return;
+                    }
+                }
+
+                let _ = tx.send(results);
+            }
         }
     }
 
-    fn open_media(
+    async fn open_media(
         &mut self,
         from: Arc<Media>,
         mut trace: TraceEvent,
         progress: Arc<OpenProgress>,
+        spawner: &LocalSpawner,
     ) -> anyhow::Result<(
         SessionClient,
         async_channel::Receiver<(ScopeGraph, TraceEvent)>,
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
         trace.mark("Queue in Runtime command channel");
-        if let Some((rel_path, old)) = &mut self.opened {
-            old.flush_pending_commands();
-            let edits = old.snapshot();
-            self.store
-                .save_edits(rel_path, &edits)
-                .with_context(|| format!("failed to save edits of {}", old.path().display()))?;
-            // TODO: Move this really heavy encode step to avoid stuck the runtime thread
-            let cover = Self::encode_cover(old);
-            self.publish_cover(cover);
+        if let Some((rel_path, old, _)) = &mut self.opened.take() {
+            let (to_save, cover_rx) = old.await;
+            self.to_save.insert(rel_path.clone(), to_save);
+            self.pending_covers.push(cover_rx);
         };
 
         let rel_path = self.rel_from_root(&from.path)?;
-        let edits = self
-            .store
-            .load_edits(&rel_path)
-            .with_context(|| format!("failed to load edits at {}", rel_path.display()))?;
+        let edits = match self.to_save.remove(&rel_path) {
+            Some(edit) => edit,
+            None => self
+                .store
+                .load_edits(&rel_path)
+                .with_context(|| format!("failed to load edits at {}", rel_path.display()))?,
+        };
         let (session, session_client, scope_rx, monitor_rx) = Session::new(
             from.clone(),
             edits,
@@ -254,8 +290,13 @@ impl ProjectRuntime {
             progress,
         )
         .with_context(|| format!("failed to open media {}", from.path.display()))?;
+        let (save_tx, save_rx) = async_channel::unbounded();
+        let (fut, handle) = session.main_loop(save_rx).remote_handle();
+        if let Err(e) = spawner.spawn(fut) {
+            return Err(anyhow::anyhow!("Failed to spawn session task: {e}"));
+        }
 
-        let _ = std::mem::replace(&mut self.opened, Some((rel_path, session)));
+        let _ = std::mem::replace(&mut self.opened, Some((rel_path, handle, save_tx)));
         Ok((session_client, scope_rx, monitor_rx))
     }
 
@@ -314,13 +355,14 @@ impl ProjectRuntimeHandler {
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
     }
 
-    pub async fn close_media(&self) -> anyhow::Result<()> {
-        let (reply, rx) = oneshot::channel();
+    pub async fn save(&self) -> anyhow::Result<Vec<anyhow::Result<()>>> {
+        let (tx, rx) = oneshot::channel();
         self.cmd_sender
-            .unbounded_send(Command::CloseMedia { reply })
+            .unbounded_send(Command::Save { tx })
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
-        rx.await
-            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
+        Ok(rx
+            .await
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?)
     }
 
     pub async fn list_edited_media(&self) -> Vec<ProjectRelPath> {
@@ -351,8 +393,8 @@ enum Command {
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
     },
-    CloseMedia {
-        reply: oneshot::Sender<anyhow::Result<()>>,
+    Save {
+        tx: oneshot::Sender<Vec<anyhow::Result<()>>>,
     },
     ListEditedMedia {
         reply: oneshot::Sender<Vec<ProjectRelPath>>,

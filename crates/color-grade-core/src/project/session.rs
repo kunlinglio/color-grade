@@ -1,9 +1,8 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
 use futures::FutureExt;
-use futures::channel::mpsc;
+use futures::channel::{mpsc, oneshot};
 use rayon::ThreadPool;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +35,7 @@ type DecodeResult = (
 /// A opened or edited media inside a project.
 pub(super) struct Session {
     cmd_rx: mpsc::UnboundedReceiver<Command>,
+    thread_pool: Arc<ThreadPool>,
 
     // States for current session
     media: Arc<Media>,
@@ -77,6 +77,7 @@ pub(super) struct Session {
     /// used to generate scopes currently.
     rendered: Option<BackendFrame>,
     /// The last frame sent to the monitor, used to generate the project cover.
+    /// TODO: Avoid this cache
     last_rendered: Option<Arc<RenderedFrame>>,
 
     // Communications with UI
@@ -101,16 +102,6 @@ impl Default for SessionSnapshot {
             transform: MediaTransform::default(),
             decode: None,
             workflow: Workflow::default().snapshot(),
-        }
-    }
-}
-
-impl Session {
-    pub(super) fn snapshot(&self) -> SessionSnapshot {
-        SessionSnapshot {
-            transform: self.transform,
-            decode: self.decode_options,
-            workflow: self.workflow.snapshot(),
         }
     }
 }
@@ -207,6 +198,7 @@ impl Session {
 
         let session = Session {
             cmd_rx,
+            thread_pool,
             media,
             workflow: workflow.clone(),
             transform,
@@ -237,8 +229,15 @@ impl Session {
         Ok((session, client, scope_rx, monitor_rx))
     }
 
-    pub async fn handle_event(&mut self) {
-        let ready_command = {
+    /// Returns (snapshot, thumb bytes)
+    pub async fn main_loop(
+        mut self,
+        saving_rx: async_channel::Receiver<oneshot::Sender<SessionSnapshot>>,
+    ) -> (
+        SessionSnapshot,
+        oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>,
+    ) {
+        loop {
             let Session {
                 cmd_rx,
                 decode_receiver,
@@ -254,93 +253,86 @@ impl Session {
                 scope_size,
                 pending_scope_trace,
                 ..
-            } = self;
+            } = &mut self;
 
             futures::select! {
-                cmd = cmd_rx.recv().fuse() => cmd.ok(),
-                decode_res = decode_receiver.recv().fuse() => {
-                    let Some((new_media, options, decoded, mut trace)) = decode_res else {
-                        return;
-                    };
-                    match decoded {
-                        Ok(new_decoded) => {
-                            trace.mark("Decode Image");
-                            let new_decoded = Arc::new(new_decoded);
-                            self.decoded = new_decoded.clone();
-                            self.prepare_service.submit((
-                                self.transform,
-                                trace,
-                                None,
-                                new_decoded,
-                            ));
-                        }
-                        Err(e) => {
-                            warn!(
-                                "Failed to decode media {} with {options:?}: {e:#}",
-                                new_media.path.display()
-                            );
+                    cmd = cmd_rx.recv().fuse() => {
+                        let Ok(cmd) = cmd else {
+                            // quit
+                            break;
+                        };
+                        self.apply_command(cmd);
+                    },
+                    decode_res = decode_receiver.recv().fuse() => {
+                        let (new_media, options, decoded, mut trace) = decode_res
+                            .expect("decode service channel closed while session is alive");
+                        match decoded {
+                            Ok(new_decoded) => {
+                                trace.mark("Decode Image");
+                                let new_decoded = Arc::new(new_decoded);
+                                self.decoded = new_decoded.clone();
+                                self.prepare_service.submit((
+                                    self.transform,
+                                    trace,
+                                    None,
+                                    new_decoded,
+                                ));
+                            }
+                            Err(e) => {
+                                warn!(
+                                    "Failed to decode media {} with {options:?}: {e:#}",
+                                    new_media.path.display()
+                                );
+                            }
                         }
                     }
-                    None
-                }
-                frame = prepare_stream.recv().fuse() => {
-                    let Some((new_source, trace, progress)) = frame else {
-                        return;
-                    };
-                    *source = Some(new_source);
-                    self.render(trace, progress);
-                    None
-                }
-                render_res = render_receiver.recv().fuse() => {
-                    let Some((new_rendered, for_ui, trace)) = render_res else {
-                        return;
-                    };
-                    *rendered = Some(new_rendered.clone());
-                    *last_rendered = Some(for_ui.clone());
-                    if let Err(e) = monitor_tx.force_send((for_ui, trace)) {
-                        warn!("Failed to send monitor frame to UI: {e:#}");
-                    };
-                    let Some((width, height)) = scope_size else {
-                        return;
-                    };
-                    let trace = match pending_scope_trace.take() {
-                        Some(mut trace) => {
-                            trace.mark("Wait for rendered frame");
-                            trace
-                        }
-                        None => {
-                            let mut trace = TraceEvent::new("Scope Render");
-                            trace.set_param("trigger", "new render");
-                            trace.set_param("gram_w", *width);
-                            trace.set_param("gram_h", *height);
-                            trace
-                        }
-                    };
-                    scope_service.submit((new_rendered, *width, *height, trace));
-                    None
-                }
-                scope_res = scope_receiver.recv().fuse() => {
-                    let Some((scope_graph, trace)) = scope_res else {
-                        return;
-                    };
-                    if let Err(e) = scope_tx.force_send((scope_graph, trace)) {
-                        warn!("Failed to send scope to UI: {e:#}");
-                    };
-                    None
-                }
-            }
-        };
-
-        if let Some(cmd) = ready_command {
-            self.apply_command(cmd);
+                    frame = prepare_stream.recv().fuse() => {
+                        let (new_source, trace, progress) = frame
+                            .expect("prepare service channel closed while session is alive");
+                        *source = Some(new_source);
+                        self.render(trace, progress);
+                    }
+                    render_res = render_receiver.recv().fuse() => {
+                        let (new_rendered, for_ui, trace) = render_res
+                            .expect("render service channel closed while session is alive");
+                        *rendered = Some(new_rendered.clone());
+                        *last_rendered = Some(for_ui.clone());
+                        if let Err(e) = monitor_tx.force_send((for_ui, trace)) {
+                            warn!("Failed to send monitor frame to UI: {e:#}");
+                        };
+                        let Some((width, height)) = scope_size else {
+                            continue;
+                        };
+                        let trace = match pending_scope_trace.take() {
+                            Some(mut trace) => {
+                                trace.mark("Wait for rendered frame");
+                                trace
+                            }
+                            None => {
+                                let mut trace = TraceEvent::new("Scope Render");
+                                trace.set_param("trigger", "new render");
+                                trace.set_param("gram_w", *width);
+                                trace.set_param("gram_h", *height);
+                                trace
+                            }
+                        };
+                        scope_service.submit((new_rendered, *width, *height, trace));
+                    }
+                    scope_res = scope_receiver.recv().fuse() => {
+                        let (scope_graph, trace) = scope_res
+                            .expect("scope service channel closed while session is alive");
+                        if let Err(e) = scope_tx.force_send((scope_graph, trace)) {
+                            warn!("Failed to send scope to UI: {e:#}");
+                        };
+                    },
+                    savint_tx = saving_rx.recv().fuse() => {
+                        let savint_tx = savint_tx
+                            .expect("saving channel closed while session is alive");
+                        let _ = savint_tx.send(self.snapshot());
+                    }
+            };
         }
-    }
-
-    /// Apply every command that was queued before a persistence boundary
-    pub(super) fn flush_pending_commands(&mut self) {
-        while let Ok(cmd) = self.cmd_rx.try_recv() {
-            self.apply_command(cmd);
-        }
+        (self.snapshot(), self.cover_thumbnail())
     }
 
     fn apply_command(&mut self, cmd: Command) {
@@ -434,22 +426,33 @@ impl Session {
         }
     }
 
-    pub fn path(&self) -> &Path {
-        &self.media.path
+    fn snapshot(&self) -> SessionSnapshot {
+        SessionSnapshot {
+            transform: self.transform,
+            decode: self.decode_options,
+            workflow: self.workflow.snapshot(),
+        }
     }
 
-    pub(super) fn cover_thumbnail(&self) -> anyhow::Result<Option<Vec<u8>>> {
-        self.last_rendered
-            .clone()
-            .map(|frame| {
-                frame.to_png_thumbnail(512, 512).with_context(|| {
-                    format!(
-                        "Failed to encode cover thumbnail from {}",
-                        self.media.path.display()
-                    )
+    fn cover_thumbnail(&self) -> oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>> {
+        let (tx, rx) = oneshot::channel();
+        let last_rendered = self.last_rendered.clone();
+        let media_path = self.media.path.clone();
+        self.thread_pool.spawn(move || {
+            let res = last_rendered
+                .clone()
+                .map(|frame| {
+                    frame.to_png_thumbnail(512, 512).with_context(|| {
+                        format!(
+                            "Failed to encode cover thumbnail from {}",
+                            media_path.display()
+                        )
+                    })
                 })
-            })
-            .transpose()
+                .transpose();
+            let _ = tx.send(res);
+        });
+        rx
     }
 }
 
