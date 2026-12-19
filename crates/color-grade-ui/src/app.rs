@@ -79,6 +79,8 @@ impl ColorGradeApp {
                 app.set_global(self);
                 init_theme(app);
 
+                crate::main_window::bind_keys(app);
+
                 // Quit the app once the last window has been closed.
                 app.on_window_closed(|cx, _window_id| {
                     if cx.windows().is_empty() {

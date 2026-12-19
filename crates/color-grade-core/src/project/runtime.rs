@@ -190,14 +190,8 @@ impl ProjectRuntime {
                     .context("Failed to open media");
                 let _ = tx.send(result);
             }
-            Command::ListEditedMedia { reply } => {
-                let edited = self.store.list_edited_media().unwrap_or_else(|e| {
-                    error!("Failed to list edited media: {e:#}");
-                    Vec::new()
-                });
-                let _ = reply.send(edited);
-            }
             Command::Save { tx } => {
+                info!("Saving project {}...", self.root.display());
                 // Check if session closed
                 match &mut self.opened {
                     Some((_, handle, _)) => {
@@ -264,6 +258,7 @@ impl ProjectRuntime {
                     }
                 }
 
+                info!("Project {} saved!", self.root.display());
                 let _ = tx.send(results);
             }
         }
@@ -381,18 +376,6 @@ impl ProjectRuntimeHandler {
             .await
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?)
     }
-
-    pub async fn list_edited_media(&self) -> Vec<ProjectRelPath> {
-        let (reply, rx) = oneshot::channel();
-        if self
-            .cmd_sender
-            .unbounded_send(Command::ListEditedMedia { reply })
-            .is_err()
-        {
-            return Vec::new();
-        }
-        rx.await.unwrap_or_default()
-    }
 }
 
 enum Command {
@@ -412,8 +395,5 @@ enum Command {
     },
     Save {
         tx: oneshot::Sender<Vec<anyhow::Result<()>>>,
-    },
-    ListEditedMedia {
-        reply: oneshot::Sender<Vec<ProjectRelPath>>,
     },
 }

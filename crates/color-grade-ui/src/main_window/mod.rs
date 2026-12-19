@@ -31,6 +31,24 @@ use super::main_window::editor::Editor;
 use super::theme::ColorTheme;
 use super::{SettingsWindow, Theme, get_theme, set_theme};
 
+actions!(color_grade, [Save]);
+
+pub(crate) fn bind_keys(app: &mut App) {
+    let save_binding = KeyBinding::load(
+        "secondary-s",
+        Box::new(Save),
+        Some(std::rc::Rc::new(
+            KeyBindingContextPredicate::parse("MainWindow")
+                .expect("Invalid save keybinding context"),
+        )),
+        false,
+        None,
+        app,
+    )
+    .expect("Invalid save keybinding");
+    app.bind_keys([save_binding]);
+}
+
 pub struct MainWindow {
     title: String,
     path: ProjectRoot,
@@ -213,6 +231,35 @@ impl MainWindow {
         self.library.update(cx, |panel, cx| panel.close(cx));
         cx.notify();
     }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let runtime = self.runtime.clone();
+        cx.spawn(async move |this, cx| {
+            let error = match runtime.save().await {
+                Ok(results) => {
+                    let errors: Vec<_> = results
+                        .into_iter()
+                        .filter_map(Result::err)
+                        .map(|e| format_error(&e))
+                        .collect();
+                    if errors.is_empty() {
+                        return;
+                    }
+                    errors.join("\n")
+                }
+                Err(e) => format_error(&e),
+            };
+            let message = format!("Failed to save edits, caused by:\n{error}");
+            let _ = this.update_in(cx, move |_, window, cx| {
+                window.show_alert(cx, move || {
+                    Alert::new()
+                        .title("Failed to save edits")
+                        .description(message.clone())
+                });
+            });
+        })
+        .detach();
+    }
 }
 
 impl Render for MainWindow {
@@ -272,6 +319,10 @@ impl Render for MainWindow {
             .v_flex()
             .size_full()
             .bg(theme.colors.background.canvas)
+            .key_context("MainWindow")
+            .on_action(cx.listener(|this, _: &Save, _window, cx| {
+                this.save(cx);
+            }))
             .child(title_bar)
             // Body
             .child(
