@@ -16,10 +16,13 @@ use std::sync::Arc;
 use image::{ImageBuffer, ImageEncoder as _, Rgba, RgbaImage};
 use rayon::ThreadPool;
 
-use crate::settings;
+use crate::settings::{self, ProjectSettingsContext};
 
-pub fn new_backend(thread_pool: Arc<ThreadPool>) -> Arc<dyn RenderBackend> {
-    match settings::get_settings().backend {
+pub fn new_backend(
+    thread_pool: Arc<ThreadPool>,
+    settings: &ProjectSettingsContext,
+) -> Arc<dyn RenderBackend> {
+    match settings.resolve(|settings| &settings.backend) {
         settings::Backend::CPUBackend => Arc::new(cpu_backend::CPUBackend::new(thread_pool)),
         settings::Backend::ScalarBackend => Arc::new(scalar_backend::ScalarBackend::new()),
     }

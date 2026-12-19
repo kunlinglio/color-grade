@@ -20,6 +20,7 @@ use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::project::session::SessionClient;
 use crate::render;
 use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
+use crate::settings::ProjectSettingsContext;
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
 
@@ -64,6 +65,7 @@ impl ProjectRuntime {
         root: ProjectRoot,
         thread_pool: Arc<ThreadPool>,
         cover_tx: mpsc::UnboundedSender<ProjectCover>,
+        project_settings: ProjectSettingsContext,
     ) -> anyhow::Result<(
         ProjectRuntimeThread,
         ProjectRuntimeHandler,
@@ -75,9 +77,14 @@ impl ProjectRuntime {
             || "New Project".to_string(),
             |n| n.to_string_lossy().into_owned(),
         );
-        let render_backend = render::new_backend(thread_pool.clone());
+        let project_settings = Arc::new(project_settings);
+        let render_backend = render::new_backend(thread_pool.clone(), &project_settings);
         let (mut media_manager, media_sub) = MediaManager::new(root.clone(), thread_pool.clone())?;
-        let thumbnail_manager = ThumbnailManager::new(thread_pool.clone(), render_backend.clone());
+        let thumbnail_manager = ThumbnailManager::new(
+            thread_pool.clone(),
+            render_backend.clone(),
+            &project_settings,
+        );
         let (summary, project_store) = ProjectStore::open_or_create(&root, &default_name)
             .context("Failed to create or open project db")?;
         media_manager.set_edited_media(project_store.list_edited_media().unwrap_or_else(|e| {
@@ -123,7 +130,10 @@ impl ProjectRuntime {
                 handler,
                 quit_sender: quit_tx,
             },
-            ProjectRuntimeHandler { cmd_sender: cmd_tx },
+            ProjectRuntimeHandler {
+                cmd_sender: cmd_tx,
+                settings: project_settings,
+            },
             media_sub,
             thumb_client,
             summary,
@@ -341,9 +351,15 @@ impl ProjectRuntimeThread {
 #[derive(Clone)]
 pub struct ProjectRuntimeHandler {
     cmd_sender: mpsc::UnboundedSender<Command>,
+    /// Settings captured when this runtime was created.
+    settings: Arc<ProjectSettingsContext>,
 }
 
 impl ProjectRuntimeHandler {
+    pub fn settings(&self) -> &ProjectSettingsContext {
+        &self.settings
+    }
+
     pub async fn open_media(
         &self,
         from: Arc<Media>,

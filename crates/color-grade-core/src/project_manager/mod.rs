@@ -16,6 +16,7 @@ use crate::media::MediaSubscription;
 use crate::path::ProjectRoot;
 use crate::project::{ProjectCover, ProjectRuntime, ProjectRuntimeThread};
 use crate::project::{ProjectRuntimeHandler, ProjectSummary};
+use crate::settings::AppSettingsContext;
 use crate::thumbnail::ThumbnailManagerClient;
 
 use self::store::ProjectsStore;
@@ -52,17 +53,22 @@ pub struct ProjectManager {
     opened: HashMap<String, ProjectRuntimeThread>,
     store: ProjectsStore,
     cover_tx: mpsc::UnboundedSender<ProjectCover>,
+    app_settings: AppSettingsContext,
 }
 
 impl ProjectManager {
     /// Open the global database and spawn the manager thread.
-    pub fn new(global_root: &Path) -> anyhow::Result<ProjectManagerHandler> {
+    pub fn new(
+        global_root: &Path,
+        app_settings: AppSettingsContext,
+    ) -> anyhow::Result<ProjectManagerHandler> {
         let (cover_tx, cover_rx) = mpsc::unbounded();
         let mut manager = Self {
             opened: HashMap::new(),
             store: ProjectsStore::open_or_create(global_root)
                 .context("Failed to open or create ProjectManager db")?,
             cover_tx,
+            app_settings,
         };
 
         let (quit_sender, quit_receiver) = oneshot::channel();
@@ -174,10 +180,13 @@ impl ProjectManager {
             anyhow::bail!("Project {} already opened", root.display());
         }
         // record to db
-        let (thread, handler, media_sub, thumb_client, summary) =
-            ProjectRuntime::new(root.clone(), thread_pool, self.cover_tx.clone()).with_context(
-                || format!("Failed to create project runtime on {}", root.display()),
-            )?;
+        let (thread, handler, media_sub, thumb_client, summary) = ProjectRuntime::new(
+            root.clone(),
+            thread_pool,
+            self.cover_tx.clone(),
+            self.app_settings.capture_for_project(),
+        )
+        .with_context(|| format!("Failed to create project runtime on {}", root.display()))?;
         let _ = self.store.open_or_create_project(&root, &summary)?;
         // the name will sync to project manager db later, so we do not need to write back here
         self.opened

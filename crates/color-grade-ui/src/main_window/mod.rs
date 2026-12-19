@@ -84,7 +84,7 @@ impl MainWindow {
 
         cx.on_release(move |_, app| {
             ColorGradeApp::update_global(app, |cg_app, _| {
-                cg_app.close_project(&root);
+                cg_app.project_manager_handler().close_project(&root);
             });
         })
         .detach();

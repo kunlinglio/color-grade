@@ -10,7 +10,7 @@ use crate::media::DecodedImage;
 use crate::media::Media;
 use crate::media::MediaHash;
 use crate::render::{RenderBackend, RenderedFrame};
-use crate::settings::get_settings;
+use crate::settings::ProjectSettingsContext;
 
 /// The max size of thumbnail image.
 /// (size = max(height, width))
@@ -86,9 +86,15 @@ pub struct ThumbnailManager {
 }
 
 impl ThumbnailManager {
-    pub fn new(thread_pool: Arc<ThreadPool>, render_backend: Arc<dyn RenderBackend>) -> Self {
+    pub fn new(
+        thread_pool: Arc<ThreadPool>,
+        render_backend: Arc<dyn RenderBackend>,
+        settings: &ProjectSettingsContext,
+    ) -> Self {
         let (client_tx, client_rx) = mpsc::unbounded();
-        let capacity = get_settings().memory_expectation.thumbnail_lru_size();
+        let capacity = settings
+            .resolve(|settings| &settings.thumbnail_lru_size)
+            .to_usize();
         ThumbnailManager {
             cache: Arc::new(Mutex::new(Cache::new(NonZero::new(capacity).unwrap()))),
             render_backend,

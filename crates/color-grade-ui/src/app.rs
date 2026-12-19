@@ -8,7 +8,7 @@ use rayon::ThreadPool;
 
 use crate::components::Alert;
 use color_grade_core::project_manager::{ProjectManager, ProjectManagerHandler};
-use color_grade_core::settings;
+use color_grade_core::settings::{AppSettingsContext, SettingsStore};
 
 use super::assets::AppAssets;
 use super::components::DialogAppExt as _;
@@ -17,6 +17,7 @@ use super::{MainWindow, ProjectManagerWindow, init_theme};
 pub struct ColorGradeApp {
     thread_pool: Arc<ThreadPool>,
     project_manager: ProjectManagerHandler,
+    app_settings: AppSettingsContext,
 
     /// Project passed on the command line, opened automatically on startup.
     startup_project: Option<PathBuf>,
@@ -24,7 +25,6 @@ pub struct ColorGradeApp {
 
 impl ColorGradeApp {
     pub fn new(global_store_root: &Path, startup_project: Option<PathBuf>) -> anyhow::Result<Self> {
-        settings::init_settings();
         let thread_pool_builder = rayon::ThreadPoolBuilder::new()
             .num_threads(std::thread::available_parallelism().unwrap().get())
             .thread_name(|index| format!("Rayon worker for CG #{index}"))
@@ -61,10 +61,16 @@ impl ColorGradeApp {
             },
             env!("CARGO_PKG_VERSION")
         );
+
         fs::create_dir_all(global_store_root).unwrap();
+
+        SettingsStore::init_settings(global_store_root);
+        let app_settings = AppSettingsContext::new(SettingsStore::get_settings());
+
         Ok(ColorGradeApp {
             thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
-            project_manager: ProjectManager::new(global_store_root)?,
+            project_manager: ProjectManager::new(global_store_root, app_settings.clone())?,
+            app_settings,
             startup_project,
         })
     }
@@ -154,7 +160,10 @@ impl ColorGradeApp {
                 });
 
                 // Get focus
-                if settings::get_settings().focus_after_startup {
+                if ColorGradeApp::global(app)
+                    .app_settings
+                    .resolve(|settings| &settings.focus_after_startup)
+                {
                     app.activate(true);
                 }
             });
@@ -170,10 +179,6 @@ impl ColorGradeApp {
 
     pub fn thread_pool(&self) -> Arc<ThreadPool> {
         self.thread_pool.clone()
-    }
-
-    pub fn close_project(&mut self, path: &Path) {
-        self.project_manager.close_project(path);
     }
 
     /// Stop the project manager thread and wait for opened projects to exit.

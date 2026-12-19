@@ -1,37 +1,181 @@
+use std::fs;
+use std::marker::PhantomData;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 
-static SETTINGS: OnceLock<RwLock<Settings>> = OnceLock::new();
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub fn init_settings() {
-    SETTINGS.set(RwLock::new(Settings::default())).unwrap();
+static SETTINGS_STORE: OnceLock<RwLock<SettingsStore>> = OnceLock::new();
+
+#[derive(Debug)]
+pub struct SettingsStore {
+    path: PathBuf,
+    settings_snapshot: Settings,
 }
 
-pub fn get_settings() -> Settings {
-    SETTINGS.get().unwrap().read().unwrap().clone()
+impl SettingsStore {
+    fn new(settings_file_path: PathBuf) -> Self {
+        if !settings_file_path.exists() {
+            let parent = settings_file_path
+                .parent()
+                .expect("settings file path should has parent");
+            fs::create_dir_all(parent).expect("failed to create folders");
+            fs::write(&settings_file_path, "{}").expect("failed to initialize settings file");
+        }
+        let metadata = settings_file_path
+            .metadata()
+            .expect("failed to read settings file");
+        assert!(metadata.is_file(), "settings file is not a file");
+        let content =
+            fs::read_to_string(&settings_file_path).expect("failed to read settings file");
+        let settings_snapshot =
+            serde_json::from_str(&content).expect("invalid settings file format");
+        Self {
+            path: settings_file_path,
+            settings_snapshot,
+        }
+    }
+
+    pub fn init_settings(global_store: &Path) {
+        let settings_file_path = global_store.join("settings.json");
+        SETTINGS_STORE
+            .set(RwLock::new(Self::new(settings_file_path)))
+            .unwrap();
+    }
+
+    pub fn get_settings() -> Settings {
+        SETTINGS_STORE
+            .get()
+            .unwrap()
+            .read()
+            .unwrap()
+            .settings_snapshot
+            .clone()
+    }
+
+    pub fn update_settings(_new: &Settings) -> anyhow::Result<()> {
+        // TODO: Support write and atomic replace
+        todo!()
+    }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activation {
+    /// Applied as soon as the setting is changed.
+    Immediate,
+    /// Applied the next time the application starts.
+    AfterRestart,
+    /// Applied the next time a project runtime is created.
+    AfterReloadProject,
+}
+
+pub trait Scope {
+    const KIND: Activation;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Immediate;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AfterRestart;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AfterReloadProject;
+
+impl Scope for Immediate {
+    const KIND: Activation = Activation::Immediate;
+}
+
+impl Scope for AfterRestart {
+    const KIND: Activation = Activation::AfterRestart;
+}
+
+impl Scope for AfterReloadProject {
+    const KIND: Activation = Activation::AfterReloadProject;
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SettingField<T, A: Scope> {
+    value: T,
+    _scope: PhantomData<A>,
+}
+
+impl<T: PartialEq, A: Scope> PartialEq for SettingField<T, A> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T: Eq, A: Scope> Eq for SettingField<T, A> {}
+
+impl<T, A: Scope> SettingField<T, A> {
+    pub const fn new(value: T) -> Self {
+        Self {
+            value,
+            _scope: PhantomData,
+        }
+    }
+
+    pub const fn scope(&self) -> Activation {
+        A::KIND
+    }
+
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    pub fn set(&mut self, value: T) {
+        self.value = value;
+    }
+}
+
+impl<T, A: Scope> Deref for SettingField<T, A> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
+impl<T: Serialize, A: Scope> Serialize for SettingField<T, A> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.value.serialize(serializer)
+    }
+}
+
+impl<'de, T: Deserialize<'de>, A: Scope> Deserialize<'de> for SettingField<T, A> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize(deserializer).map(SettingField::new)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     // UI
-    pub appearance: Appearance,
-    pub focus_after_startup: bool,
+    pub appearance: SettingField<Appearance, Immediate>,
+    pub focus_after_startup: SettingField<bool, AfterRestart>,
     // Performance
-    pub memory_expectation: MemoryExpectation,
-    pub backend: Backend,
+    pub thumbnail_lru_size: SettingField<ThumbnailLruSize, AfterReloadProject>,
+    pub thumbnail_prefacth_ration: SettingField<f32, AfterReloadProject>,
+    pub backend: SettingField<Backend, AfterReloadProject>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            appearance: Appearance::default(),
-            focus_after_startup: true,
-            memory_expectation: MemoryExpectation::default(),
-            backend: Backend::default(),
+            appearance: SettingField::new(Appearance::default()),
+            focus_after_startup: SettingField::new(true),
+            thumbnail_lru_size: SettingField::new(ThumbnailLruSize::default()),
+            thumbnail_prefacth_ration: SettingField::new(1.0),
+            backend: SettingField::new(Backend::default()),
         }
     }
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Appearance {
     Light,
     #[default]
@@ -39,30 +183,85 @@ pub enum Appearance {
     FollowSystem,
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Backend {
+    #[serde(rename = "scalar")]
     ScalarBackend,
     #[default]
+    #[serde(rename = "cpu")]
     CPUBackend,
 }
 
-/// The expectation for the memory footprint of APP.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub enum MemoryExpectation {
-    ExtremeLow,
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThumbnailLruSize {
+    SIZE16,
+    SIZE32,
     #[default]
-    Low,
-    Middle,
-    High,
+    SIZE64,
+    SIZE128,
+    SIZE256,
+    SIZE512,
 }
 
-impl MemoryExpectation {
-    pub fn thumbnail_lru_size(&self) -> usize {
+impl ThumbnailLruSize {
+    pub fn to_usize(&self) -> usize {
         match self {
-            MemoryExpectation::ExtremeLow => 16,
-            MemoryExpectation::Low => 64,
-            MemoryExpectation::Middle => 128,
-            MemoryExpectation::High => 512,
+            Self::SIZE16 => 16,
+            Self::SIZE32 => 32,
+            Self::SIZE64 => 64,
+            Self::SIZE128 => 128,
+            Self::SIZE256 => 256,
+            Self::SIZE512 => 512,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct AppSettingsContext {
+    app: Settings,
+}
+
+impl AppSettingsContext {
+    pub fn new(from: Settings) -> Self {
+        Self { app: from }
+    }
+
+    pub fn capture_for_project(&self) -> ProjectSettingsContext {
+        let global = SettingsStore::get_settings();
+        ProjectSettingsContext {
+            app: self.app.clone(),
+            project: global,
+        }
+    }
+
+    pub fn resolve<T: Clone, A: Scope>(
+        &self,
+        field: impl Fn(&Settings) -> &SettingField<T, A>,
+    ) -> T {
+        match A::KIND {
+            Activation::Immediate => field(&SettingsStore::get_settings()).value().clone(),
+            Activation::AfterRestart | Activation::AfterReloadProject => {
+                field(&self.app).value().clone()
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ProjectSettingsContext {
+    app: Settings,
+    project: Settings,
+}
+
+impl ProjectSettingsContext {
+    pub fn resolve<T: Clone, A: Scope>(
+        &self,
+        field: impl Fn(&Settings) -> &SettingField<T, A>,
+    ) -> T {
+        match A::KIND {
+            Activation::Immediate => field(&SettingsStore::get_settings()).value().clone(),
+            Activation::AfterRestart => field(&self.app).value().clone(),
+            Activation::AfterReloadProject => field(&self.project).value().clone(),
         }
     }
 }
