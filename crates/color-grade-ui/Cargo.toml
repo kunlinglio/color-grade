@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[features]
+hot-reload = ["gpui/hot-reload"]
+
 [dependencies]
 color-grade-core.workspace = true
 gpui.workspace = true

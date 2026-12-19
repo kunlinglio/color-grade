@@ -12,9 +12,12 @@ clean:
     npm --prefix crates/color-grade-ui/src/assets/icon run clean
     cargo clean
 
-# Use bacon to watch workspace changed. This can reduce rebuild time.
-watch:
-    bacon
+# Serve with dx hot reload. Extra arguments are forwarded to the app.
+watch *args:
+    # dx serve --hot-patch --features hot-reload --args {{ quote(args) }}
+    # Disable hot patch since an issue upstream.
+    # See https://github.com/DioxusLabs/dioxus/pull/5808.
+    dx serve --features hot-reload --args {{ quote(args) }}
 
 # Warm up cargo cache after a clean
 warmup:

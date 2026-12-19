@@ -24,3 +24,14 @@ Open a project folder on startup (skip the Project Manager):
 cargo run -- /path/to/project
 ```
 Run `cargo run -- --help` for all options.
+
+## Debug UI
+If you want to adjust and debug UI, you can active hot reload feature from GPUI based on dioxus.
+1. Install dioxus-cli
+    ```bash
+    cargo install dioxus
+    ```
+2. Active dx server
+    ```bash
+    just watch
+    ```
