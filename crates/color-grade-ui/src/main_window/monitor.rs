@@ -331,24 +331,60 @@ impl Render for Monitor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
         let this = cx.weak_entity();
-        div().size_full().pb_1().overflow_hidden().child(
-            ResizeSensitive::new()
-                .size_full()
-                .on_resize({
-                    let this = this.clone();
-                    move |bounds, _window, app| {
-                        log_if_err!(
-                            this.update(app, |this, cx| {
-                                if this.viewport != Some(bounds) {
-                                    this.viewport = Some(bounds);
-                                    cx.notify();
-                                }
-                            })
-                            .context("Failed to update Monitor viewport size")
-                        );
+        div()
+            .id("monitor-viewport")
+            .relative()
+            .size_full()
+            .pb_1()
+            .overflow_hidden()
+            // we do not need any drag ghost, so construct a empty entity
+            .on_drag(MonitorDrag, |_id, _point, _window, cx| cx.new(|_| Empty))
+            .on_drag_move(cx.listener(
+                |this, event: &DragMoveEvent<MonitorDrag>, _window, cx| {
+                    this.drag_move(event, cx);
+                },
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, _cx| {
+                    this.drag_finish();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, _cx| this.drag_finish()),
+            )
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
+                match event.delta {
+                    ScrollDelta::Lines(delta) => {
+                        // wheel scrolling: zoom
+                        this.zoom_at(event.position, (delta.y * 0.15).exp());
                     }
-                })
-                .child(match &self.state {
+                    ScrollDelta::Pixels(delta) => {
+                        // touch pad scroll
+                        if event.modifiers.secondary(cx) {
+                            // CMD/Ctrl + scroll: zooms
+                            let dy = f32::from(delta.y);
+                            this.zoom_at(event.position, (dy * 0.003).exp());
+                        } else {
+                            // move
+                            if let MonitorState::Active {
+                                frame_state: FrameState::Ready { pan, .. },
+                                ..
+                            } = &mut this.state
+                            {
+                                *pan += delta;
+                            }
+                        }
+                    }
+                }
+                cx.notify();
+            }))
+            .on_pinch(cx.listener(|this, event: &PinchEvent, _window, cx| {
+                this.zoom_at(event.position, 1.0 + event.delta);
+                cx.notify();
+            }))
+            .child(match &self.state {
                     MonitorState::Inactive => div()
                         .size_full()
                         .v_flex()
@@ -388,58 +424,126 @@ impl Render for Monitor {
                     } => {
                         let render_option = editor.read(cx).get_render_option();
                         let media_name = editor.read(cx).get_selected_media().file_name();
-                        // View port container
-                        div()
-                            .id("monitor-viewport")
+
+                        let top_bar = div()
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .px(px(6.))
+                            .py(px(6.))
+                            .child(
+                                // Left spacer balances the right controls so the
+                                // media name stays centered.
+                                div().flex_1(),
+                            )
+                            .child(
+                                // Floating panel: media name
+                                div().min_w_0().flex().justify_center().px_2().child(
+                                    div()
+                                        .h(px(26.))
+                                        .max_w(px(420.))
+                                        .p_2()
+                                        .flex()
+                                        .items_center()
+                                        .rounded(theme.radii.medium)
+                                        .bg(theme.colors.background.surface)
+                                        .shadow_lg()
+                                        .child(
+                                            Text::new(media_name)
+                                                .content()
+                                                .min_w_0()
+                                                .whitespace_nowrap()
+                                                .overflow_hidden()
+                                                .text_ellipsis_middle(),
+                                        ),
+                                ),
+                            )
+                            .child(
+                                // Floating panel: bypass grading and output color space
+                                div().flex_1().flex().justify_end().child(
+                                    div()
+                                        .flex()
+                                        .h(px(26.))
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .shadow_lg()
+                                                .rounded(theme.radii.medium)
+                                                .overflow_hidden()
+                                                .child(self.output_space_popup.clone()),
+                                        )
+                                        .child(
+                                            div().shadow_lg().child(
+                                                Button::new("monitor-bypass")
+                                                    .normal()
+                                                    .p_1()
+                                                    .bg(theme.colors.background.surface)
+                                                    .on_click({
+                                                        let editor = editor.clone();
+                                                        let this = this.clone();
+                                                        move |_evt, _window, app| {
+                                                            let mut option = editor
+                                                                .read(app)
+                                                                .get_render_option();
+                                                            option.bypass = !option.bypass;
+                                                            log_if_err!(
+                                                                editor
+                                                                    .update(app, |editor, _cx| editor
+                                                                        .update_render_option(
+                                                                            option
+                                                                        ))
+                                                                    .context(
+                                                                        "Failed to update render option"
+                                                                    )
+                                                            );
+                                                            log_if_err!(
+                                                                this.update(app, |_this, cx| cx
+                                                                    .notify())
+                                                                    .context(
+                                                                        "Failed to notify Monitor after updating render option"
+                                                                    )
+                                                            );
+                                                        }
+                                                    })
+                                                    .child(if render_option.bypass {
+                                                        Icon::new(AppIcon::Palette)
+                                                            .size(px(18.))
+                                                            .text_color(
+                                                                theme.colors.text.secondary,
+                                                            )
+                                                            .into_any_element()
+                                                    } else {
+                                                        // GPUI's icon only support single color,
+                                                        // so we use img here
+                                                        img(AppIcon::ColorfulPalette.asset_path())
+                                                            .size(px(18.))
+                                                            .into_any_element()
+                                                    }),
+                                            ),
+                                        ),
+                                ),
+                            );
+
+                        let viewport_area = ResizeSensitive::new()
                             .relative()
-                            .size_full()
-                            // we do not need any drag ghost, so construct a empty entity
-                            .on_drag(MonitorDrag, |_id, _point, _window, cx| cx.new(|_| Empty))
-                            .on_drag_move(cx.listener(
-                                |this, event: &DragMoveEvent<MonitorDrag>, _window, cx| {
-                                    this.drag_move(event, cx);
-                                },
-                            ))
-                            .on_mouse_up(
-                                MouseButton::Left,
-                                cx.listener(|this, _event, _window, _cx| {
-                                    this.drag_finish();
-                                }),
-                            )
-                            .on_mouse_up_out(
-                                MouseButton::Left,
-                                cx.listener(|this, _event, _window, _cx| this.drag_finish()),
-                            )
-                            .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
-                                match event.delta {
-                                    ScrollDelta::Lines(delta) => {
-                                        // wheel scrolling: zoom
-                                        this.zoom_at(event.position, (delta.y * 0.15).exp());
-                                    }
-                                    ScrollDelta::Pixels(delta) => {
-                                        // touch pad scroll
-                                        if event.modifiers.secondary(cx) {
-                                            // CMD/Ctrl + scroll: zooms
-                                            let dy = f32::from(delta.y);
-                                            this.zoom_at(event.position, (dy * 0.003).exp());
-                                        } else {
-                                            // move
-                                            if let MonitorState::Active {
-                                                frame_state: FrameState::Ready { pan, .. },
-                                                ..
-                                            } = &mut this.state
-                                            {
-                                                *pan += delta;
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .on_resize({
+                                let this = this.clone();
+                                move |bounds, _window, app| {
+                                    log_if_err!(
+                                        this.update(app, |this, cx| {
+                                            if this.viewport != Some(bounds) {
+                                                this.viewport = Some(bounds);
+                                                cx.notify();
                                             }
-                                        }
-                                    }
+                                        })
+                                        .context("Failed to update Monitor viewport size")
+                                    );
                                 }
-                                cx.notify();
-                            }))
-                            .on_pinch(cx.listener(|this, event: &PinchEvent, _window, cx| {
-                                this.zoom_at(event.position, 1.0 + event.delta);
-                                cx.notify();
-                            }))
+                            })
                             .child({
                                 let fit_scale = self.fit_scale().unwrap_or(1.0);
                                 // frame width, height in view
@@ -458,105 +562,25 @@ impl Render for Monitor {
                                 } else {
                                     div().into_any_element()
                                 }
-                            })
+                            });
+
+                        div()
+                            .relative()
+                            .size_full()
                             .child(
-                                // Floating panel: media name
                                 div()
-                                    .absolute()
-                                    .bottom(px(6.))
-                                    .left_0()
-                                    .right_0()
-                                    .flex()
-                                    .h(px(26.))
-                                    .justify_center()
-                                    .child(
-                                        div()
-                                            .h(px(26.))
-                                            .max_w(px(420.))
-                                            .p_2()
-                                            .flex()
-                                            .items_center()
-                                            .rounded(theme.radii.medium)
-                                            .bg(theme.colors.background.surface)
-                                            .shadow_lg()
-                                            .child(
-                                                Text::new(media_name)
-                                                    .content()
-                                                    .min_w_0()
-                                                    .whitespace_nowrap()
-                                                    .overflow_hidden()
-                                                    .text_ellipsis_middle(),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                // Floating panel: bypass grading and output color space
-                                div()
-                                    .absolute()
-                                    .bottom(px(6.))
-                                    .right(px(6.))
-                                    .flex()
-                                    .h(px(26.))
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .shadow_lg()
-                                            .rounded(theme.radii.medium)
-                                            .overflow_hidden()
-                                            .child(self.output_space_popup.clone()),
-                                    )
-                                    .child(
-                                        div().shadow_lg().child(
-                                            Button::new("monitor-bypass")
-                                                .normal()
-                                                .p_1()
-                                                .bg(theme.colors.background.surface)
-                                                .on_click({
-                                                    let editor = editor.clone();
-                                                    let this = this.clone();
-                                                    move |_evt, _window, app| {
-                                                        let mut option =
-                                                            editor.read(app).get_render_option();
-                                                        option.bypass = !option.bypass;
-                                                        log_if_err!(
-                                                            editor
-                                                                .update(app, |editor, _cx| editor
-                                                                    .update_render_option(option))
-                                                                .context(
-                                                                    "Failed to update render option"
-                                                                )
-                                                        );
-                                                        log_if_err!(
-                                                            this.update(app, |_this, cx| cx.notify())
-                                                                .context(
-                                                                    "Failed to notify Monitor after updating render option"
-                                                                )
-                                                        );
-                                                    }
-                                                })
-                                                .child(if render_option.bypass {
-                                                    Icon::new(AppIcon::Palette)
-                                                        .size(px(18.))
-                                                        .text_color(theme.colors.text.secondary)
-                                                        .into_any_element()
-                                                } else {
-                                                    // GPUI's icon only support single color, 
-                                                    // so we use img here
-                                                    img(AppIcon::ColorfulPalette.asset_path())
-                                                        .size(px(18.))
-                                                        .into_any_element()
-                                                }),
-                                        ),
-                                    )
+                                    .size_full()
+                                    .v_flex()
+                                    .child(deferred(top_bar))
+                                    .child(viewport_area),
                             )
                             .child(
                                 // Floating panel: Fit button
                                 div()
                                     .absolute()
                                     .bottom(px(6.))
-                                    .left(px(6.))
                                     .h(px(26.))
+                                    .right(px(6.))
                                     .shadow_lg()
                                     .child(
                                         Button::new("monitor-fit-screen")
@@ -579,7 +603,6 @@ impl Render for Monitor {
                             )
                             .into_any_element()
                     }
-                }),
-        )
+                })
     }
 }
