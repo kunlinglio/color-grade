@@ -1,7 +1,7 @@
 use xxhash_rust::xxh3::xxh3_64;
 
-use super::{BlendMode, Generator, MediaTransform, PointwiseOp, RenderedFrame};
-use crate::color::{aces_cct, display_p3};
+use super::{BlendMode, Generator, MediaTransform, OutputColorSpace, PointwiseOp, RenderedFrame};
+use crate::color::aces_cct;
 use crate::math::fast;
 use crate::media::DecodedImage;
 use crate::render::BrightnessMask;
@@ -358,6 +358,7 @@ pub(super) fn histogram(
     from: &CPUFrame,
     width: usize,
     height: usize,
+    color_space: OutputColorSpace,
 ) -> (RenderedFrame, RenderedFrame) {
     assert!(width > 0 && height > 0);
     // Analyze
@@ -372,7 +373,7 @@ pub(super) fn histogram(
                 .round()
                 .clamp(0.0, (width - 1) as f32) as usize
         };
-        let y = to_slot(display_p3::luma(px[0], px[1], px[2]));
+        let y = to_slot(color_space.luma(px[0], px[1], px[2]));
         let r = to_slot(px[0]);
         let g = to_slot(px[1]);
         let b = to_slot(px[2]);
@@ -463,14 +464,19 @@ pub(super) fn histogram(
     (y_rendered, rgb_rendered)
 }
 
-pub(super) fn waveform(from: &CPUFrame, width: usize, height: usize) -> RenderedFrame {
+pub(super) fn waveform(
+    from: &CPUFrame,
+    width: usize,
+    height: usize,
+    color_space: OutputColorSpace,
+) -> RenderedFrame {
     assert!(width > 0 && height > 0);
     // TODO: Support RGB waveform
     // Analyze
     let mut density = vec![0u32; width * height];
     for row in from.rgba.chunks_exact(4 * from.width) {
         for (x, px) in row.chunks_exact(4).enumerate() {
-            let y = display_p3::luma(px[0], px[1], px[2]);
+            let y = color_space.luma(px[0], px[1], px[2]);
             let scope_x = x * width / from.width;
             let normalized_y = (y / 1.0).clamp(0.0, 1.0);
             let scope_y = ((1.0 - normalized_y) * (height - 1) as f32).round() as usize;
@@ -501,7 +507,12 @@ pub(super) fn waveform(from: &CPUFrame, width: usize, height: usize) -> Rendered
     return rendered;
 }
 
-pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> RenderedFrame {
+pub(super) fn vectorscope(
+    from: &CPUFrame,
+    width: usize,
+    height: usize,
+    color_space: OutputColorSpace,
+) -> RenderedFrame {
     assert!(width > 0 && height > 0);
     // Analyze
     let size = width.min(height);
@@ -511,7 +522,7 @@ pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> Rende
     let mut density = vec![0u32; width * height];
     for row in from.rgba.chunks_exact(4 * from.width) {
         for px in row.chunks_exact(4) {
-            let (cb, cr) = display_p3::to_cb_cr(px[0], px[1], px[2]);
+            let (cb, cr) = color_space.to_cb_cr(px[0], px[1], px[2]);
             let x = center_x + cb * radius;
             let y = center_y - cr * radius;
             let x = x.round().clamp(0.0, (width - 1) as f32) as usize;
@@ -532,7 +543,7 @@ pub(super) fn vectorscope(from: &CPUFrame, width: usize, height: usize) -> Rende
         for (px, p) in row.iter().enumerate() {
             let cb = (px as f32 - center_x) / radius;
             let cr = (center_y - py as f32) / radius;
-            let (r, g, b) = display_p3::from_cb_cr(0.5, cb, cr);
+            let (r, g, b) = color_space.from_cb_cr(0.5, cb, cr);
             let (r, g, b) = (r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
             // Improve brightness for readability
             let max_channel = r.max(g).max(b);

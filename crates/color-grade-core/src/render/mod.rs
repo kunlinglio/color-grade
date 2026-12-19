@@ -9,6 +9,7 @@ mod transform;
 pub use cpu_color_pipe::CompilerColorPipe;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
 pub use render_list::{BlendMode, BrightnessMask, Generator, Op, PointwiseOp, RenderList, Slot};
+use serde::{Deserialize, Serialize};
 pub use transform::{CropRect, MediaTransform, Rotation};
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use image::{ImageBuffer, ImageEncoder as _, Rgba, RgbaImage};
 use rayon::ThreadPool;
 
+use crate::color::{aces_cct, display_p3};
 use crate::settings::{self, ProjectSettingsContext};
 
 pub fn new_backend(
@@ -83,5 +85,55 @@ impl RenderedFrame {
             image::ExtendedColorType::Rgba8,
         )?;
         Ok(png)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RenderOption {
+    /// Bypass all modify
+    pub bypass: bool,
+    pub output_color_space: OutputColorSpace,
+}
+
+impl Default for RenderOption {
+    fn default() -> Self {
+        Self {
+            bypass: false,
+            output_color_space: OutputColorSpace::DisplayP3,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum OutputColorSpace {
+    #[serde(rename = "acescct")]
+    ACEScct,
+    #[serde(rename = "display_p3")]
+    DisplayP3,
+}
+
+impl OutputColorSpace {
+    #[inline(always)]
+    pub fn luma(self, r: f32, g: f32, b: f32) -> f32 {
+        match self {
+            Self::DisplayP3 => display_p3::luma(r, g, b),
+            Self::ACEScct => aces_cct::luma(r, g, b),
+        }
+    }
+
+    #[inline(always)]
+    pub fn to_cb_cr(self, r: f32, g: f32, b: f32) -> (f32, f32) {
+        match self {
+            Self::DisplayP3 => display_p3::to_cb_cr(r, g, b),
+            Self::ACEScct => aces_cct::to_cb_cr(r, g, b),
+        }
+    }
+
+    #[inline(always)]
+    pub fn from_cb_cr(self, y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
+        match self {
+            Self::DisplayP3 => display_p3::from_cb_cr(y, cb, cr),
+            Self::ACEScct => aces_cct::from_cb_cr(y, cb, cr),
+        }
     }
 }

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media, RawDecodeOptions};
 use crate::render::{
-    BackendFrame, MediaTransform, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
+    BackendFrame, MediaTransform, RenderBackend, RenderList, RenderOption, RenderedFrame,
+    ScopeGraph, Slot,
 };
 use crate::task::{OneFlight, OneFlightReceiver};
 
@@ -43,6 +44,7 @@ pub(super) struct Session {
     decode_options: Option<RawDecodeOptions>,
     /// The ONLY SOURCE OF TRUTH of workflow
     workflow: Workflow,
+    render_option: RenderOption,
 
     // Services
     /// Single-flight, latest-wins media decode service.
@@ -55,15 +57,18 @@ pub(super) struct Session {
     render_service: OneFlight<
         (
             RenderList,
+            RenderOption,
             BackendFrame,
             TraceEvent,
             Option<Arc<OpenProgress>>,
         ),
-        (BackendFrame, Arc<RenderedFrame>, TraceEvent),
+        (BackendFrame, Arc<RenderedFrame>, TraceEvent, RenderOption),
     >,
-    render_receiver: OneFlightReceiver<(BackendFrame, Arc<RenderedFrame>, TraceEvent)>,
+    render_receiver:
+        OneFlightReceiver<(BackendFrame, Arc<RenderedFrame>, TraceEvent, RenderOption)>,
     /// Service to handle scope render requests
-    scope_service: OneFlight<(BackendFrame, usize, usize, TraceEvent), (ScopeGraph, TraceEvent)>,
+    scope_service:
+        OneFlight<(BackendFrame, usize, usize, RenderOption, TraceEvent), (ScopeGraph, TraceEvent)>,
     scope_receiver: OneFlightReceiver<(ScopeGraph, TraceEvent)>,
 
     // Caches
@@ -75,7 +80,7 @@ pub(super) struct Session {
     source: Option<BackendFrame>,
     /// A frame after whole render and is ready to display on screen. But this is
     /// used to generate scopes currently.
-    rendered: Option<BackendFrame>,
+    rendered: Option<(BackendFrame, RenderOption)>,
     /// The last frame sent to the monitor, used to generate the project cover.
     /// TODO: Avoid this cache
     last_rendered: Option<Arc<RenderedFrame>>,
@@ -94,6 +99,7 @@ pub struct SessionSnapshot {
     pub transform: MediaTransform,
     pub decode: Option<RawDecodeOptions>,
     pub workflow: WorkflowSnapshot,
+    pub render_option: RenderOption,
 }
 
 impl Default for SessionSnapshot {
@@ -102,6 +108,7 @@ impl Default for SessionSnapshot {
             transform: MediaTransform::default(),
             decode: None,
             workflow: Workflow::default().snapshot(),
+            render_option: RenderOption::default(),
         }
     }
 }
@@ -124,6 +131,7 @@ impl Session {
             transform,
             decode,
             workflow,
+            render_option,
         } = from;
         let workflow = Workflow::from_snapshot(workflow)?;
 
@@ -168,26 +176,34 @@ impl Session {
         // render service
         let (render_service, render_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(list, source, mut trace, progress): (
+            move |(list, render_option, source, mut trace, progress): (
                 RenderList,
+                RenderOption,
                 BackendFrame,
                 TraceEvent,
                 Option<Arc<OpenProgress>>,
             )| {
                 trace.mark("Queue in OneFlight");
                 let (frame, rendered, tile_event) =
-                    render_backend.handle_render(list, source, progress.as_deref());
+                    render_backend.handle_render(list, render_option, source, progress.as_deref());
                 trace.mark_with_event("Render", tile_event);
-                (frame, rendered, trace)
+                (frame, rendered, trace, render_option)
             }
         });
 
         // scope service
         let (scope_service, scope_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(from, width, height, mut trace): (BackendFrame, usize, usize, TraceEvent)| {
+            move |(from, width, height, render_option, mut trace): (
+                BackendFrame,
+                usize,
+                usize,
+                RenderOption,
+                TraceEvent,
+            )| {
                 trace.mark("Queue in OneFlight");
-                let (graph, detail) = render_backend.handle_scope(from, width, height);
+                let (graph, detail) =
+                    render_backend.handle_scope(from, width, height, render_option);
                 trace.mark_with_event("Render scopes", detail);
                 (graph, trace)
             }
@@ -202,6 +218,7 @@ impl Session {
             media,
             workflow: workflow.clone(),
             transform,
+            render_option,
             decode_options,
             decode_service,
             decode_receiver,
@@ -225,6 +242,7 @@ impl Session {
             workflow,
             transform,
             decode_options,
+            render_option,
         };
         Ok((session, client, scope_rx, monitor_rx))
     }
@@ -293,9 +311,9 @@ impl Session {
                         self.render(trace, progress);
                     }
                     render_res = render_receiver.recv().fuse() => {
-                        let (new_rendered, for_ui, trace) = render_res
+                        let (new_rendered, for_ui, trace, render_option) = render_res
                             .expect("render service channel closed while session is alive");
-                        *rendered = Some(new_rendered.clone());
+                        *rendered = Some((new_rendered.clone(), render_option));
                         *last_rendered = Some(for_ui.clone());
                         if let Err(e) = monitor_tx.force_send((for_ui, trace)) {
                             warn!("Failed to send monitor frame to UI: {e:#}");
@@ -316,7 +334,7 @@ impl Session {
                                 trace
                             }
                         };
-                        scope_service.submit((new_rendered, *width, *height, trace));
+                        scope_service.submit((new_rendered, *width, *height, render_option, trace));
                     }
                     scope_res = scope_receiver.recv().fuse() => {
                         let (scope_graph, trace) = scope_res
@@ -364,14 +382,22 @@ impl Session {
                 ));
             }
             Command::UpdateDecodeOptions { options, mut trace } => {
+                trace.mark("Queue in Session channel");
                 if options == self.decode_options {
                     return;
                 }
                 self.decode_options = options;
-                trace.mark("Queue in Session channel");
                 trace.set_param("decode", format!("{:?}", self.decode_options));
                 self.decode_service
                     .submit((self.media.clone(), self.decode_options, trace));
+            }
+            Command::UpdateRenderOption { new, mut trace } => {
+                trace.mark("Queue in Session channel");
+                if new == self.render_option {
+                    return;
+                }
+                self.render_option = new;
+                self.render(trace, None);
             }
             Command::ReloadMedia {
                 media: new_media,
@@ -397,12 +423,17 @@ impl Session {
                 self.scope_size = Some((new_width, new_height));
                 // Wait for the rendered to be finished; the scope render will be re-triggered
                 // once it is available.
-                let Some(rendered) = &self.rendered else {
+                let Some((rendered, render_option)) = &self.rendered else {
                     self.pending_scope_trace = Some(trace);
                     return;
                 };
-                self.scope_service
-                    .submit((rendered.clone(), new_width, new_height, trace));
+                self.scope_service.submit((
+                    rendered.clone(),
+                    new_width,
+                    new_height,
+                    *render_option,
+                    trace,
+                ));
             }
         }
     }
@@ -413,17 +444,36 @@ impl Session {
         let Some(source) = &self.source else {
             return;
         };
-        // TODO: Determine whether enable optimize by outer context
-        match self.workflow.compile(true) {
-            Ok(render_list) => {
-                trace.mark("Compile workflow");
-                self.render_service
-                    .submit((render_list, source.clone(), trace, progress));
+        let render_list = if self.render_option.bypass {
+            // Bypassing grading renders the unmodified workflow input straight
+            // through, so an unfinished or invalid workflow cannot block it.
+            trace.mark("Bypass workflow");
+            RenderList {
+                slot_count: 1,
+                ops: Vec::new(),
+                input: Slot::new(0),
+                output: Slot::new(0),
             }
-            Err(e) => {
-                warn!("Compile error: {e}, stop render it")
+        } else {
+            // TODO: Determine whether enable optimize by outer context
+            match self.workflow.compile(true) {
+                Ok(render_list) => {
+                    trace.mark("Compile workflow");
+                    render_list
+                }
+                Err(e) => {
+                    warn!("Compile error: {e}, stop render it");
+                    return;
+                }
             }
-        }
+        };
+        self.render_service.submit((
+            render_list,
+            self.render_option,
+            source.clone(),
+            trace,
+            progress,
+        ));
     }
 
     fn snapshot(&self) -> SessionSnapshot {
@@ -431,6 +481,7 @@ impl Session {
             transform: self.transform,
             decode: self.decode_options,
             workflow: self.workflow.snapshot(),
+            render_option: self.render_option,
         }
     }
 
@@ -478,6 +529,7 @@ pub struct SessionClient {
     transform: MediaTransform,
     /// A copy of the RAW decode options, kept in sync with Session.
     decode_options: Option<RawDecodeOptions>,
+    render_option: RenderOption,
 }
 
 impl SessionClient {
@@ -529,6 +581,22 @@ impl SessionClient {
         if !self.send(Command::ReloadMedia { media, trace }) {
             anyhow::bail!("Failed to reload media, because the Session has quit");
         }
+        Ok(())
+    }
+
+    pub fn update_render_option(
+        &mut self,
+        new: RenderOption,
+        mut trace: TraceEvent,
+    ) -> anyhow::Result<()> {
+        if new == self.render_option {
+            return Ok(());
+        };
+        trace.mark("Verify render option");
+        if !self.send(Command::UpdateRenderOption { new, trace }) {
+            anyhow::bail!("Failed to update render option, because the Session has quit");
+        }
+        self.render_option = new;
         Ok(())
     }
 
@@ -593,6 +661,10 @@ enum Command {
     },
     UpdateDecodeOptions {
         options: Option<RawDecodeOptions>,
+        trace: TraceEvent,
+    },
+    UpdateRenderOption {
+        new: RenderOption,
         trace: TraceEvent,
     },
     /// The media on disk has changed, reload it

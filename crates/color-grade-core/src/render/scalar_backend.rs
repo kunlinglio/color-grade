@@ -7,7 +7,7 @@ use super::cpu_kernel::{self, CPUFrame};
 use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
-use super::{BackendFrame, MediaTransform, RenderedFrame};
+use super::{BackendFrame, MediaTransform, OutputColorSpace, RenderOption, RenderedFrame};
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
@@ -213,6 +213,7 @@ impl RenderBackend for ScalarBackend {
     fn handle_render(
         &self,
         list: RenderList,
+        render_option: RenderOption,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
@@ -227,17 +228,24 @@ impl RenderBackend for ScalarBackend {
             progress.begin(OpenStage::Rendering, 3);
         }
 
+        detail.mark("Execute");
         let mut buffer = self
             .execute(list, &source)
             .unwrap_or_else(|err| panic!("scalar backend failed to render: {err:#}"));
-        detail.mark("Execute");
         if let Some(progress) = progress {
             progress.tick();
         }
 
-        let output_trans = self.color_pipe.get_output();
-        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
         detail.mark("Output");
+        match render_option.output_color_space {
+            OutputColorSpace::ACEScct => {
+                // pass output transform
+            }
+            OutputColorSpace::DisplayP3 => {
+                let output_trans = self.color_pipe.get_output();
+                CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
+            }
+        }
         if let Some(progress) = progress {
             progress.tick();
         }
@@ -259,17 +267,30 @@ impl RenderBackend for ScalarBackend {
         from: BackendFrame,
         width: usize,
         height: usize,
+        option: RenderOption,
     ) -> (ScopeGraph, TraceEvent) {
+        let color_space = option.output_color_space;
         let mut detail = TraceEvent::new("Scope graphs");
         detail.set_param("backend", "scalar");
         detail.set_param("width", width);
         detail.set_param("height", height);
         let frame = from.downcast::<cpu_kernel::CPUFrame>();
-        let waveform = Arc::new(cpu_kernel::waveform(frame.as_ref(), width, height));
+        let waveform = Arc::new(cpu_kernel::waveform(
+            frame.as_ref(),
+            width,
+            height,
+            color_space,
+        ));
         detail.mark("Waveform");
-        let vectorscope = Arc::new(cpu_kernel::vectorscope(frame.as_ref(), width, height));
+        let vectorscope = Arc::new(cpu_kernel::vectorscope(
+            frame.as_ref(),
+            width,
+            height,
+            color_space,
+        ));
         detail.mark("Vectorscope");
-        let (y_histogram, rgb_histogram) = cpu_kernel::histogram(frame.as_ref(), width, height);
+        let (y_histogram, rgb_histogram) =
+            cpu_kernel::histogram(frame.as_ref(), width, height, color_space);
         detail.mark("Histogram");
         (
             ScopeGraph {

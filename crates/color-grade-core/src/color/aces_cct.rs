@@ -50,14 +50,35 @@ const AP1_TO_XYZ: linalg::Mat3 =
     cie::rgb_to_xyz(AP1_RED_XY, AP1_GREEN_XY, AP1_BLUE_XY, ACES_WHITE_XY);
 const XYZ_TO_AP1: linalg::Mat3 = linalg::inverse3(AP1_TO_XYZ);
 
+const LUMA: [f32; 3] = [
+    AP1_TO_XYZ[1][0] as f32,
+    AP1_TO_XYZ[1][1] as f32,
+    AP1_TO_XYZ[1][2] as f32,
+];
+
 #[inline(always)]
 pub(crate) fn luma(r: f32, g: f32, b: f32) -> f32 {
-    const LUMA: [f32; 3] = [
-        AP1_TO_XYZ[1][0] as f32,
-        AP1_TO_XYZ[1][1] as f32,
-        AP1_TO_XYZ[1][2] as f32,
-    ];
     LUMA[0] * r + LUMA[1] * g + LUMA[2] * b
+}
+
+/// Non-constant luminance YCbCr. ITU-R BT.709.
+const CB_SCALE: f32 = 2.0 * (1.0 - LUMA[2]);
+const CR_SCALE: f32 = 2.0 * (1.0 - LUMA[0]);
+
+#[inline(always)]
+pub(crate) fn to_cb_cr(r: f32, g: f32, b: f32) -> (f32, f32) {
+    let y = luma(r, g, b);
+    let cb = (b - y) / CB_SCALE;
+    let cr = (r - y) / CR_SCALE;
+    (cb, cr)
+}
+
+#[inline(always)]
+pub(crate) fn from_cb_cr(y: f32, cb: f32, cr: f32) -> (f32, f32, f32) {
+    let r = y + cr * CR_SCALE;
+    let b = y + cb * CB_SCALE;
+    let g = (y - LUMA[0] * r - LUMA[2] * b) / LUMA[1];
+    (r, g, b)
 }
 
 pub(crate) const fn cct_from_stops(stops: f32) -> f32 {
@@ -67,8 +88,7 @@ pub(crate) const fn cct_from_stops(stops: f32) -> f32 {
 /// ACES white point D60 in XYZ, Y = 1.
 const ACES_WHITE_XYZ: [f64; 3] = cie::xy_to_xyz(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
 /// (cct, duv)
-pub const ACES_WHITE_POINT: (f64, f64) =
-    cie::xy_to_white_point(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
+pub const ACES_WHITE_POINT: (f64, f64) = cie::xy_to_white_point(ACES_WHITE_XY.0, ACES_WHITE_XY.1);
 
 /// Compile a white balance matrix in linear AP1.
 #[inline(always)]

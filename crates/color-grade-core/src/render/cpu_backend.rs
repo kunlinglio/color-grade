@@ -10,7 +10,8 @@ use rayon::prelude::*;
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{
-    BackendFrame, MediaTransform, Op, RenderBackend, RenderList, RenderedFrame, ScopeGraph,
+    BackendFrame, MediaTransform, Op, OutputColorSpace, RenderBackend, RenderList, RenderOption,
+    RenderedFrame, ScopeGraph,
 };
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
@@ -52,6 +53,7 @@ impl CPUBackend {
         pixel_offset: usize,
         detail: &mut TraceEvent,
         output_trans: &StaticCPUProcessor,
+        render_option: &RenderOption,
     ) -> anyhow::Result<()> {
         let tile_len = from.len();
         let RenderList {
@@ -129,7 +131,14 @@ impl CPUBackend {
 
         // Take output
         let output = &mut slots[output.id() as usize];
-        CPUColorPipeline::apply(output, output_trans);
+        match render_option.output_color_space {
+            OutputColorSpace::ACEScct => {
+                // pass
+            }
+            OutputColorSpace::DisplayP3 => {
+                CPUColorPipeline::apply(output, output_trans);
+            }
+        }
         detail.mark("Output");
 
         cpu_frame.copy_from_slice(output);
@@ -225,6 +234,7 @@ impl RenderBackend for CPUBackend {
     fn handle_render(
         &self,
         list: RenderList,
+        render_option: RenderOption,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
@@ -272,6 +282,7 @@ impl RenderBackend for CPUBackend {
                         pixel_offset,
                         &mut detail,
                         &output_trans,
+                        &render_option,
                     )
                     .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
                     .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
@@ -297,8 +308,10 @@ impl RenderBackend for CPUBackend {
         from: BackendFrame,
         width: usize,
         height: usize,
+        option: RenderOption,
     ) -> (ScopeGraph, TraceEvent) {
         let frame = from.downcast::<CPUFrame>();
+        let color_space = option.output_color_space;
         let spawn_at = Instant::now();
         let (
             ((waveform, waveform_event), (vectorscope, vectorscope_event)),
@@ -311,7 +324,8 @@ impl RenderBackend for CPUBackend {
                             let mut event = TraceEvent::begin_at("Scope task", spawn_at);
                             event.set_param("task", "Waveform");
                             event.mark("Pool wait");
-                            let waveform = cpu_kernel::waveform(frame.as_ref(), width, height);
+                            let waveform =
+                                cpu_kernel::waveform(frame.as_ref(), width, height, color_space);
                             event.mark("Draw");
                             (waveform, event)
                         },
@@ -320,7 +334,7 @@ impl RenderBackend for CPUBackend {
                             event.set_param("task", "Vectorscope");
                             event.mark("Pool wait");
                             let vectorscope =
-                                cpu_kernel::vectorscope(frame.as_ref(), width, height);
+                                cpu_kernel::vectorscope(frame.as_ref(), width, height, color_space);
                             event.mark("Draw");
                             (vectorscope, event)
                         },
@@ -330,7 +344,8 @@ impl RenderBackend for CPUBackend {
                     let mut event = TraceEvent::begin_at("Scope task", spawn_at);
                     event.set_param("task", "Histogram");
                     event.mark("Pool wait");
-                    let histograms = cpu_kernel::histogram(frame.as_ref(), width, height);
+                    let histograms =
+                        cpu_kernel::histogram(frame.as_ref(), width, height, color_space);
                     event.mark("Draw");
                     (histograms, event)
                 },
