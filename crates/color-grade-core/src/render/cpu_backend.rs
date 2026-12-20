@@ -238,6 +238,7 @@ impl RenderBackend for CPUBackend {
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
+        let mut render = TraceEvent::new("Render detail");
         list.verify().expect("invalid render list");
         let source = source.downcast::<CPUFrame>();
 
@@ -251,8 +252,16 @@ impl RenderBackend for CPUBackend {
         }
         let output_trans = self.color_pipe.get_output();
         let threads = self.thread_pool.current_num_threads();
+        render.set_param("backend", "cpu");
+        render.set_param("tile_count", tile_count);
+        render.set_param("threads", threads);
+        render.set_param("image_w", width);
+        render.set_param("image_h", height);
+        render.mark("Setup");
         let mut cpu_frame = CPUFrame::new(width, height);
+        render.mark("Alloc cpu frame");
         let mut rendered_frame = RenderedFrame::new(width, height);
+        render.mark("Alloc rendered frame");
         let render_begin = Instant::now();
         let critical = self.thread_pool.install(|| {
             let tile_progress = progress;
@@ -265,11 +274,6 @@ impl RenderBackend for CPUBackend {
                 .map(move |(i, ((from, cpu_frame), rendered))| {
                     let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
                     detail.set_param("index", i);
-                    detail.set_param("backend", "cpu");
-                    detail.set_param("tile_count", tile_count);
-                    detail.set_param("threads", threads);
-                    detail.set_param("image_w", width);
-                    detail.set_param("image_h", height);
                     detail.mark("Pool wait");
                     let pixel_offset = i * tile_pixels;
                     self.execute_tile(
@@ -295,10 +299,11 @@ impl RenderBackend for CPUBackend {
                 .max_by_key(|detail| detail.total())
                 .expect("render produced no tiles")
         });
+        render.mark_with_event("Tiles", critical);
         (
             BackendFrame::new(cpu_frame),
             Arc::new(rendered_frame),
-            critical,
+            render,
         )
     }
 
