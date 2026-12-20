@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -116,5 +117,183 @@ impl RenderOnce for SectionCard {
                 )
             })
             .refine_style(&self.style)
+    }
+}
+
+/// A fixed-size media card
+#[derive(IntoElement)]
+pub struct MediaCard {
+    id: ElementId,
+    size: Size<Pixels>,
+    thumbnail: Option<Arc<RenderImage>>,
+    title: Option<SharedString>,
+    subtitle: Option<SharedString>,
+    overlays: Vec<AnyElement>,
+    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    style: StyleRefinement,
+}
+
+impl MediaCard {
+    pub fn new(id: impl Into<ElementId>, size: Size<Pixels>) -> Self {
+        Self {
+            id: id.into(),
+            size,
+            thumbnail: None,
+            title: None,
+            subtitle: None,
+            overlays: Vec::new(),
+            on_click: None,
+            style: StyleRefinement::default(),
+        }
+    }
+
+    pub fn thumbnail(mut self, thumbnail: Option<Arc<RenderImage>>) -> Self {
+        self.thumbnail = thumbnail;
+        self
+    }
+
+    pub fn title(mut self, title: impl Into<SharedString>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    pub fn overlay(mut self, child: impl IntoElement) -> Self {
+        self.overlays.push(child.into_any_element());
+        self
+    }
+
+    pub fn on_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl Styled for MediaCard {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl RenderOnce for MediaCard {
+    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+        const PADDING: f32 = 6.0;
+        const THUMB_ASPECT_RATIO: f32 = 16.0 / 9.0;
+
+        let theme = get_theme(app);
+        let Self {
+            id,
+            size,
+            thumbnail,
+            title,
+            subtitle,
+            overlays,
+            on_click,
+            style,
+        } = self;
+
+        let card_w = f32::from(size.width);
+        let thumb_area_w = (card_w - PADDING * 2.0).max(0.0);
+        let thumb_area_h = thumb_area_w / THUMB_ASPECT_RATIO;
+
+        let overlays_layer = div().absolute().inset_0().children(overlays);
+        let thumb = div()
+            .relative()
+            .w(px(thumb_area_w))
+            .h(px(thumb_area_h))
+            .flex_none()
+            .overflow_hidden()
+            .child(match thumbnail {
+                Some(image) => {
+                    let image_size = image.size(0);
+                    let image_w = image_size.width.0.max(1) as f32;
+                    let image_h = image_size.height.0.max(1) as f32;
+                    let scale = (thumb_area_w / image_w)
+                        .min(thumb_area_h / image_h)
+                        .max(0.0);
+                    let draw_w = image_w * scale;
+                    let draw_h = image_h * scale;
+                    let draw_x = (thumb_area_w - draw_w) / 2.0;
+                    let draw_y = (thumb_area_h - draw_h) / 2.0;
+                    div()
+                        .absolute()
+                        .left(px(draw_x))
+                        .top(px(draw_y))
+                        .w(px(draw_w))
+                        .h(px(draw_h))
+                        .relative()
+                        .child(
+                            img(image)
+                                .size_full()
+                                .object_fit(ObjectFit::Fill)
+                                .rounded(theme.radii.small),
+                        )
+                        .child(overlays_layer)
+                        .into_any_element()
+                }
+                None => div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .bg(theme.colors.background.card)
+                    .rounded(theme.radii.small)
+                    .justify_center()
+                    .child(Icon::new(AppIcon::ImageOff).text_color(theme.colors.text.secondary))
+                    .child(overlays_layer)
+                    .into_any_element(),
+            });
+
+        let footer = div()
+            .w_full()
+            .flex_none()
+            .v_flex()
+            .gap(px(2.0))
+            .when_some(title, |footer, title| {
+                footer.child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .truncate()
+                        .text_center()
+                        .child(Text::new(title).content().line_height(relative(1.0))),
+                )
+            })
+            .when_some(subtitle, |footer, subtitle| {
+                footer.child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .truncate()
+                        .text_center()
+                        .child(Text::new(subtitle).hint()),
+                )
+            });
+
+        div()
+            .id(id)
+            .relative()
+            .w(size.width)
+            .h(size.height)
+            .flex_none()
+            .v_flex()
+            .p(px(PADDING))
+            .gap(px(6.0))
+            .rounded(theme.radii.medium)
+            .hover(|style| style.bg(theme.colors.interactive.hover))
+            .refine_style(&style)
+            .child(thumb)
+            .child(footer)
+            .when_some(on_click, |card, on_click| {
+                card.on_click(move |event, window, cx| on_click(event, window, cx))
+            })
+            .into_any_element()
     }
 }

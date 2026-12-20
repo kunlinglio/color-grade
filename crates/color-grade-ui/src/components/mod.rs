@@ -7,6 +7,9 @@ pub use button::*;
 mod card;
 pub use card::*;
 
+mod card_grid;
+pub use card_grid::*;
+
 mod checkbox;
 pub use checkbox::*;
 

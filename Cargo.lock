@@ -971,6 +971,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "chrono",
  "color-grade-core",
  "futures",
  "gpui-base",

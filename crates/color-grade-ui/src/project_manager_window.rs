@@ -11,7 +11,8 @@ use super::app::ColorGradeApp;
 use super::components::Alert;
 use crate::assets::AppIcon;
 use crate::components::{
-    Button, DialogLayer, DialogWindowExt as _, Icon, ScrollArea, Text, TitleBar,
+    Button, CardGrid, DialogLayer, DialogWindowExt as _, Icon, MediaCard, ResizeSensitive,
+    ScrollArea, Text, TitleBar,
 };
 use crate::get_theme;
 
@@ -23,6 +24,7 @@ pub struct ProjectManagerWindow {
     load_project_task: Task<()>,
 
     scroll_handle: ScrollHandle,
+    grid_width: Pixels,
 }
 
 enum ProjectManagerWindowState {
@@ -53,6 +55,7 @@ impl ProjectManagerWindow {
             state: ProjectManagerWindowState::Loading { items: Vec::new() },
             load_project_task,
             scroll_handle: ScrollHandle::new(),
+            grid_width: px(0.),
         }
     }
 
@@ -296,13 +299,47 @@ impl Render for ProjectManagerWindow {
                                 .track_scroll(&self.scroll_handle)
                                 .overflow_y_scroll()
                                 .child(
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .items_start()
-                                        .flex_none()
-                                        .gap_3()
-                                        .children(items.iter().map(|item| project_card(item, cx))),
+                                    ResizeSensitive::new()
+                                        .w_full()
+                                        .on_resize({
+                                            let this = cx.weak_entity();
+                                            move |bounds, _window, app| {
+                                                let width = bounds.size.width;
+                                                log_if_err!(
+                                                    this.update(app, |this, cx| {
+                                                        if this.grid_width != width {
+                                                            this.grid_width = width;
+                                                            cx.notify();
+                                                        }
+                                                    })
+                                                    .context("Failed to update project grid width")
+                                                );
+                                            }
+                                        })
+                                        .child({
+                                            const PROJECT_CARD_SIZE: Size<Pixels> = Size {
+                                                width: px(180.),
+                                                height: px(140.),
+                                            };
+                                            CardGrid::new()
+                                                .width(self.grid_width)
+                                                .card_size(PROJECT_CARD_SIZE)
+                                                .min_gap(px(12.))
+                                                .children(items.iter().map(|item| {
+                                                    MediaCard::new(
+                                                        SharedString::from(format!(
+                                                            "project-{}",
+                                                            item.entry.uuid
+                                                        )),
+                                                        PROJECT_CARD_SIZE,
+                                                    )
+                                                    .thumbnail(item.cover.clone())
+                                                    .title(item.entry.name.clone())
+                                                    .subtitle(format_last_opened(
+                                                        item.entry.opened_at,
+                                                    ))
+                                                }))
+                                        }),
                                 ),
                         ),
                 ),
@@ -311,47 +348,12 @@ impl Render for ProjectManagerWindow {
     }
 }
 
-fn project_card(item: &ProjectItem, cx: &mut Context<ProjectManagerWindow>) -> AnyElement {
-    let theme = get_theme(cx);
-    let entry = &item.entry;
-    div()
-        .id(SharedString::from(format!("project-{}", entry.uuid)))
-        .w(px(160.))
-        .h(px(120.))
-        .flex_none()
-        .v_flex()
-        .gap_1p5()
-        .p_1p5()
-        .rounded(theme.radii.medium)
-        .hover(|s| s.bg(theme.colors.interactive.hover))
-        .child(
-            // thumbnail
-            div()
-                .w_full()
-                .h(px(90.))
-                .flex_none()
-                .rounded(theme.radii.small)
-                .bg(theme.colors.background.card)
-                .overflow_hidden()
-                .flex()
-                .items_center()
-                .justify_center()
-                .map(|slot| match item.cover.clone() {
-                    Some(image) => {
-                        slot.child(img(image).size_full().object_fit(ObjectFit::Contain))
-                    }
-                    None => slot.child(
-                        Icon::new(AppIcon::ImageOff).text_color(theme.colors.text.secondary),
-                    ),
-                }),
-        )
-        .child(
-            div()
-                .w_full()
-                .h(px(24.))
-                .flex_none()
-                .truncate()
-                .child(Text::new(entry.name.clone()).content()),
-        )
-        .into_any_element()
+fn format_last_opened(timestamp_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(timestamp_ms)
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
+        })
+        .unwrap_or_else(|| "Last opened unknown".to_owned())
 }
