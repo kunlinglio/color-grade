@@ -5,6 +5,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt;
 
+use crate::components::Tooltip;
 use crate::{Theme, get_theme};
 
 #[derive(IntoElement)]
@@ -15,6 +16,7 @@ pub struct Button {
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     preset: Option<ButtonPreset>,
     allow_propagation: bool,
+    tooltip: Option<Tooltip>,
 }
 
 enum ButtonPreset {
@@ -55,7 +57,12 @@ impl Button {
             on_click: None,
             preset: None,
             allow_propagation: false,
+            tooltip: None,
         }
+    }
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(Tooltip::new(text));
+        self
     }
     pub fn allow_propagation(mut self) -> Self {
         self.allow_propagation = true;
@@ -96,6 +103,7 @@ impl RenderOnce for Button {
         let theme = get_theme(app);
         let on_click = self.on_click.clone();
         let allow_propagation = self.allow_propagation;
+        let tooltip = self.tooltip;
         gpui_base::Button::new(self.id)
             .text_size(theme.typography.content)
             .rounded(theme.radii.medium)
@@ -120,6 +128,12 @@ impl RenderOnce for Button {
                 Some(preset) => preset.apply(button, &theme),
             })
             .refine_style(&self.style)
+            .map(|button| match tooltip {
+                Some(tooltip) => {
+                    button.tooltip(move |window, cx| tooltip.clone().build(window, cx))
+                }
+                None => button,
+            })
     }
 }
 

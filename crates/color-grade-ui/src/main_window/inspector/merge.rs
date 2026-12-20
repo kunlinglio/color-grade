@@ -76,6 +76,7 @@ impl MergeMode {
         let blend_mode = cx.new(|cx| {
             let mut button = PopupButton::new("merge-blend-mode")
                 .min_width(px(135.))
+                .tooltip("Blend mode")
                 .on_select_changed(move |new, window, app| {
                     log_if_err!(
                         this.update(app, |this, cx| {

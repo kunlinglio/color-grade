@@ -36,3 +36,6 @@ pub use dialog::*;
 
 mod scroll_area;
 pub use scroll_area::*;
+
+mod tooltip;
+pub use tooltip::*;

@@ -26,7 +26,8 @@ use crate::assets::AppIcon;
 use super::app::ColorGradeApp;
 use super::components::{
     Alert, Button, DialogLayer, DialogWindowExt as _, Dot, Icon, ProgressBar, ProgressFactory,
-    Text, TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
+    Text, TitleBar, TooltipExt as _, h_floating_resizable, resizable_panel, v_floating_resizable,
+    v_resizable,
 };
 use super::main_window::editor::Editor;
 use super::{SettingsWindow, Theme, get_theme};
@@ -319,6 +320,7 @@ impl Render for MainWindow {
                     .items_center()
                     .child(
                         div()
+                            .id("project-title")
                             .relative()
                             .flex()
                             .child(
@@ -326,7 +328,9 @@ impl Render for MainWindow {
                                     .content()
                                     .line_height(relative(1.0)),
                             )
-                            .when(self.dirty, |el| el.child(Dot::new())),
+                            .when(self.dirty, |el| {
+                                el.child(Dot::new()).tooltip_text("Unsaved changes")
+                            }),
                     )
                     .child(Text::new(self.path.to_string_lossy()).hint()),
             )
@@ -334,6 +338,7 @@ impl Render for MainWindow {
                 div().flex().child(
                     // Settings button
                     Button::new("open-settings")
+                        .tooltip("Settings")
                         .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
                         .on_click(|_event, _window, cx| {
                             SettingsWindow::open(cx);

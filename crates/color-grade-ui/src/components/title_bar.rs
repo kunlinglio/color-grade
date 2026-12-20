@@ -3,7 +3,7 @@ use gpui_base::InteractiveElementExt as _;
 use gpui_base::StyledExt;
 
 use crate::assets::AppIcon;
-use crate::components::Icon;
+use crate::components::{Icon, TooltipExt};
 use crate::get_theme;
 
 const MACOS_LEFT_PADDING: Pixels = px(80.);
@@ -226,6 +226,15 @@ impl ControlIcon {
     fn is_close(&self) -> bool {
         matches!(self, Self::Close)
     }
+
+    fn tooltip(&self) -> &'static str {
+        match self {
+            Self::Minimize => "Minimize",
+            Self::Restore => "Restore",
+            Self::Maximize => "Maximize",
+            Self::Close => "Close",
+        }
+    }
 }
 
 impl RenderOnce for ControlIcon {
@@ -258,6 +267,7 @@ impl RenderOnce for ControlIcon {
             .justify_center()
             .text_color(theme.colors.text.primary)
             .window_control_area(self.window_control_area())
+            .tooltip_text(self.tooltip())
             .hover(move |style| style.bg(hover_bg).text_color(hover_fg))
             .active(move |style| style.bg(active_bg).text_color(hover_fg))
             .child(Icon::new(self.icon()))

@@ -14,6 +14,10 @@ pub trait SelectOption: Copy + PartialEq + IntoEnumIterator + 'static {
     /// The stable id of this option.
     fn id(self) -> &'static str;
     fn display(self, app: &App) -> impl IntoElement;
+    /// Text of the unified tooltip shown while hovering this option, if any.
+    fn tooltip(self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A horizontal row of buttons where exactly one option is selected.
@@ -100,6 +104,10 @@ impl<T: SelectOption> RenderOnce for HorizontalSelect<T> {
                                     button.normal()
                                 }
                             })
+                            .map(|button| match value.tooltip() {
+                                Some(text) => button.tooltip(text),
+                                None => button,
+                            })
                             .when(
                                 dot_if.as_ref().is_some_and(|dot_if| dot_if(value)),
                                 |button| button.child(Dot::new()),
@@ -176,6 +184,10 @@ impl<T: SelectOption> RenderOnce for VerticalSelect<T> {
                             button.normal()
                         }
                     })
+                    .map(|button| match value.tooltip() {
+                        Some(text) => button.tooltip(text),
+                        None => button,
+                    })
                     .on_click(move |_event, window, app| {
                         if let Some(cb) = on_select.as_ref() {
                             cb(value, window, app)
@@ -199,6 +211,7 @@ pub struct PopupButton<T: SelectOption> {
     trigger_height: Option<Pixels>,
     trigger_bg: Option<Hsla>,
     icon: Option<AppIcon>,
+    tooltip: Option<SharedString>,
 }
 
 impl<T: SelectOption> PopupButton<T> {
@@ -215,7 +228,13 @@ impl<T: SelectOption> PopupButton<T> {
             trigger_height: None,
             trigger_bg: None,
             icon: None,
+            tooltip: None,
         }
+    }
+
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
     }
 
     pub fn min_width(mut self, width: Pixels) -> Self {
@@ -287,6 +306,7 @@ impl<T: SelectOption> Render for PopupButton<T> {
         let trigger_height = self.trigger_height;
         let icon = self.icon.clone();
         let trigger_bg = self.trigger_bg.clone();
+        let tooltip = self.tooltip.clone();
 
         Popover::new(("popup-button", cx.entity_id()))
             .anchor(Anchor::TopLeft)
@@ -342,6 +362,10 @@ impl<T: SelectOption> Render for PopupButton<T> {
                                 .unwrap_or_else(|| div().into_any_element()),
                         ),
                     )
+                    .map(move |button| match tooltip.clone() {
+                        Some(text) => button.tooltip(text),
+                        None => button,
+                    })
                     .into_any_element()
             })
             .content(move |_popover, _window, cx| {

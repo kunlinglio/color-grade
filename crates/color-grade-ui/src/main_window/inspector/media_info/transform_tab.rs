@@ -53,6 +53,7 @@ impl TransformTab {
             cx.new(move |cx| {
                 let mut button = PopupButton::new("transform-rotation")
                     .min_width(px(72.))
+                    .tooltip("Rotation")
                     .on_select_changed(move |rotation, window, app| {
                         log_if_err!(this.update(app, |this, cx| {
                             let mut t = current.get();

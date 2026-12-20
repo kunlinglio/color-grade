@@ -429,6 +429,7 @@ impl Render for NodeCard {
                                 .size(px(16.))
                                 .p_0()
                                 .rounded_full()
+                                .tooltip("Add serial node")
                                 .child(Icon::new(AppIcon::Plus).size(px(12.)))
                                 .on_click(cx.listener(|this, _event, _window, cx| {
                                     this.add_serial_node(cx);
@@ -463,6 +464,7 @@ impl Render for NodeCard {
                                     .size(px(16.))
                                     .p_0()
                                     .rounded_full()
+                                    .tooltip("Add parallel node")
                                     .child(Icon::new(AppIcon::Plus).size(px(12.)))
                                     .on_click(cx.listener(|this, _event, _window, cx| {
                                         this.add_parallel_node(cx);

@@ -39,6 +39,15 @@ impl SelectOption for ChosenScope {
             Self::Waveform => Icon::new(AppIcon::ZodiacAquarius),
         }
     }
+
+    fn tooltip(self) -> Option<&'static str> {
+        Some(match self {
+            Self::BrightnessHistogram => "Brightness histogram",
+            Self::RGBHistogram => "RGB histogram",
+            Self::Vectorscope => "Vectorscope",
+            Self::Waveform => "Waveform",
+        })
+    }
 }
 
 pub struct Scopes {

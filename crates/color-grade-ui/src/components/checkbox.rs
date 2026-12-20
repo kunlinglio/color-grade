@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::components::Icon;
+use crate::components::{Icon, Tooltip};
 use gpui::IntoElement;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -15,6 +15,7 @@ pub struct CheckBox {
     selected: bool,
     style: StyleRefinement,
     on_change: Option<Rc<dyn Fn(bool, &mut Window, &mut App)>>,
+    tooltip: Option<Tooltip>,
 }
 
 impl CheckBox {
@@ -24,10 +25,15 @@ impl CheckBox {
             selected: false,
             style: StyleRefinement::default(),
             on_change: None,
+            tooltip: None,
         }
     }
     pub fn select(mut self) -> Self {
         self.selected = true;
+        self
+    }
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(Tooltip::new(text));
         self
     }
     pub fn on_change(mut self, callback: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
@@ -47,6 +53,7 @@ impl RenderOnce for CheckBox {
         let theme = get_theme(app);
         let checked = self.selected;
         let on_change = self.on_change.clone();
+        let tooltip = self.tooltip;
 
         gpui_base::Checkbox::new(self.id)
             .checked(checked)
@@ -99,5 +106,11 @@ impl RenderOnce for CheckBox {
                     )),
             )
             .refine_style(&self.style)
+            .map(|checkbox| match tooltip {
+                Some(tooltip) => {
+                    checkbox.tooltip(move |window, cx| tooltip.clone().build(window, cx))
+                }
+                None => checkbox,
+            })
     }
 }

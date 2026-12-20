@@ -113,6 +113,7 @@ impl Monitor {
                 .min_width(px(106.))
                 .height(px(26.))
                 .bg(theme.colors.background.surface)
+                .tooltip("Output color space")
                 .on_select_changed(move |space: OutputSpaceOption, _window, app| {
                     log_if_err!(
                         this.update(app, |monitor, cx| {
@@ -478,6 +479,11 @@ impl Render for Monitor {
                                                     .normal()
                                                     .p_1()
                                                     .bg(theme.colors.background.surface)
+                                                    .tooltip(if render_option.bypass {
+                                                        "Enable grading"
+                                                    } else {
+                                                        "Bypass grading"
+                                                    })
                                                     .on_click({
                                                         let editor = editor.clone();
                                                         let this = this.clone();
@@ -586,6 +592,7 @@ impl Render for Monitor {
                                             .normal()
                                             .p_1()
                                             .bg(theme.colors.background.surface)
+                                            .tooltip("Fit to screen")
                                             .on_click({
                                                 let this = this.clone();
                                                 move |_evt, _window, app| {

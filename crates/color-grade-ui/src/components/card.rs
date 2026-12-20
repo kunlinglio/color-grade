@@ -77,6 +77,7 @@ impl RenderOnce for SectionCard {
 
         let toggle = CheckBox::new((id.clone(), "expanded"))
             .when(selected, |checkbox| checkbox.select())
+            .tooltip(if selected { "Enable" } else { "Disable" })
             .on_change(move |value, window, app| {
                 if let Some(cb) = on_selected_change.as_ref() {
                     cb(value, window, app);

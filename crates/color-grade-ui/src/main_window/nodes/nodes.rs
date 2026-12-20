@@ -456,6 +456,7 @@ impl Render for Nodes {
                         Button::new("add-generator")
                             .normal()
                             .p_1()
+                            .tooltip("Add generator node")
                             .child(Icon::new(AppIcon::Plus))
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.add_generator(cx);

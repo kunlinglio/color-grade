@@ -218,6 +218,7 @@ impl Render for ProjectManagerWindow {
                             .normal()
                             .p_1()
                             .gap_1()
+                            .tooltip("Open project")
                             .child(Icon::new(AppIcon::FolderOpen))
                             .on_click(cx.listener(|this, _event, window, cx| {
                                 this.open_project(window, cx);
@@ -227,6 +228,7 @@ impl Render for ProjectManagerWindow {
                         Button::new("refresh-project-manager")
                             .normal()
                             .p_1()
+                            .tooltip("Refresh")
                             .child(Icon::new(AppIcon::RefreshCcw).when(
                                 matches!(self.state, ProjectManagerWindowState::Loading { .. }),
                                 |icon| icon.spinning("refreshing-project-manager"),
@@ -257,6 +259,7 @@ impl Render for ProjectManagerWindow {
                             .normal()
                             .p_1()
                             .ml_auto()
+                            .tooltip("Settings")
                             .child(
                                 Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
                             )

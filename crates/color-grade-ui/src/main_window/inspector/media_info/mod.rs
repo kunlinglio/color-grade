@@ -43,6 +43,14 @@ impl SelectOption for TabTag {
             Self::Raw => Icon::new(AppIcon::Opacity).size(size),
         }
     }
+
+    fn tooltip(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Info => "Media info",
+            Self::Transform => "Transform",
+            Self::Raw => "RAW",
+        })
+    }
 }
 
 pub(super) struct MediaPanel {

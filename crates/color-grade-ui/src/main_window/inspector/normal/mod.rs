@@ -54,6 +54,15 @@ impl SelectOption for TabTag {
             Self::Vfx => Icon::new(AppIcon::Sparkles),
         }
     }
+
+    fn tooltip(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Basic => "Basic",
+            Self::Wheels => "Color wheels",
+            Self::Curves => "Curves",
+            Self::Vfx => "VFX",
+        })
+    }
 }
 
 pub(super) struct NormalPanel {

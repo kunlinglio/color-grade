@@ -158,6 +158,7 @@ impl Library {
         let sort_popup = cx.new(|cx| {
             let mut button = PopupButton::new("library-sort-by")
                 .override_icon(AppIcon::ArrowDownUp)
+                .tooltip("Sort by")
                 .on_select_changed(move |sort_by, _window, app| {
                     log_if_err!(this.update(app, |this, cx| {
                         this.change_sort_by(sort_by);
