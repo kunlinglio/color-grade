@@ -207,7 +207,8 @@ impl Render for ProjectManagerWindow {
                     .child(Text::new("Color Grade Project Manager").title())
                     .child(
                         Button::new("load_project")
-                            .primary()
+                            .normal()
+                            .p_1()
                             .gap_1()
                             .child(Icon::new(AppIcon::FolderOpen))
                             .on_click(cx.listener(|this, _event, window, cx| {
@@ -216,9 +217,11 @@ impl Render for ProjectManagerWindow {
                     )
                     .child(
                         Button::new("refresh-project-manager")
+                            .normal()
+                            .p_1()
                             .child(Icon::new(AppIcon::RefreshCcw).when(
                                 matches!(self.state, ProjectManagerWindowState::Loading { .. }),
-                                |icon| icon.spinning(),
+                                |icon| icon.spinning("refreshing-project-manager"),
                             ))
                             .on_click(move |_event, _window, cx| {
                                 log_if_err!(
@@ -243,6 +246,8 @@ impl Render for ProjectManagerWindow {
                     )
                     .child(
                         Button::new("open-settings")
+                            .normal()
+                            .p_1()
                             .ml_auto()
                             .child(
                                 Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),

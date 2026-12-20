@@ -88,7 +88,9 @@ pub struct Icon {
     icon: AppIcon,
     style: StyleRefinement,
     text_color: Option<Hsla>,
-    spinning: bool,
+    /// None -> no spinning
+    /// Some(id) -> spinning
+    spinning: Option<ElementId>,
 }
 
 impl Icon {
@@ -97,7 +99,7 @@ impl Icon {
             icon,
             style: StyleRefinement::default(),
             text_color: None,
-            spinning: false,
+            spinning: None,
         }
     }
 
@@ -106,8 +108,8 @@ impl Icon {
         self
     }
 
-    pub fn spinning(mut self) -> Self {
-        self.spinning = true;
+    pub fn spinning(mut self, id: impl Into<ElementId>) -> Self {
+        self.spinning = Some(id.into());
         self
     }
 }
@@ -123,17 +125,17 @@ impl RenderOnce for Icon {
         let theme = get_theme(app);
         let text_color = self.text_color.unwrap_or(window.text_style().color);
 
-        if self.spinning {
+        if let Some(id) = self.spinning {
             svg()
                 .path(self.icon.asset_path())
                 .size(theme.typography.content)
                 .refine_style(&self.style)
                 .text_color(text_color)
                 .with_animation(
-                    Uuid::new_v4(),
-                    Animation::new(Duration::from_secs_f64(0.8)).repeat(),
+                    id,
+                    Animation::new(Duration::from_secs_f64(1.2)).repeat(),
                     |icon, delta| {
-                        icon.with_transformation(Transformation::rotate(percentage(delta)))
+                        icon.with_transformation(Transformation::rotate(percentage(1.0 - delta)))
                     },
                 )
                 .into_any_element()
