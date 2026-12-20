@@ -1,15 +1,19 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context as _;
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
+use color_grade_core::diagnostics::TraceEvent;
+use color_grade_core::render::{OutputColorSpace, RenderedFrame};
+use color_grade_core::settings::{Backend, SettingsStore};
+
 use crate::assets::AppIcon;
 use crate::components::{Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Text};
 use crate::get_theme;
-use color_grade_core::diagnostics::TraceEvent;
-use color_grade_core::render::{OutputColorSpace, RenderedFrame};
 
 use super::editor::Editor;
 
@@ -59,6 +63,7 @@ pub struct Monitor {
     viewport: Option<Bounds<Pixels>>,
     state: MonitorState,
     output_space_popup: Entity<PopupButton<OutputSpaceOption>>,
+    backend: Backend,
 }
 
 enum MonitorState {
@@ -78,6 +83,8 @@ enum FrameState {
     Ready {
         frame: Arc<RenderImage>,
         frame_size: (usize, usize),
+        /// For monitor stats
+        latency: Duration,
 
         // States for moving and zooming
         /// The relative zoom to the piecutre.
@@ -94,6 +101,7 @@ impl FrameState {
         Self::Ready {
             frame,
             frame_size,
+            latency: Duration::ZERO,
             zoom: 1.0,
             pan: Point::default(),
             last_cursor: None,
@@ -140,6 +148,7 @@ impl Monitor {
             viewport: None,
             state: MonitorState::Inactive,
             output_space_popup,
+            backend: Backend::default(),
         }
     }
 
@@ -163,9 +172,11 @@ impl Monitor {
         &mut self,
         frame_rx: async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
         editor: Entity<Editor>,
+        backend: Backend,
         cx: &mut Context<Self>,
         window: &mut Window,
     ) {
+        self.backend = backend;
         let _listen_frame_task = cx.spawn(async move |this, cx| {
             // Subscribe to the render stream.
             while let Ok((frame, mut trace)) = frame_rx.recv().await {
@@ -174,6 +185,7 @@ impl Monitor {
                     this.update_in(cx, |monitor, window, cx| {
                         monitor.apply_buffer(window, frame);
                         trace.mark("Apply frame to monitor state");
+                        monitor.set_render_latency(trace.total());
                         trace.print();
                         cx.notify();
                     })
@@ -232,6 +244,16 @@ impl Monitor {
             *frame_size = size;
         } else {
             *frame_state = FrameState::ready(new_frame, size);
+        }
+    }
+
+    fn set_render_latency(&mut self, latency: Duration) {
+        if let MonitorState::Active {
+            frame_state: FrameState::Ready { latency: slot, .. },
+            ..
+        } = &mut self.state
+        {
+            *slot = latency;
         }
     }
 
@@ -330,6 +352,11 @@ impl Monitor {
 impl Render for Monitor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
+        let show_stats = *SettingsStore::get_settings().show_monitor_stats.value();
+        let backend = serde_json::to_value(self.backend)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .unwrap_or_default();
         let this = cx.weak_entity();
         div()
             .id("monitor-viewport")
@@ -416,6 +443,7 @@ impl Render for Monitor {
                             FrameState::Ready {
                                 frame,
                                 frame_size,
+                                latency,
                                 zoom,
                                 pan,
                                 ..
@@ -573,12 +601,50 @@ impl Render for Monitor {
                             .relative()
                             .size_full()
                             .child(
+                                // Main viewport
                                 div()
                                     .size_full()
                                     .v_flex()
                                     .child(deferred(top_bar))
                                     .child(viewport_area),
                             )
+                            .when(show_stats, |this| {
+                                this.child(
+                                    // Floating panel: monitor stats
+                                    div()
+                                        .absolute()
+                                        .left(px(6.))
+                                        .top(px(6.))
+                                        .p_1p5()
+                                        .rounded(theme.radii.large)
+                                        .bg(rgba(0x00000093))
+                                        .v_flex()
+                                        .gap_0p5()
+                                        .child(
+                                            Text::new("Monitor Stats").subtitle()
+                                        )
+                                        .child(
+                                            Text::new(SharedString::from(format!(
+                                                "Latency: {:.1} ms",
+                                                latency.as_secs_f64() * 1000.0
+                                            )))
+                                            .content(),
+                                        )
+                                        .child(
+                                            Text::new(SharedString::from(format!(
+                                                "Resolution: {} × {}",
+                                                frame_size.0, frame_size.1
+                                            )))
+                                            .content(),
+                                        )
+                                        .child(
+                                            Text::new(SharedString::from(format!(
+                                                "Backend: {backend}"
+                                            )))
+                                            .content(),
+                                        ),
+                                )
+                            })
                             .child(
                                 // Floating panel: Fit button
                                 div()

@@ -978,6 +978,7 @@ dependencies = [
  "gpui-fast-platform",
  "image",
  "rayon",
+ "serde_json",
  "strum",
  "uuid",
  "windows-sys 0.101.0",

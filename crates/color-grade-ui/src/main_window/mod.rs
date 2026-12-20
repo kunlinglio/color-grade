@@ -226,8 +226,12 @@ impl MainWindow {
                             main_window.inspector.update(cx, |inspector, cx| {
                                 inspector.open(editor.clone(), cx, window);
                             });
+                            let backend = main_window
+                                .runtime
+                                .settings()
+                                .resolve(|settings| &settings.backend);
                             main_window.monitor.update(cx, |monitor, cx| {
-                                monitor.open(monitor_rx, editor.clone(), cx, window);
+                                monitor.open(monitor_rx, editor.clone(), backend, cx, window);
                             });
                             main_window.scopes.update(cx, |scopes, cx| {
                                 scopes.open(scope_rx, editor.clone(), cx, window);
