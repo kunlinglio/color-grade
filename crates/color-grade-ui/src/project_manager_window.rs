@@ -1,24 +1,65 @@
+use std::sync::Arc;
+
+use anyhow::Context as _;
 use color_grade_core::diagnostics::format_error;
+use color_grade_core::project_manager::{ProjectEntry, ProjectManagerHandler};
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 
 use super::app::ColorGradeApp;
 use super::components::Alert;
 use crate::assets::AppIcon;
-use crate::components::{Button, DialogLayer, DialogWindowExt as _, Icon, Text, TitleBar};
+use crate::components::{
+    Button, DialogLayer, DialogWindowExt as _, Icon, ScrollArea, Text, TitleBar,
+};
 use crate::get_theme;
 
 use super::{MainWindow, SettingsWindow};
 
-pub struct ProjectManagerWindow {}
+pub struct ProjectManagerWindow {
+    project_manager: ProjectManagerHandler,
+    state: ProjectManagerWindowState,
+    load_project_task: Task<()>,
+
+    scroll_handle: ScrollHandle,
+}
+
+enum ProjectManagerWindowState {
+    Loading { items: Vec<ProjectItem> },
+    Loaded { items: Vec<ProjectItem> },
+}
+
+struct ProjectItem {
+    entry: ProjectEntry,
+    cover: Option<Arc<RenderImage>>,
+}
+
+impl ProjectItem {
+    fn new(mut entry: ProjectEntry) -> Self {
+        let cover = entry
+            .cover_thumb
+            .take()
+            .map(|frame| Arc::new(RenderImage::new(vec![image::Frame::new(frame.to_image())])));
+        Self { entry, cover }
+    }
+}
 
 impl ProjectManagerWindow {
-    fn new() -> Self {
-        ProjectManagerWindow {}
+    fn new(project_manager: ProjectManagerHandler, cx: &mut Context<Self>) -> Self {
+        let load_project_task = Self::load_project(cx);
+        ProjectManagerWindow {
+            project_manager,
+            state: ProjectManagerWindowState::Loading { items: Vec::new() },
+            load_project_task,
+            scroll_handle: ScrollHandle::new(),
+        }
     }
-    pub fn open(app: &mut App) {
+
+    pub fn open(app: &mut App, project_manager: ProjectManagerHandler) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
+                None,
                 gpui::Size {
                     height: 300.0.into(),
                     width: 400.0.into(),
@@ -33,13 +74,66 @@ impl ProjectManagerWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        app.open_window(options, |_window: &mut Window, app| {
-            app.new(|_cx| ProjectManagerWindow::new())
+        let open_task = app.open_window(options, |_window: &mut Window, app| {
+            app.new(|cx| ProjectManagerWindow::new(project_manager, cx))
+        });
+        app.spawn(async move |_cx| {
+            if let Err(e) = open_task.await {
+                error!("Failed to open project manager window: {e:#}");
+            }
         })
-        .expect("failed to open project manager window");
+        .detach();
     }
 
-    pub(super) fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
+    fn load_project(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async |this, cx| {
+            let Ok(rx) = this.read_with(cx, |this, _cx| this.project_manager.list_projects())
+            else {
+                warn!("failed to read project manager from project window, window may quit");
+                return;
+            };
+            while let Ok(entry) = rx.recv().await {
+                log_if_err!(
+                    this.update_in(cx, |this, window, cx| {
+                        let ProjectManagerWindowState::Loading { items } = &mut this.state else {
+                            panic!("project manager window is not in correct state")
+                        };
+                        let new_item = ProjectItem::new(entry);
+                        if let Some(slot) = items
+                            .iter_mut()
+                            .find(|item| item.entry.uuid == new_item.entry.uuid)
+                        {
+                            let old_item = std::mem::replace(slot, new_item);
+                            if let Some(old_cover) = old_item.cover {
+                                log_if_err!(window.drop_image(old_cover).context(
+                                    "failed to drop old cover thumbnail in ProjectManagerWindow"
+                                ));
+                            }
+                        } else {
+                            items.push(new_item);
+                        }
+                        cx.notify();
+                    })
+                    .context("failed to update project list on project manager window")
+                );
+            }
+            log_if_err!(
+                this.update(cx, |this, cx| {
+                    let items = match &mut this.state {
+                        ProjectManagerWindowState::Loading { items } => std::mem::take(items),
+                        ProjectManagerWindowState::Loaded { .. } => {
+                            panic!("project manager window is not in correct state")
+                        }
+                    };
+                    this.state = ProjectManagerWindowState::Loaded { items };
+                    cx.notify();
+                })
+                .context("failed to update project list on project manager window")
+            );
+        })
+    }
+
+    fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
         let _ = app.update_window(handle, move |_view, window, app| {
             window.defer(app, move |window, app| {
                 window.show_alert(app, move || {
@@ -69,16 +163,9 @@ impl ProjectManagerWindow {
                     return;
                 };
 
-                let (manager, thread_pool) = cx.update(|app| {
-                    ColorGradeApp::update_global(app, |cg_app, _| {
-                        (cg_app.project_manager_handler(), cg_app.thread_pool())
-                    })
-                });
-
-                match manager
-                    .open_project(project_path.clone(), thread_pool)
-                    .await
-                {
+                let manager =
+                    cx.read_global::<ColorGradeApp, _>(|this, _cx| this.project_manager_handler());
+                match manager.open_project(project_path.clone()).await {
                     Ok((path, title, handler, media_sub, thumb_client)) => {
                         cx.update(|app| {
                             MainWindow::open(app, handler, path, title, media_sub, thumb_client)
@@ -105,43 +192,136 @@ impl ProjectManagerWindow {
 impl Render for ProjectManagerWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
+        let this = cx.weak_entity();
+        let items = match &self.state {
+            ProjectManagerWindowState::Loaded { items } => items,
+            ProjectManagerWindowState::Loading { items } => items,
+        };
         div()
             .v_flex()
             .size_full()
             .bg(theme.colors.background.canvas)
+            // title bar
             .child(
-                TitleBar::new().child(
-                    Button::new("open-settings")
-                        .ml_auto()
-                        .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
-                        .on_click(|_event, _window, cx| {
-                            SettingsWindow::open(cx);
-                        }),
-                ),
-            )
-            .child(
-                div()
-                    .v_flex()
-                    .flex_1()
-                    .gap_2()
-                    .p_2()
-                    .child(
-                        Text::new("Open Project")
-                            .content()
-                            .text_align(TextAlign::Center),
-                    )
-                    .child(Text::new("Open a folder as a new Color Grade Project!").content())
+                TitleBar::new()
+                    .child(Text::new("Color Grade Project Manager").title())
                     .child(
                         Button::new("load_project")
                             .primary()
                             .gap_1()
                             .child(Icon::new(AppIcon::FolderOpen))
-                            .child(Text::new("Chose a folder"))
                             .on_click(cx.listener(|this, _event, window, cx| {
                                 this.open_project(window, cx);
                             })),
+                    )
+                    .child(
+                        Button::new("refresh-project-manager")
+                            .child(Icon::new(AppIcon::RefreshCcw).when(
+                                matches!(self.state, ProjectManagerWindowState::Loading { .. }),
+                                |icon| icon.spinning(),
+                            ))
+                            .on_click(move |_event, _window, cx| {
+                                log_if_err!(
+                                    this.update(cx, |this, cx| {
+                                        let items = match &mut this.state {
+                                            ProjectManagerWindowState::Loaded { items } => {
+                                                std::mem::take(items)
+                                            }
+                                            ProjectManagerWindowState::Loading { .. } => {
+                                                return;
+                                            }
+                                        };
+                                        this.state = ProjectManagerWindowState::Loading { items };
+                                        this.load_project_task = Self::load_project(cx);
+                                        cx.notify();
+                                    })
+                                    .context(
+                                        "failed to update project list on project manager window"
+                                    )
+                                );
+                            }),
+                    )
+                    .child(
+                        Button::new("open-settings")
+                            .ml_auto()
+                            .child(
+                                Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
+                            )
+                            .on_click(|_event, _window, cx| {
+                                SettingsWindow::open(cx);
+                            }),
                     ),
+            )
+            // body
+            .child(
+                div().v_flex().flex_1().min_h_0().child(
+                    ScrollArea::new(self.scroll_handle.clone())
+                        .id("project-manager-body-scroll")
+                        .size_full()
+                        .child(
+                            div()
+                                .id("project-manager-body-scroll-content")
+                                .size_full()
+                                .v_flex()
+                                .track_scroll(&self.scroll_handle)
+                                .overflow_y_scroll()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_start()
+                                        .flex_none()
+                                        .gap_3()
+                                        .children(items.iter().map(|item| project_card(item, cx))),
+                                ),
+                        ),
+                ),
             )
             .child(DialogLayer::new())
     }
+}
+
+fn project_card(item: &ProjectItem, cx: &mut Context<ProjectManagerWindow>) -> AnyElement {
+    let theme = get_theme(cx);
+    let entry = &item.entry;
+    div()
+        .id(SharedString::from(format!("project-{}", entry.uuid)))
+        .w(px(160.))
+        .h(px(120.))
+        .flex_none()
+        .v_flex()
+        .gap_1p5()
+        .p_1p5()
+        .rounded(theme.radii.medium)
+        .hover(|s| s.bg(theme.colors.interactive.hover))
+        .child(
+            // thumbnail
+            div()
+                .w_full()
+                .h(px(90.))
+                .flex_none()
+                .rounded(theme.radii.small)
+                .bg(theme.colors.background.card)
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|slot| match item.cover.clone() {
+                    Some(image) => {
+                        slot.child(img(image).size_full().object_fit(ObjectFit::Contain))
+                    }
+                    None => slot.child(
+                        Icon::new(AppIcon::ImageOff).text_color(theme.colors.text.secondary),
+                    ),
+                }),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(24.))
+                .flex_none()
+                .truncate()
+                .child(Text::new(entry.name.clone()).content()),
+        )
+        .into_any_element()
 }

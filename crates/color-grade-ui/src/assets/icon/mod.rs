@@ -70,6 +70,7 @@ define_icons! {
         Opacity => "opacity",
         Palette => "palette",
         Plus => "plus",
+        RefreshCcw => "refresh-ccw",
         Settings => "settings",
         SlidersHorizontal => "sliders-horizontal",
         Sparkles => "sparkles",

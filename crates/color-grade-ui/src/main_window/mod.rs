@@ -144,6 +144,7 @@ impl MainWindow {
     ) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
+                None,
                 gpui::Size {
                     height: 768.0.into(),
                     width: 1376.0.into(),
@@ -160,10 +161,15 @@ impl MainWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        app.open_window(options, |_window, app| {
+        let open_task = app.open_window(options, |_window, app| {
             app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
+        });
+        app.spawn(async move |_cx| {
+            if let Err(e) = open_task.await {
+                error!("Failed to open MainWindow: {e:#}");
+            }
         })
-        .expect("Failed to open MainWindow");
+        .detach();
     }
 
     fn open_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {

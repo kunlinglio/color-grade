@@ -302,17 +302,22 @@ pub trait DialogAppExt {
 impl DialogAppExt for App {
     fn show_alert_window(&mut self, build: impl FnOnce() -> Alert) {
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(ALERT_SIZE, self)),
+            window_bounds: Some(WindowBounds::centered(None, ALERT_SIZE, self)),
             titlebar: None,
             focus: true,
             kind: WindowKind::PopUp,
             ..Default::default()
         };
         let alert = build();
-        self.open_window(options, |_window: &mut Window, app| {
+        let open_task = self.open_window(options, |_window: &mut Window, app| {
             app.new(|_| AlertWindow(alert))
+        });
+        self.spawn(async move |_cx| {
+            if let Err(e) = open_task.await {
+                error!("Failed to open alert window: {e:#}");
+            }
         })
-        .expect("failed to open alert window");
+        .detach();
     }
 }
 

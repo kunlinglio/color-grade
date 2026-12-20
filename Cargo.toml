@@ -17,7 +17,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.98"
+rust-version = "1.100"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
@@ -28,9 +28,11 @@ clap = { version = "4.6.10", features = ["derive"] }
 color-grade-core = { path = "crates/color-grade-core" }
 color-grade-ui = { path = "crates/color-grade-ui" }
 futures = "0.3.34"
-gpui = { package = "gpui-fast", version = "=0.1.15" }
-gpui-base = { version = "0.9.1", features = ["gpui-fast"] }
-gpui-platform = { package = "gpui-fast-platform", version = "=0.1.15", features = [
+gpui = { package = "gpui-fast", version = "=0.1.23" }
+gpui-base = { version = "1.0.0", default-features = false, features = [
+    "gpui-fast",
+] }
+gpui-platform = { package = "gpui-fast-platform", version = "=0.1.23", features = [
     "font-kit",
     "runtime_shaders",
     "wayland",

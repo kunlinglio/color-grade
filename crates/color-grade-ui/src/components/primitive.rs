@@ -5,6 +5,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt;
 use gpui_base::input::{Input, InputEditorStyle, InputState};
+use uuid::Uuid;
 
 use crate::assets::AppIcon;
 use crate::get_theme;
@@ -87,6 +88,7 @@ pub struct Icon {
     icon: AppIcon,
     style: StyleRefinement,
     text_color: Option<Hsla>,
+    spinning: bool,
 }
 
 impl Icon {
@@ -95,11 +97,17 @@ impl Icon {
             icon,
             style: StyleRefinement::default(),
             text_color: None,
+            spinning: false,
         }
     }
 
     pub fn text_color(mut self, color: impl Into<Hsla>) -> Self {
         self.text_color = Some(color.into());
+        self
+    }
+
+    pub fn spinning(mut self) -> Self {
+        self.spinning = true;
         self
     }
 }
@@ -115,11 +123,28 @@ impl RenderOnce for Icon {
         let theme = get_theme(app);
         let text_color = self.text_color.unwrap_or(window.text_style().color);
 
-        svg()
-            .path(self.icon.asset_path())
-            .size(theme.typography.content)
-            .refine_style(&self.style)
-            .text_color(text_color)
+        if self.spinning {
+            svg()
+                .path(self.icon.asset_path())
+                .size(theme.typography.content)
+                .refine_style(&self.style)
+                .text_color(text_color)
+                .with_animation(
+                    Uuid::new_v4(),
+                    Animation::new(Duration::from_secs_f64(0.8)).repeat(),
+                    |icon, delta| {
+                        icon.with_transformation(Transformation::rotate(percentage(delta)))
+                    },
+                )
+                .into_any_element()
+        } else {
+            svg()
+                .path(self.icon.asset_path())
+                .size(theme.typography.content)
+                .refine_style(&self.style)
+                .text_color(text_color)
+                .into_any_element()
+        }
     }
 }
 

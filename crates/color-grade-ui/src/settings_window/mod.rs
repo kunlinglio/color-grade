@@ -75,6 +75,7 @@ impl SettingsWindow {
     pub fn open(app: &mut App) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
+                None,
                 gpui::Size {
                     height: 500.0.into(),
                     width: 800.0.into(),
@@ -92,10 +93,15 @@ impl SettingsWindow {
             is_resizable: true,
             ..Default::default()
         };
-        app.open_window(options, |_window: &mut Window, app| {
+        let open_task = app.open_window(options, |_window: &mut Window, app| {
             app.new(|cx| SettingsWindow::new(cx))
+        });
+        app.spawn(async move |_cx| {
+            if let Err(e) = open_task.await {
+                error!("Failed to open settings window: {e:#}");
+            }
         })
-        .expect("failed to open settings window");
+        .detach();
     }
 }
 

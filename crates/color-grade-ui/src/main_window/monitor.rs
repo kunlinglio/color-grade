@@ -356,7 +356,7 @@ impl Render for Monitor {
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 match event.delta {
-                    ScrollDelta::Lines(delta) => {
+                    ScrollDelta::Lines(delta) | ScrollDelta::Pages(delta) => {
                         // wheel scrolling: zoom
                         this.zoom_at(event.position, (delta.y * 0.15).exp());
                     }

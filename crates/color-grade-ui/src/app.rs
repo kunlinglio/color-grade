@@ -4,18 +4,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::*;
-use rayon::ThreadPool;
 
-use crate::components::Alert;
 use color_grade_core::project_manager::{ProjectManager, ProjectManagerHandler};
 use color_grade_core::settings::{AppSettingsContext, SettingsStore};
+
+use crate::components::Alert;
 
 use super::assets::AppAssets;
 use super::components::DialogAppExt as _;
 use super::{MainWindow, ProjectManagerWindow, init_theme};
 
 pub struct ColorGradeApp {
-    thread_pool: Arc<ThreadPool>,
     project_manager: ProjectManagerHandler,
     app_settings: AppSettingsContext,
 
@@ -64,6 +63,8 @@ impl ColorGradeApp {
                 })?;
                 Ok(())
             });
+        let thread_pool = Arc::new(thread_pool_builder.build().unwrap());
+
         info!(
             "Color Grade Started. \n    Mode: {}, Version: {}",
             if cfg!(debug_assertions) {
@@ -75,8 +76,11 @@ impl ColorGradeApp {
         );
 
         Ok(ColorGradeApp {
-            thread_pool: Arc::new(thread_pool_builder.build().unwrap()),
-            project_manager: ProjectManager::new(global_store_root, app_settings.clone())?,
+            project_manager: ProjectManager::new(
+                global_store_root,
+                app_settings.clone(),
+                thread_pool,
+            )?,
             app_settings,
             startup_project,
         })
@@ -102,22 +106,18 @@ impl ColorGradeApp {
                 })
                 .detach();
 
-                app.on_app_quit(|cx| {
-                    ColorGradeApp::update_global(cx, |cg_app, _| cg_app.shutdown());
-                    async {}
-                })
-                .detach();
+                // app.on_app_quit(|cx| {
+                //     ColorGradeApp::update_global(cx, |cg_app, _| cg_app.shutdown());
+                //     async {}
+                // })
+                // .detach();
 
                 ColorGradeApp::update_global(app, |cg_app, app| {
                     match cg_app.startup_project.take() {
                         Some(project_path) => {
                             let manager = cg_app.project_manager_handler();
-                            let thread_pool = cg_app.thread_pool();
                             app.spawn(async move |cx| {
-                                match manager
-                                    .open_project(project_path.clone(), thread_pool)
-                                    .await
-                                {
+                                match manager.open_project(project_path.clone()).await {
                                     Ok((path, title, handler, media_sub, thumb_client)) => {
                                         cx.update(|app| {
                                             MainWindow::open(
@@ -177,20 +177,11 @@ impl ColorGradeApp {
     }
 
     fn open_project_manager(&self, app: &mut App) {
-        ProjectManagerWindow::open(app);
+        ProjectManagerWindow::open(app, self.project_manager.clone());
     }
 
     pub fn project_manager_handler(&self) -> ProjectManagerHandler {
         self.project_manager.clone()
-    }
-
-    pub fn thread_pool(&self) -> Arc<ThreadPool> {
-        self.thread_pool.clone()
-    }
-
-    /// Stop the project manager thread and wait for opened projects to exit.
-    pub fn shutdown(&mut self) {
-        self.project_manager.shutdown();
     }
 }
 

@@ -16,6 +16,7 @@ use crate::media::MediaSubscription;
 use crate::path::ProjectRoot;
 use crate::project::{ProjectCover, ProjectRuntime, ProjectRuntimeThread};
 use crate::project::{ProjectRuntimeHandler, ProjectSummary};
+use crate::render::RenderedFrame;
 use crate::settings::AppSettingsContext;
 use crate::thumbnail::ThumbnailManagerClient;
 
@@ -29,7 +30,7 @@ pub struct ProjectEntry {
     pub created_at: i64,
     /// UNIX Timestamp in ms
     pub opened_at: i64,
-    pub cover_thumb: Option<Vec<u8>>,
+    pub cover_thumb: Option<Arc<RenderedFrame>>,
 }
 
 pub enum ProjectEntryState {
@@ -49,6 +50,7 @@ pub enum ProjectEntryState {
 }
 
 pub struct ProjectManager {
+    thread_pool: Arc<ThreadPool>,
     /// Project path -> project runtime.
     opened: HashMap<String, ProjectRuntimeThread>,
     store: ProjectsStore,
@@ -61,10 +63,12 @@ impl ProjectManager {
     pub fn new(
         global_root: &Path,
         app_settings: AppSettingsContext,
+        thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<ProjectManagerHandler> {
         let (cover_tx, cover_rx) = mpsc::unbounded();
         let mut manager = Self {
             opened: HashMap::new(),
+            thread_pool,
             store: ProjectsStore::open_or_create(global_root)
                 .context("Failed to open or create ProjectManager db")?,
             cover_tx,
@@ -142,12 +146,8 @@ impl ProjectManager {
 
     fn handle_command(&mut self, command: Command) {
         match command {
-            Command::OpenProject {
-                path,
-                thread_pool,
-                reply,
-            } => {
-                let result = self.open_project(path, thread_pool);
+            Command::OpenProject { path, reply } => {
+                let result = self.open_project(path);
                 // The caller may have gone away while the project was
                 // opening; close it instead of leaking the runtime.
                 if let Err(Ok((path, _, _, _, _))) = reply.send(result) {
@@ -163,7 +163,6 @@ impl ProjectManager {
     fn open_project(
         &mut self,
         path: PathBuf,
-        thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<(
         ProjectRoot,
         String,
@@ -182,7 +181,7 @@ impl ProjectManager {
         // record to db
         let (thread, handler, media_sub, thumb_client, summary) = ProjectRuntime::new(
             root.clone(),
-            thread_pool,
+            self.thread_pool.clone(),
             self.cover_tx.clone(),
             self.app_settings.capture_for_project(),
         )
@@ -228,7 +227,7 @@ impl ProjectManager {
                             name: summary.name,
                             created_at: summary.created_at,
                             opened_at: entry.opened_at,
-                            cover_thumb: entry.cover_thumb,
+                            cover_thumb: decode_cover_thumb(entry.cover_thumb),
                         });
                     } else {
                         let _ = tx.try_send(ProjectEntry {
@@ -237,7 +236,7 @@ impl ProjectManager {
                             name: summary.name,
                             created_at: summary.created_at,
                             opened_at: entry.opened_at,
-                            cover_thumb: entry.cover_thumb,
+                            cover_thumb: decode_cover_thumb(entry.cover_thumb),
                         });
                     }
                 }
@@ -248,7 +247,7 @@ impl ProjectManager {
                         name: entry.name,
                         created_at: entry.created_at,
                         opened_at: entry.opened_at,
-                        cover_thumb: entry.cover_thumb,
+                        cover_thumb: decode_cover_thumb(entry.cover_thumb),
                     });
                 }
                 Err(e) => {
@@ -261,12 +260,23 @@ impl ProjectManager {
                         name: entry.name,
                         created_at: entry.created_at,
                         opened_at: entry.opened_at,
-                        cover_thumb: entry.cover_thumb,
+                        cover_thumb: decode_cover_thumb(entry.cover_thumb),
                     });
                 }
             };
         }
         Ok(())
+    }
+}
+
+fn decode_cover_thumb(buffer: Option<Vec<u8>>) -> Option<Arc<RenderedFrame>> {
+    let buffer = buffer?;
+    match RenderedFrame::from_png_thumbnail(&buffer) {
+        Ok(frame) => Some(Arc::new(frame)),
+        Err(e) => {
+            warn!("Failed to decode cover thumbnail: {e:#}");
+            None
+        }
     }
 }
 
@@ -290,7 +300,6 @@ impl ProjectManagerHandler {
     pub async fn open_project(
         &self,
         path: PathBuf,
-        thread_pool: Arc<ThreadPool>,
     ) -> anyhow::Result<(
         ProjectRoot,
         String,
@@ -300,11 +309,7 @@ impl ProjectManagerHandler {
     )> {
         let (reply, response) = oneshot::channel();
         self.cmd_sender
-            .unbounded_send(Command::OpenProject {
-                path,
-                thread_pool,
-                reply,
-            })
+            .unbounded_send(Command::OpenProject { path, reply })
             .expect("Project Manager thread should not quit");
         response
             .await
@@ -352,7 +357,6 @@ impl Drop for ProjectManagerHandler {
 enum Command {
     OpenProject {
         path: PathBuf,
-        thread_pool: Arc<ThreadPool>,
         reply: oneshot::Sender<
             anyhow::Result<(
                 ProjectRoot,

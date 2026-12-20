@@ -86,6 +86,20 @@ impl RenderedFrame {
         )?;
         Ok(png)
     }
+
+    pub fn from_png_thumbnail(bytes: &[u8]) -> anyhow::Result<Self> {
+        let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)?;
+        let (width, height) = (img.width() as usize, img.height() as usize);
+        let mut rgba = img.into_rgba8();
+        for px in rgba.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+        Ok(Self {
+            width,
+            height,
+            bgra: rgba.into_raw(),
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
