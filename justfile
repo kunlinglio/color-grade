@@ -1,3 +1,6 @@
+[windows]
+set shell := ["cmd.exe", "/C"]
+
 [private]
 list:
     @just --list
