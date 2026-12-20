@@ -167,7 +167,7 @@ impl ProjectManagerWindow {
                     cx.read_global::<ColorGradeApp, _>(|this, _cx| this.project_manager_handler());
                 match manager.open_project(project_path.clone()).await {
                     Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
-                        cx.update(|app| {
+                        let open_task = cx.update(|app| {
                             MainWindow::open(
                                 app,
                                 handler,
@@ -178,6 +178,20 @@ impl ProjectManagerWindow {
                                 dirty_rx,
                             )
                         });
+                        cx.spawn(async move |cx| match open_task.await {
+                            Ok(_) => {
+                                // close the project manager after the main window exists
+                                cx.update(|app| {
+                                    let _ = app.update_window(handle, |_view, window, _app| {
+                                        window.remove_window();
+                                    });
+                                });
+                            }
+                            Err(e) => {
+                                error!("Failed to open MainWindow: {e:#}");
+                            }
+                        })
+                        .detach();
                     }
                     Err(e) => {
                         let message = format!(

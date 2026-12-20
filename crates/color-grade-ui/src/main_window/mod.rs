@@ -26,8 +26,7 @@ use crate::assets::AppIcon;
 use super::app::ColorGradeApp;
 use super::components::{
     Alert, Button, DialogLayer, DialogWindowExt as _, Dot, Icon, ProgressBar, ProgressFactory,
-    Text, TitleBar, TooltipExt as _, h_floating_resizable, resizable_panel, v_floating_resizable,
-    v_resizable,
+    Text, TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
 use super::{SettingsWindow, Theme, get_theme};
@@ -169,7 +168,7 @@ impl MainWindow {
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
         dirty_rx: async_channel::Receiver<bool>,
-    ) {
+    ) -> Task<Result<WindowHandle<MainWindow>>> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
@@ -202,12 +201,7 @@ impl MainWindow {
                 )
             })
         });
-        app.spawn(async move |_cx| {
-            if let Err(e) = open_task.await {
-                error!("Failed to open MainWindow: {e:#}");
-            }
-        })
-        .detach();
+        open_task
     }
 
     fn open_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
@@ -314,13 +308,14 @@ impl Render for MainWindow {
         let title_bar = TitleBar::new()
             .child(
                 // Project Info
-                div()
+                Button::new("project-title")
+                    .normal()
+                    .p_1()
                     .flex()
-                    .gap_3()
                     .items_center()
+                    .gap_1()
                     .child(
                         div()
-                            .id("project-title")
                             .relative()
                             .flex()
                             .child(
@@ -328,11 +323,18 @@ impl Render for MainWindow {
                                     .content()
                                     .line_height(relative(1.0)),
                             )
-                            .when(self.dirty, |el| {
-                                el.child(Dot::new()).tooltip_text("Unsaved changes")
-                            }),
+                            .when(self.dirty, |el| el.child(Dot::new())),
                     )
-                    .child(Text::new(self.path.to_string_lossy()).hint()),
+                    .child(Text::new(self.path.to_string_lossy()).hint())
+                    .tooltip(match self.dirty {
+                        true => "Unsaved changes",
+                        false => "Open project manager",
+                    })
+                    .on_click(|_event, _window, cx| {
+                        ColorGradeApp::update_global(cx, |cg_app, app| {
+                            cg_app.open_project_manager(app);
+                        });
+                    }),
             )
             .child(
                 div().flex().child(

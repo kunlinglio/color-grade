@@ -126,7 +126,7 @@ impl ColorGradeApp {
                                         thumb_client,
                                         dirty_rx,
                                     )) => {
-                                        cx.update(|app| {
+                                        let open_task = cx.update(|app| {
                                             MainWindow::open(
                                                 app,
                                                 handler,
@@ -137,6 +137,12 @@ impl ColorGradeApp {
                                                 dirty_rx,
                                             )
                                         });
+                                        cx.spawn(async move |_cx| {
+                                            if let Err(e) = open_task.await {
+                                                error!("Failed to open MainWindow: {e:#}");
+                                            }
+                                        })
+                                        .detach();
                                     }
                                     Err(e) => {
                                         error!("Failed to open project from args {e:#}");
@@ -184,7 +190,15 @@ impl ColorGradeApp {
             });
     }
 
-    fn open_project_manager(&self, app: &mut App) {
+    pub(crate) fn open_project_manager(&self, app: &mut App) {
+        if let Some(handle) = app
+            .windows()
+            .into_iter()
+            .find(|handle| handle.downcast::<ProjectManagerWindow>().is_some())
+        {
+            let _ = handle.update(app, |_view, window, _app| window.activate_window());
+            return;
+        }
         ProjectManagerWindow::open(app, self.project_manager.clone());
     }
 
