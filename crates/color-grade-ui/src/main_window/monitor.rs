@@ -121,7 +121,7 @@ impl Monitor {
                                 MonitorState::Inactive => return,
                             };
                             let mut option = editor.read(cx).get_render_option();
-                            option.output_color_space = space.to_color_space();
+                            option.output_color_space = Some(space.to_color_space());
                             if let Err(e) =
                                 editor.update(cx, |editor, _cx| editor.update_render_option(option))
                             {
@@ -180,9 +180,8 @@ impl Monitor {
                 );
             }
         });
-        let output_space = OutputSpaceOption::from_color_space(
-            editor.read(cx).get_render_option().output_color_space,
-        );
+        let output_space =
+            OutputSpaceOption::from_color_space(editor.read(cx).effective_output_color_space());
         self.output_space_popup.update(cx, |button, cx| {
             button.set_selected(Some(output_space), cx);
         });

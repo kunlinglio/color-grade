@@ -7,7 +7,7 @@ use super::cpu_kernel::{self, CPUFrame};
 use super::render_backend::RenderBackend;
 use super::render_backend::ScopeGraph;
 use super::render_list::{Op, RenderList, Slot};
-use super::{BackendFrame, MediaTransform, OutputColorSpace, RenderOption, RenderedFrame};
+use super::{BackendFrame, MediaTransform, OutputColorSpace, RenderedFrame};
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
@@ -213,7 +213,7 @@ impl RenderBackend for ScalarBackend {
     fn handle_render(
         &self,
         list: RenderList,
-        render_option: RenderOption,
+        render_option: OutputColorSpace,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
@@ -237,7 +237,7 @@ impl RenderBackend for ScalarBackend {
         }
 
         detail.mark("Output");
-        match render_option.output_color_space {
+        match render_option {
             OutputColorSpace::ACEScct => {
                 // pass output transform
             }
@@ -267,9 +267,8 @@ impl RenderBackend for ScalarBackend {
         from: BackendFrame,
         width: usize,
         height: usize,
-        option: RenderOption,
+        color_space: OutputColorSpace,
     ) -> (ScopeGraph, TraceEvent) {
-        let color_space = option.output_color_space;
         let mut detail = TraceEvent::new("Scope graphs");
         detail.set_param("backend", "scalar");
         detail.set_param("width", width);

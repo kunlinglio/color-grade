@@ -6,7 +6,7 @@ use crate::media::DecodedImage;
 use crate::project::OpenProgress;
 
 use super::render_list::RenderList;
-use super::{MediaTransform, RenderOption, RenderedFrame};
+use super::{MediaTransform, OutputColorSpace, RenderedFrame};
 
 #[derive(Clone)]
 pub struct ScopeGraph {
@@ -33,7 +33,7 @@ pub trait RenderBackend: Send + Sync {
     fn handle_render(
         &self,
         list: RenderList,
-        option: RenderOption,
+        option: OutputColorSpace,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent);
@@ -44,7 +44,7 @@ pub trait RenderBackend: Send + Sync {
         from: BackendFrame,
         width: usize,
         height: usize,
-        option: RenderOption,
+        option: OutputColorSpace,
     ) -> (ScopeGraph, TraceEvent);
 
     /// Use color managed pipeline to render thumbnails.

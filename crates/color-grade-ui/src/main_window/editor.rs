@@ -4,8 +4,8 @@ use gpui::{Context, EntityId, EventEmitter};
 
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, RawDecodeOptions};
-use color_grade_core::project::{NodeId, SessionClient, Workflow, WorkflowDiff};
-use color_grade_core::render::{MediaTransform, RenderOption};
+use color_grade_core::project::{NodeId, RenderOption, SessionClient, Workflow, WorkflowDiff};
+use color_grade_core::render::{MediaTransform, OutputColorSpace};
 
 /// A edit state shared by multiple panel inside mainwindow.
 /// Since they all need to edit on same data structure, so a unified
@@ -45,6 +45,9 @@ impl Editor {
     }
     pub fn get_render_option(&self) -> RenderOption {
         self.client.get_render_option()
+    }
+    pub fn effective_output_color_space(&self) -> OutputColorSpace {
+        self.client.effective_output_color_space()
     }
     /// Close the underlying session while keeping the cached state for display.
     /// This method is used to debounce when change selected session

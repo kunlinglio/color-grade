@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media, RawDecodeOptions};
 use crate::render::{
-    BackendFrame, MediaTransform, RenderBackend, RenderList, RenderOption, RenderedFrame,
+    BackendFrame, MediaTransform, OutputColorSpace, RenderBackend, RenderList, RenderedFrame,
     ScopeGraph, Slot,
 };
+use crate::settings::ProjectSettingsContext;
 use crate::task::{OneFlight, OneFlightReceiver};
 
 use super::open_progress::OpenStage;
@@ -37,6 +38,7 @@ type DecodeResult = (
 pub(super) struct Session {
     cmd_rx: mpsc::UnboundedReceiver<Command>,
     thread_pool: Arc<ThreadPool>,
+    settings: Arc<ProjectSettingsContext>,
 
     // States for current session
     media: Arc<Media>,
@@ -57,18 +59,29 @@ pub(super) struct Session {
     render_service: OneFlight<
         (
             RenderList,
-            RenderOption,
+            OutputColorSpace,
             BackendFrame,
             TraceEvent,
             Option<Arc<OpenProgress>>,
         ),
-        (BackendFrame, Arc<RenderedFrame>, TraceEvent, RenderOption),
+        (
+            BackendFrame,
+            Arc<RenderedFrame>,
+            TraceEvent,
+            OutputColorSpace,
+        ),
     >,
-    render_receiver:
-        OneFlightReceiver<(BackendFrame, Arc<RenderedFrame>, TraceEvent, RenderOption)>,
+    render_receiver: OneFlightReceiver<(
+        BackendFrame,
+        Arc<RenderedFrame>,
+        TraceEvent,
+        OutputColorSpace,
+    )>,
     /// Service to handle scope render requests
-    scope_service:
-        OneFlight<(BackendFrame, usize, usize, RenderOption, TraceEvent), (ScopeGraph, TraceEvent)>,
+    scope_service: OneFlight<
+        (BackendFrame, usize, usize, OutputColorSpace, TraceEvent),
+        (ScopeGraph, TraceEvent),
+    >,
     scope_receiver: OneFlightReceiver<(ScopeGraph, TraceEvent)>,
 
     // Caches
@@ -80,7 +93,7 @@ pub(super) struct Session {
     source: Option<BackendFrame>,
     /// A frame after whole render and is ready to display on screen. But this is
     /// used to generate scopes currently.
-    rendered: Option<(BackendFrame, RenderOption)>,
+    rendered: Option<(BackendFrame, OutputColorSpace)>,
     /// The last frame sent to the monitor, used to generate the project cover.
     /// TODO: Avoid this cache
     last_rendered: Option<Arc<RenderedFrame>>,
@@ -90,6 +103,16 @@ pub(super) struct Session {
     scope_tx: async_channel::Sender<(ScopeGraph, TraceEvent)>,
     scope_size: Option<(usize, usize)>,
     pending_scope_trace: Option<TraceEvent>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RenderOption {
+    /// Bypass all modify
+    pub bypass: bool,
+    /// Some(color_space) -> use specified color space
+    /// None -> use project default color space
+    pub output_color_space: Option<OutputColorSpace>,
 }
 
 /// The persisted part of a [`Session`].
@@ -121,6 +144,7 @@ impl Session {
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
         progress: Arc<OpenProgress>,
+        settings: Arc<ProjectSettingsContext>,
     ) -> anyhow::Result<(
         Self,
         SessionClient,
@@ -178,7 +202,7 @@ impl Session {
             let render_backend = render_backend.clone();
             move |(list, render_option, source, mut trace, progress): (
                 RenderList,
-                RenderOption,
+                OutputColorSpace,
                 BackendFrame,
                 TraceEvent,
                 Option<Arc<OpenProgress>>,
@@ -198,7 +222,7 @@ impl Session {
                 BackendFrame,
                 usize,
                 usize,
-                RenderOption,
+                OutputColorSpace,
                 TraceEvent,
             )| {
                 trace.mark("Queue in OneFlight");
@@ -212,9 +236,12 @@ impl Session {
         let (scope_tx, scope_rx) = async_channel::bounded(1);
         let (monitor_tx, monitor_rx) = async_channel::bounded(1);
 
+        let default_output_color_space = settings
+            .resolve(|settings| &settings.default_output_color_space);
         let session = Session {
             cmd_rx,
             thread_pool,
+            settings,
             media,
             workflow: workflow.clone(),
             transform,
@@ -243,6 +270,7 @@ impl Session {
             transform,
             decode_options,
             render_option,
+            default_output_color_space,
         };
         Ok((session, client, scope_rx, monitor_rx))
     }
@@ -467,9 +495,15 @@ impl Session {
                 }
             }
         };
+        let output_color_space = match self.render_option.output_color_space {
+            Some(color_space) => color_space,
+            None => self
+                .settings
+                .resolve(|settings| &settings.default_output_color_space),
+        };
         self.render_service.submit((
             render_list,
-            self.render_option,
+            output_color_space,
             source.clone(),
             trace,
             progress,
@@ -530,6 +564,8 @@ pub struct SessionClient {
     /// A copy of the RAW decode options, kept in sync with Session.
     decode_options: Option<RawDecodeOptions>,
     render_option: RenderOption,
+    /// Project default output color space, used when `render_option` has no override.
+    default_output_color_space: OutputColorSpace,
 }
 
 impl SessionClient {
@@ -547,6 +583,12 @@ impl SessionClient {
 
     pub fn get_render_option(&self) -> RenderOption {
         self.render_option
+    }
+
+    pub fn effective_output_color_space(&self) -> OutputColorSpace {
+        self.render_option
+            .output_color_space
+            .unwrap_or(self.default_output_color_space)
     }
 
     pub fn is_stale(&self) -> bool {

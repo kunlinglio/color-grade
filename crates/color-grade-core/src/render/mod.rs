@@ -102,26 +102,11 @@ impl RenderedFrame {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RenderOption {
-    /// Bypass all modify
-    pub bypass: bool,
-    pub output_color_space: OutputColorSpace,
-}
-
-impl Default for RenderOption {
-    fn default() -> Self {
-        Self {
-            bypass: false,
-            output_color_space: OutputColorSpace::DisplayP3,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum OutputColorSpace {
     #[serde(rename = "acescct")]
     ACEScct,
+    #[default]
     #[serde(rename = "display_p3")]
     DisplayP3,
 }

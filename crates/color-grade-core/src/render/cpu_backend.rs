@@ -10,8 +10,8 @@ use rayon::prelude::*;
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
 use super::{
-    BackendFrame, MediaTransform, Op, OutputColorSpace, RenderBackend, RenderList, RenderOption,
-    RenderedFrame, ScopeGraph,
+    BackendFrame, MediaTransform, Op, OutputColorSpace, RenderBackend, RenderList, RenderedFrame,
+    ScopeGraph,
 };
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
@@ -53,7 +53,7 @@ impl CPUBackend {
         pixel_offset: usize,
         detail: &mut TraceEvent,
         output_trans: &StaticCPUProcessor,
-        render_option: &RenderOption,
+        render_option: &OutputColorSpace,
     ) -> anyhow::Result<()> {
         let tile_len = from.len();
         let RenderList {
@@ -131,7 +131,7 @@ impl CPUBackend {
 
         // Take output
         let output = &mut slots[output.id() as usize];
-        match render_option.output_color_space {
+        match render_option {
             OutputColorSpace::ACEScct => {
                 // pass
             }
@@ -234,7 +234,7 @@ impl RenderBackend for CPUBackend {
     fn handle_render(
         &self,
         list: RenderList,
-        render_option: RenderOption,
+        render_option: OutputColorSpace,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
@@ -308,10 +308,10 @@ impl RenderBackend for CPUBackend {
         from: BackendFrame,
         width: usize,
         height: usize,
-        option: RenderOption,
+        option: OutputColorSpace,
     ) -> (ScopeGraph, TraceEvent) {
         let frame = from.downcast::<CPUFrame>();
-        let color_space = option.output_color_space;
+        let color_space = option;
         let spawn_at = Instant::now();
         let (
             ((waveform, waveform_event), (vectorscope, vectorscope_event)),

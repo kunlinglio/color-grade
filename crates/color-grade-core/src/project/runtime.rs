@@ -54,6 +54,7 @@ pub struct ProjectRuntime {
     thread_pool: Arc<ThreadPool>,
     render_backend: Arc<dyn RenderBackend>,
     store: ProjectStore,
+    settings: Arc<ProjectSettingsContext>,
 
     // Services
     media_manager: MediaManager,
@@ -104,6 +105,7 @@ impl ProjectRuntime {
             thread_pool,
             render_backend,
             store: project_store,
+            settings: project_settings.clone(),
         };
         // subscribe
         let thumb_client = this.thumbnail_manager.client();
@@ -309,6 +311,7 @@ impl ProjectRuntime {
             self.thread_pool.clone(),
             trace,
             progress,
+            self.settings.clone(),
         )
         .with_context(|| format!("failed to open media {}", from.path.display()))?;
         let (save_tx, save_rx) = async_channel::unbounded();

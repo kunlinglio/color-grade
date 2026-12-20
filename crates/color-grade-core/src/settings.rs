@@ -7,6 +7,8 @@ use std::sync::{OnceLock, RwLock};
 use anyhow::Context as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::render::OutputColorSpace;
+
 static SETTINGS_STORE: OnceLock<RwLock<SettingsStore>> = OnceLock::new();
 
 #[derive(Debug)]
@@ -169,6 +171,10 @@ pub struct Settings {
     pub appearance: SettingField<Appearance, Immediate>,
     #[serde(rename = "ui.focusAfterStartup")]
     pub focus_after_startup: SettingField<bool, AfterRestart>,
+    // Color
+    /// Output color space used by newly opened media.
+    #[serde(rename = "color.defaultOutputColorSpace")]
+    pub default_output_color_space: SettingField<OutputColorSpace, AfterReloadProject>,
     // Performance
     /// Number of rayon worker threads; 0 means use all available cores.
     #[serde(rename = "performance.threadPoolSize")]
@@ -186,6 +192,7 @@ impl Default for Settings {
         Self {
             appearance: SettingField::new(Appearance::default()),
             focus_after_startup: SettingField::new(true),
+            default_output_color_space: SettingField::new(OutputColorSpace::default()),
             thread_pool_size: SettingField::new(0),
             thumbnail_lru_size: SettingField::new(ThumbnailLruSize::default()),
             thumbnail_prefetch_ratio: SettingField::new(1.0),
