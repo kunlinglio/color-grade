@@ -61,8 +61,8 @@ impl ProjectManagerWindow {
             window_bounds: Some(WindowBounds::centered(
                 None,
                 gpui::Size {
-                    height: 300.0.into(),
-                    width: 400.0.into(),
+                    height: 500.0.into(),
+                    width: 800.0.into(),
                 },
                 app,
             )),

@@ -34,19 +34,20 @@ use super::{SettingsWindow, Theme, get_theme};
 actions!(color_grade, [Save]);
 
 pub(crate) fn bind_keys(app: &mut App) {
-    let save_binding = KeyBinding::load(
-        "secondary-s",
-        Box::new(Save),
-        Some(std::rc::Rc::new(
-            KeyBindingContextPredicate::parse("MainWindow")
-                .expect("Invalid save keybinding context"),
-        )),
-        false,
-        None,
-        app,
-    )
-    .expect("Invalid save keybinding");
+    let save_binding = KeyBinding::load("secondary-s", Box::new(Save), None, false, None, app)
+        .expect("Invalid save keybinding");
     app.bind_keys([save_binding]);
+    app.on_action(|_: &Save, cx: &mut App| {
+        let Some(window) = cx
+            .active_window()
+            .and_then(|window| window.downcast::<MainWindow>())
+        else {
+            return;
+        };
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |main_window, _window, cx| main_window.save(cx));
+        });
+    });
 }
 
 pub struct MainWindow {
@@ -140,6 +141,7 @@ impl MainWindow {
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
+
         MainWindow {
             path,
             title,
@@ -345,9 +347,6 @@ impl Render for MainWindow {
             .size_full()
             .bg(theme.colors.background.canvas)
             .key_context("MainWindow")
-            .on_action(cx.listener(|this, _: &Save, _window, cx| {
-                this.save(cx);
-            }))
             .child(title_bar)
             // Body
             .child(

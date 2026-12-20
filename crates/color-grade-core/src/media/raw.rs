@@ -117,7 +117,9 @@ impl LibRawImage {
 
     #[cfg(not(windows))]
     fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
+
         let c_path = CString::new(path.as_os_str().as_bytes()).context("Invalid Path String")?;
 
         let code = unsafe { libraw_sys::libraw_open_file(self.data, c_path.as_ptr()) };
