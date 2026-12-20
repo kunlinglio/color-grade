@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,10 +13,14 @@ use color_grade_core::render::{OutputColorSpace, RenderedFrame};
 use color_grade_core::settings::{Backend, SettingsStore};
 
 use crate::assets::AppIcon;
-use crate::components::{Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Text};
+use crate::components::{
+    Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Sparkline, Text,
+};
 use crate::get_theme;
 
 use super::editor::Editor;
+
+const LATENCY_HISTORY_LEN: usize = 30;
 
 #[derive(Clone)]
 struct MonitorDrag;
@@ -72,6 +77,7 @@ enum MonitorState {
         _listen_frame_task: Task<()>,
         editor: Entity<Editor>,
         frame_state: FrameState,
+        latency_history: VecDeque<Duration>,
     },
 }
 
@@ -204,6 +210,7 @@ impl Monitor {
                 _listen_frame_task,
                 editor,
                 frame_state: FrameState::loading(),
+                latency_history: VecDeque::with_capacity(LATENCY_HISTORY_LEN),
             },
         );
         if let MonitorState::Active {
@@ -248,13 +255,19 @@ impl Monitor {
     }
 
     fn set_render_latency(&mut self, latency: Duration) {
-        if let MonitorState::Active {
+        let MonitorState::Active {
             frame_state: FrameState::Ready { latency: slot, .. },
+            latency_history,
             ..
         } = &mut self.state
-        {
-            *slot = latency;
+        else {
+            return;
+        };
+        *slot = latency;
+        if latency_history.len() == LATENCY_HISTORY_LEN {
+            latency_history.pop_front();
         }
+        latency_history.push_back(latency);
     }
 
     fn drag_move(&mut self, event: &DragMoveEvent<MonitorDrag>, cx: &mut Context<Self>) {
@@ -439,6 +452,7 @@ impl Render for Monitor {
                         .into_any_element(),
                     MonitorState::Active {
                         editor,
+                        latency_history,
                         frame_state:
                             FrameState::Ready {
                                 frame,
@@ -450,6 +464,10 @@ impl Render for Monitor {
                             },
                         ..
                     } => {
+                        let latency_history: Vec<f32> = latency_history
+                            .iter()
+                            .map(|duration| duration.as_secs_f32() * 1000.0)
+                            .collect();
                         let render_option = editor.read(cx).get_render_option();
                         let media_name = editor.read(cx).get_selected_media().file_name();
 
@@ -624,6 +642,12 @@ impl Render for Monitor {
                                             Text::new("Monitor Stats").subtitle()
                                         )
                                         .child(
+                                            Sparkline::new(latency_history)
+                                                .capacity(LATENCY_HISTORY_LEN)
+                                                .w(px(180.))
+                                                .h(px(40.))
+                                        )
+                                        .child(
                                             Text::new(SharedString::from(format!(
                                                 "Latency: {:.1} ms",
                                                 latency.as_secs_f64() * 1000.0
@@ -642,7 +666,7 @@ impl Render for Monitor {
                                                 "Backend: {backend}"
                                             )))
                                             .content(),
-                                        ),
+                                        )
                                 )
                             })
                             .child(

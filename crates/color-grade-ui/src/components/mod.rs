@@ -39,3 +39,6 @@ pub use scroll_area::*;
 
 mod tooltip;
 pub use tooltip::*;
+
+mod sparkline;
+pub use sparkline::*;
