@@ -57,6 +57,7 @@ define_icons! {
         CircleDot => "circle-dot",
         CircleDotDashed => "circle-dot-dashed",
         FolderOpen => "folder-open",
+        Unplug => "unplug",
         Gauge => "gauge",
         ImageExclamationPoint => "image-exclamation-point",
         ImageOff => "image-off",
@@ -76,6 +77,8 @@ define_icons! {
         Sparkles => "sparkles",
         Spline => "spline",
         Sun => "sun",
+        TriangleExclamationPoint => "triangle-exclamation-point",
+        SquareArrowUpRightExit => "square-arrow-up-right-exit",
         ZodiacAquarius => "zodiac-aquarius",
     }
     codicon {

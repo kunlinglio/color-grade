@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use color_grade_core::diagnostics::format_error;
-use color_grade_core::project_manager::{ProjectEntry, ProjectManagerHandler};
+use color_grade_core::project_manager::{ProjectEntry, ProjectEntryState, ProjectManagerHandler};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
@@ -12,7 +12,7 @@ use super::components::Alert;
 use crate::assets::AppIcon;
 use crate::components::{
     Button, CardGrid, DialogLayer, DialogWindowExt as _, Icon, MediaCard, ResizeSensitive,
-    ScrollArea, Text, TitleBar,
+    ScrollArea, Text, TitleBar, TooltipExt as _,
 };
 use crate::get_theme;
 
@@ -64,8 +64,8 @@ impl ProjectManagerWindow {
             window_bounds: Some(WindowBounds::centered(
                 None,
                 gpui::Size {
-                    height: 500.0.into(),
-                    width: 800.0.into(),
+                    height: 520.0.into(),
+                    width: 850.0.into(),
                 },
                 app,
             )),
@@ -318,13 +318,13 @@ impl Render for ProjectManagerWindow {
                                         })
                                         .child({
                                             const PROJECT_CARD_SIZE: Size<Pixels> = Size {
-                                                width: px(180.),
-                                                height: px(140.),
+                                                width: px(200.),
+                                                height: px(160.),
                                             };
                                             CardGrid::new()
                                                 .width(self.grid_width)
                                                 .card_size(PROJECT_CARD_SIZE)
-                                                .min_gap(px(12.))
+                                                .min_gap(px(8.))
                                                 .children(items.iter().map(|item| {
                                                     MediaCard::new(
                                                         SharedString::from(format!(
@@ -338,6 +338,16 @@ impl Render for ProjectManagerWindow {
                                                     .subtitle(format_last_opened(
                                                         item.entry.opened_at,
                                                     ))
+                                                    .map(|card| {
+                                                        match project_status_overlay(
+                                                            theme,
+                                                            item.entry.uuid,
+                                                            &item.entry.state,
+                                                        ) {
+                                                            Some(overlay) => card.overlay(overlay),
+                                                            None => card,
+                                                        }
+                                                    })
                                                 }))
                                         }),
                                 ),
@@ -356,4 +366,48 @@ fn format_last_opened(timestamp_ms: i64) -> String {
                 .to_string()
         })
         .unwrap_or_else(|| "Last opened unknown".to_owned())
+}
+
+fn project_status_overlay(
+    theme: crate::Theme,
+    uuid: uuid::Uuid,
+    state: &ProjectEntryState,
+) -> Option<AnyElement> {
+    let (icon, color, detail) = match state {
+        ProjectEntryState::Available { .. } => return None,
+        ProjectEntryState::Opened { path } => (
+            AppIcon::SquareArrowUpRightExit,
+            // theme.colors.accent,
+            white().into(),
+            format!("Project is currently open\n{}", path.display()),
+        ),
+        ProjectEntryState::Disconnected { known_path } => (
+            AppIcon::Unplug,
+            rgb(0xd97706),
+            format!("Project could not be found\n{}", known_path.display()),
+        ),
+        ProjectEntryState::Error { known_path, reason } => (
+            AppIcon::TriangleExclamationPoint,
+            rgb(0xdc2626),
+            format!(
+                "Failed to read project\n{}\n{}",
+                known_path.display(),
+                format_error(reason)
+            ),
+        ),
+    };
+    Some(
+        div()
+            .id(SharedString::from(format!("project-status-{uuid}")))
+            .absolute()
+            .top(px(2.))
+            .left(px(2.))
+            .p_1()
+            .rounded(theme.radii.medium)
+            .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
+            .bg(black().alpha(0.5))
+            .child(Icon::new(icon).text_color(color).size(px(14.)))
+            .tooltip_text(detail)
+            .into_any_element(),
+    )
 }

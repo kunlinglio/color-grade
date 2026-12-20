@@ -233,7 +233,7 @@ impl RenderOnce for MediaCard {
                             img(image)
                                 .size_full()
                                 .object_fit(ObjectFit::Fill)
-                                .rounded(theme.radii.small),
+                                .rounded(theme.radii.large),
                         )
                         .child(overlays_layer)
                         .into_any_element()
@@ -244,7 +244,7 @@ impl RenderOnce for MediaCard {
                     .flex()
                     .items_center()
                     .bg(theme.colors.background.card)
-                    .rounded(theme.radii.small)
+                    .rounded(theme.radii.large)
                     .justify_center()
                     .child(Icon::new(AppIcon::ImageOff).text_color(theme.colors.text.secondary))
                     .child(overlays_layer)

@@ -34,7 +34,8 @@ impl Render for Tooltip {
         let theme = get_theme(cx);
         div().pl(px(14.)).pt(px(14.)).child(
             div()
-                .p_1()
+                .py_1()
+                .px_2()
                 .rounded(theme.radii.medium)
                 .bg(theme.colors.background.elevated)
                 .shadow_lg()
