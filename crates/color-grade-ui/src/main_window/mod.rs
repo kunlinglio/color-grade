@@ -160,6 +160,10 @@ impl MainWindow {
         }
     }
 
+    pub(crate) fn project_path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     pub fn open(
         app: &mut App,
         runtime: ProjectRuntimeHandler,

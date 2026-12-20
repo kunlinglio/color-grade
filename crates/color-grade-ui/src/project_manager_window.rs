@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -25,6 +26,7 @@ pub struct ProjectManagerWindow {
 
     scroll_handle: ScrollHandle,
     grid_width: Pixels,
+    selected: Option<uuid::Uuid>,
 }
 
 enum ProjectManagerWindowState {
@@ -56,6 +58,7 @@ impl ProjectManagerWindow {
             load_project_task,
             scroll_handle: ScrollHandle::new(),
             grid_width: px(0.),
+            selected: None,
         }
     }
 
@@ -168,49 +171,49 @@ impl ProjectManagerWindow {
 
                 let manager =
                     cx.read_global::<ColorGradeApp, _>(|this, _cx| this.project_manager_handler());
-                match manager.open_project(project_path.clone()).await {
-                    Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
-                        let open_task = cx.update(|app| {
-                            MainWindow::open(
-                                app,
-                                handler,
-                                path,
-                                title,
-                                media_sub,
-                                thumb_client,
-                                dirty_rx,
-                            )
-                        });
-                        cx.spawn(async move |cx| match open_task.await {
-                            Ok(_) => {
-                                // close the project manager after the main window exists
-                                cx.update(|app| {
-                                    let _ = app.update_window(handle, |_view, window, _app| {
-                                        window.remove_window();
-                                    });
-                                });
-                            }
-                            Err(e) => {
-                                error!("Failed to open MainWindow: {e:#}");
-                            }
-                        })
-                        .detach();
-                    }
-                    Err(e) => {
-                        let message = format!(
-                            "Failed to open project at {}, caused by:\n{}",
-                            project_path.display(),
-                            format_error(&e),
-                        );
-                        error!("{message}");
-                        cx.update(|app| {
-                            ProjectManagerWindow::show_open_error(app, handle, message);
-                        });
-                    }
-                }
+                open_project_and_replace(manager, project_path, handle, cx).await;
             })
             .detach();
         });
+    }
+}
+
+async fn open_project_and_replace(
+    manager: ProjectManagerHandler,
+    project_path: PathBuf,
+    handle: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) {
+    match manager.open_project(project_path.clone()).await {
+        Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
+            let open_task = cx.update(|app| {
+                MainWindow::open(app, handler, path, title, media_sub, thumb_client, dirty_rx)
+            });
+            match open_task.await {
+                Ok(_) => {
+                    // close the project manager after the main window exists
+                    cx.update(|app| {
+                        let _ = app.update_window(handle, |_view, window, _app| {
+                            window.remove_window();
+                        });
+                    });
+                }
+                Err(e) => {
+                    error!("Failed to open MainWindow: {e:#}");
+                }
+            }
+        }
+        Err(e) => {
+            let message = format!(
+                "Failed to open project at {}, caused by:\n{}",
+                project_path.display(),
+                format_error(&e),
+            );
+            error!("{message}");
+            cx.update(|app| {
+                ProjectManagerWindow::show_open_error(app, handle, message);
+            });
+        }
     }
 }
 
@@ -218,6 +221,8 @@ impl Render for ProjectManagerWindow {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = get_theme(cx);
         let this = cx.weak_entity();
+        let manager = self.project_manager.clone();
+        let selected = self.selected;
         let items = match &self.state {
             ProjectManagerWindowState::Loaded { items } => items,
             ProjectManagerWindowState::Loading { items } => items,
@@ -250,25 +255,29 @@ impl Render for ProjectManagerWindow {
                                 matches!(self.state, ProjectManagerWindowState::Loading { .. }),
                                 |icon| icon.spinning("refreshing-project-manager"),
                             ))
-                            .on_click(move |_event, _window, cx| {
-                                log_if_err!(
-                                    this.update(cx, |this, cx| {
-                                        let items = match &mut this.state {
-                                            ProjectManagerWindowState::Loaded { items } => {
-                                                std::mem::take(items)
-                                            }
-                                            ProjectManagerWindowState::Loading { .. } => {
-                                                return;
-                                            }
-                                        };
-                                        this.state = ProjectManagerWindowState::Loading { items };
-                                        this.load_project_task = Self::load_project(cx);
-                                        cx.notify();
-                                    })
-                                    .context(
-                                        "failed to update project list on project manager window"
-                                    )
-                                );
+                            .on_click({
+                                let this = this.clone();
+                                move |_event, _window, cx| {
+                                    log_if_err!(
+                                        this.update(cx, |this, cx| {
+                                            let items = match &mut this.state {
+                                                ProjectManagerWindowState::Loaded { items } => {
+                                                    std::mem::take(items)
+                                                }
+                                                ProjectManagerWindowState::Loading { .. } => {
+                                                    return;
+                                                }
+                                            };
+                                            this.state =
+                                                ProjectManagerWindowState::Loading { items };
+                                            this.load_project_task = Self::load_project(cx);
+                                            cx.notify();
+                                        })
+                                        .context(
+                                            "failed to update project list on project manager window"
+                                        )
+                                    );
+                                }
                             }),
                     )
                     .child(
@@ -302,7 +311,7 @@ impl Render for ProjectManagerWindow {
                                     ResizeSensitive::new()
                                         .w_full()
                                         .on_resize({
-                                            let this = cx.weak_entity();
+                                            let this = this.clone();
                                             move |bounds, _window, app| {
                                                 let width = bounds.size.width;
                                                 log_if_err!(
@@ -312,43 +321,108 @@ impl Render for ProjectManagerWindow {
                                                             cx.notify();
                                                         }
                                                     })
-                                                    .context("Failed to update project grid width")
+                                                    .context(
+                                                        "Failed to update project grid width"
+                                                    )
                                                 );
                                             }
                                         })
                                         .child({
-                                            const PROJECT_CARD_SIZE: Size<Pixels> = Size {
-                                                width: px(200.),
-                                                height: px(160.),
-                                            };
-                                            CardGrid::new()
-                                                .width(self.grid_width)
-                                                .card_size(PROJECT_CARD_SIZE)
-                                                .min_gap(px(8.))
-                                                .children(items.iter().map(|item| {
-                                                    MediaCard::new(
-                                                        SharedString::from(format!(
-                                                            "project-{}",
-                                                            item.entry.uuid
-                                                        )),
-                                                        PROJECT_CARD_SIZE,
-                                                    )
-                                                    .thumbnail(item.cover.clone())
-                                                    .title(item.entry.name.clone())
-                                                    .subtitle(format_last_opened(
-                                                        item.entry.opened_at,
-                                                    ))
-                                                    .map(|card| {
-                                                        match project_status_overlay(
-                                                            theme,
-                                                            item.entry.uuid,
-                                                            &item.entry.state,
-                                                        ) {
-                                                            Some(overlay) => card.overlay(overlay),
-                                                            None => card,
+                                const PROJECT_CARD_SIZE: Size<Pixels> = Size {
+                                    width: px(200.),
+                                    height: px(160.),
+                                };
+                                CardGrid::new()
+                                    .width(self.grid_width)
+                                    .card_size(PROJECT_CARD_SIZE)
+                                    .min_gap(px(8.))
+                                    .children(items.iter().map(|item| {
+                                        let uuid = item.entry.uuid;
+                                        let available_path = match &item.entry.state {
+                                            ProjectEntryState::Available { path } => {
+                                                Some(path.clone())
+                                            }
+                                            _ => None,
+                                        };
+                                        let opened_path = match &item.entry.state {
+                                            ProjectEntryState::Opened { path } => {
+                                                Some(path.clone())
+                                            }
+                                            _ => None,
+                                        };
+                                        let card = MediaCard::new(
+                                            SharedString::from(format!("project-{}", uuid)),
+                                            PROJECT_CARD_SIZE,
+                                        )
+                                        .thumbnail(item.cover.clone())
+                                        .title(item.entry.name.clone())
+                                        .subtitle(format_last_opened(item.entry.opened_at))
+                                        .selected(selected == Some(uuid))
+                                        .on_click({
+                                            let this = this.clone();
+                                            move |_event, _window, app| {
+                                                log_if_err!(
+                                                    this.update(app, |this, cx| {
+                                                        if this.selected != Some(uuid) {
+                                                            this.selected = Some(uuid);
+                                                            cx.notify();
                                                         }
                                                     })
-                                                }))
+                                                    .context(
+                                                        "Failed to select project in ProjectManagerWindow"
+                                                    )
+                                                );
+                                            }
+                                        })
+                                        .on_double_click({
+                                            let this = this.clone();
+                                            let manager = manager.clone();
+                                            move |_event, window, app| {
+                                                log_if_err!(
+                                                    this.update(app, |this, cx| {
+                                                        if this.selected != Some(uuid) {
+                                                            this.selected = Some(uuid);
+                                                            cx.notify();
+                                                        }
+                                                    })
+                                                    .context(
+                                                        "Failed to select project in ProjectManagerWindow"
+                                                    )
+                                                );
+                                                if let Some(path) = &opened_path {
+                                                    if activate_project_window(app, path) {
+                                                        window.remove_window();
+                                                    } else {
+                                                        warn!(
+                                                            "No window found for opened project {}",
+                                                            path.display()
+                                                        );
+                                                    }
+                                                    return;
+                                                }
+                                                let Some(path) = available_path.clone() else {
+                                                    return;
+                                                };
+                                                let handle = window.window_handle();
+                                                let manager = manager.clone();
+                                                app.spawn(async move |cx| {
+                                                    open_project_and_replace(
+                                                        manager, path, handle, cx,
+                                                    )
+                                                    .await;
+                                                })
+                                                .detach();
+                                            }
+                                        });
+                                        match project_status_overlay(
+                                            theme,
+                                            uuid,
+                                            &item.entry.state,
+                                        ) {
+                                            Some(overlay) => card.overlay(overlay),
+                                            None => card,
+                                        }
+                                    }))
                                         }),
                                 ),
                         ),
@@ -410,4 +484,24 @@ fn project_status_overlay(
             .tooltip_text(detail)
             .into_any_element(),
     )
+}
+
+fn activate_project_window(app: &mut App, project_path: &std::path::Path) -> bool {
+    for handle in app.windows() {
+        let Some(window) = handle.downcast::<MainWindow>() else {
+            continue;
+        };
+        let matches = window
+            .read_with(app, |main_window, _app| {
+                main_window.project_path() == project_path
+            })
+            .unwrap_or(false);
+        if matches {
+            let _ = window.update(app, |_main_window, window, _cx| {
+                window.activate_window();
+            });
+            return true;
+        }
+    }
+    false
 }

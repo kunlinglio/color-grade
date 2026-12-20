@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use gpui_base::StyledExt;
+use gpui_base::{InteractiveElementExt, StyledExt};
 
 use crate::assets::AppIcon;
 use crate::get_theme;
@@ -129,7 +129,9 @@ pub struct MediaCard {
     title: Option<SharedString>,
     subtitle: Option<SharedString>,
     overlays: Vec<AnyElement>,
+    selected: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_double_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     style: StyleRefinement,
 }
 
@@ -142,7 +144,9 @@ impl MediaCard {
             title: None,
             subtitle: None,
             overlays: Vec::new(),
+            selected: false,
             on_click: None,
+            on_double_click: None,
             style: StyleRefinement::default(),
         }
     }
@@ -167,11 +171,24 @@ impl MediaCard {
         self
     }
 
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_double_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_double_click = Some(Rc::new(handler));
         self
     }
 }
@@ -195,7 +212,9 @@ impl RenderOnce for MediaCard {
             title,
             subtitle,
             overlays,
+            selected,
             on_click,
+            on_double_click,
             style,
         } = self;
 
@@ -286,13 +305,23 @@ impl RenderOnce for MediaCard {
             .v_flex()
             .p(px(PADDING))
             .gap(px(6.0))
-            .rounded(theme.radii.medium)
-            .hover(|style| style.bg(theme.colors.interactive.hover))
+            .rounded(theme.radii.large)
+            .when(selected, |card| card.bg(theme.colors.background.selected))
+            .hover(move |style| {
+                style.bg(if selected {
+                    theme.colors.interactive.selected_hover_and_active
+                } else {
+                    theme.colors.interactive.hover
+                })
+            })
             .refine_style(&style)
             .child(thumb)
             .child(footer)
             .when_some(on_click, |card, on_click| {
                 card.on_click(move |event, window, cx| on_click(event, window, cx))
+            })
+            .when_some(on_double_click, |card, on_double_click| {
+                card.on_double_click(move |event, window, cx| on_double_click(event, window, cx))
             })
             .into_any_element()
     }
