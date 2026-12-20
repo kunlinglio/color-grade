@@ -44,7 +44,8 @@ fn main() {
 /// The build lives in different places per platform:
 ///   - Windows:    `%TEMP%/ocrs/<hash>/cmake-<generator>/build`
 ///     (ocio-sys 0.4.0 relocates it here to dodge Windows' path-length limit)
-///   - macOS/Linux: `target/<profile>/build/ocio-sys-<hash>/out/cmake-<generator>/build`
+///   - macOS/Linux: `target/<profile>/build/ocio-sys/<hash>/out/cmake-<generator>/build`
+///     (legacy Cargo: `target/<profile>/build/ocio-sys-<hash>/out/cmake-<generator>/build`)
 fn newest_compile_database() -> std::io::Result<Option<PathBuf>> {
     let mut newest: Option<(SystemTime, PathBuf)> = None;
 
@@ -68,35 +69,61 @@ fn newest_compile_database() -> std::io::Result<Option<PathBuf>> {
         }
     }
 
-    // macOS/Linux (and older ocio-sys): the build lives under OUT_DIR.
+    // macOS/Linux (and older ocio-sys): the build lives under OUT_DIR's Cargo
+    // build directory (`target/<profile>/build`).
     let out_dir = PathBuf::from(
         env::var_os("OUT_DIR").ok_or_else(|| std::io::Error::other("OUT_DIR is not set"))?,
     );
     let build_root = out_dir
         .ancestors()
-        .nth(2)
+        .find(|path| path.file_name().is_some_and(|name| name == "build"))
         .ok_or_else(|| std::io::Error::other("OUT_DIR has no Cargo build directory"))?;
+
+    // Cargo layouts:
+    //   - modern: `build/ocio-sys/<hash>/out/cmake-*/build/compile_commands.json`
+    //   - legacy: `build/ocio-sys-<hash>/out/cmake-*/build/compile_commands.json`
+    let mut out_dirs = Vec::new();
     if let Ok(entries) = fs::read_dir(build_root) {
         for entry in entries {
             let entry = entry?;
-            if !entry.file_name().to_string_lossy().starts_with("ocio-sys-") {
-                continue;
-            }
-            let files = match fs::read_dir(entry.path().join("out")) {
-                Ok(files) => files,
-                // Cargo also creates ocio-sys directories for the build-script
-                // executable; those have no out directory.
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            for file in files {
-                let file = file?;
-                if file.file_name().to_string_lossy().starts_with("cmake-") {
-                    consider(
-                        &mut newest,
-                        file.path().join("build").join("compile_commands.json"),
-                    )?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == "ocio-sys" {
+                let hash_dirs = match fs::read_dir(entry.path()) {
+                    Ok(hash_dirs) => hash_dirs,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                };
+                for hash_dir in hash_dirs {
+                    let hash_dir = hash_dir?;
+                    // Stray files (e.g. .DS_Store) can end up in the build directory.
+                    if hash_dir.path().is_dir() {
+                        out_dirs.push(hash_dir.path().join("out"));
+                    }
                 }
+            } else if name.starts_with("ocio-sys-") {
+                out_dirs.push(entry.path().join("out"));
+            }
+        }
+    }
+    for out in out_dirs {
+        if !out.is_dir() {
+            continue;
+        }
+        let files = match fs::read_dir(&out) {
+            Ok(files) => files,
+            // Cargo also creates ocio-sys directories for the build-script
+            // executable; those have no out directory.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for file in files {
+            let file = file?;
+            if file.file_name().to_string_lossy().starts_with("cmake-") {
+                consider(
+                    &mut newest,
+                    file.path().join("build").join("compile_commands.json"),
+                )?;
             }
         }
     }
