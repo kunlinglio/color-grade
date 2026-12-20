@@ -166,9 +166,17 @@ impl ProjectManagerWindow {
                 let manager =
                     cx.read_global::<ColorGradeApp, _>(|this, _cx| this.project_manager_handler());
                 match manager.open_project(project_path.clone()).await {
-                    Ok((path, title, handler, media_sub, thumb_client)) => {
+                    Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
                         cx.update(|app| {
-                            MainWindow::open(app, handler, path, title, media_sub, thumb_client)
+                            MainWindow::open(
+                                app,
+                                handler,
+                                path,
+                                title,
+                                media_sub,
+                                thumb_client,
+                                dirty_rx,
+                            )
                         });
                     }
                     Err(e) => {

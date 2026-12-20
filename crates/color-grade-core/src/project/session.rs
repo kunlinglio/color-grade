@@ -40,6 +40,13 @@ pub(super) struct Session {
     thread_pool: Arc<ThreadPool>,
     settings: Arc<ProjectSettingsContext>,
 
+    // States to report dirty
+    /// The snapshot aligned with project store.
+    baseline: SessionSnapshot,
+    dirty_tx: async_channel::Sender<bool>,
+    /// Last dirty state reported to the runtime.
+    reported_dirty: Option<bool>,
+
     // States for current session
     media: Arc<Media>,
     transform: MediaTransform,
@@ -140,6 +147,8 @@ impl Session {
     pub fn new(
         media: Arc<Media>,
         from: SessionSnapshot,
+        baseline: SessionSnapshot,
+        dirty_tx: async_channel::Sender<bool>,
         render_backend: Arc<dyn RenderBackend>,
         thread_pool: Arc<ThreadPool>,
         mut trace: TraceEvent,
@@ -236,12 +245,15 @@ impl Session {
         let (scope_tx, scope_rx) = async_channel::bounded(1);
         let (monitor_tx, monitor_rx) = async_channel::bounded(1);
 
-        let default_output_color_space = settings
-            .resolve(|settings| &settings.default_output_color_space);
-        let session = Session {
+        let default_output_color_space =
+            settings.resolve(|settings| &settings.default_output_color_space);
+        let mut session = Session {
             cmd_rx,
             thread_pool,
             settings,
+            baseline,
+            dirty_tx,
+            reported_dirty: None,
             media,
             workflow: workflow.clone(),
             transform,
@@ -272,6 +284,7 @@ impl Session {
             render_option,
             default_output_color_space,
         };
+        session.report_dirty();
         Ok((session, client, scope_rx, monitor_rx))
     }
 
@@ -279,6 +292,7 @@ impl Session {
     pub async fn main_loop(
         mut self,
         saving_rx: async_channel::Receiver<oneshot::Sender<SessionSnapshot>>,
+        baseline_rx: async_channel::Receiver<SessionSnapshot>,
     ) -> (
         SessionSnapshot,
         oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>,
@@ -371,10 +385,16 @@ impl Session {
                             warn!("Failed to send scope to UI: {e:#}");
                         };
                     },
-                    savint_tx = saving_rx.recv().fuse() => {
-                        let savint_tx = savint_tx
+                    saving_tx = saving_rx.recv().fuse() => {
+                        let saving_tx = saving_tx
                             .expect("saving channel closed while session is alive");
-                        let _ = savint_tx.send(self.snapshot());
+                        let _ = saving_tx.send(self.snapshot());
+                    }
+                    baseline = baseline_rx.recv().fuse() => {
+                        let baseline = baseline
+                            .expect("baseline channel closed while session is alive");
+                        self.baseline = baseline;
+                        self.report_dirty();
                     }
             };
         }
@@ -392,6 +412,7 @@ impl Session {
                 if need_render {
                     self.render(trace, None);
                 }
+                self.report_dirty();
             }
             Command::UpdateTransform {
                 transform: new_transform,
@@ -408,6 +429,7 @@ impl Session {
                     None,
                     Arc::clone(&self.decoded),
                 ));
+                self.report_dirty();
             }
             Command::UpdateDecodeOptions { options, mut trace } => {
                 trace.mark("Queue in Session channel");
@@ -418,6 +440,7 @@ impl Session {
                 trace.set_param("decode", format!("{:?}", self.decode_options));
                 self.decode_service
                     .submit((self.media.clone(), self.decode_options, trace));
+                self.report_dirty();
             }
             Command::UpdateRenderOption { new, mut trace } => {
                 trace.mark("Queue in Session channel");
@@ -426,6 +449,7 @@ impl Session {
                 }
                 self.render_option = new;
                 self.render(trace, None);
+                self.report_dirty();
             }
             Command::ReloadMedia {
                 media: new_media,
@@ -516,6 +540,14 @@ impl Session {
             decode: self.decode_options,
             workflow: self.workflow.snapshot(),
             render_option: self.render_option,
+        }
+    }
+
+    fn report_dirty(&mut self) {
+        let is_dirty = self.snapshot() != self.baseline;
+        if self.reported_dirty != Some(is_dirty) {
+            self.reported_dirty = Some(is_dirty);
+            let _ = self.dirty_tx.force_send(is_dirty);
         }
     }
 

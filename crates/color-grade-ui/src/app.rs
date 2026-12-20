@@ -118,7 +118,14 @@ impl ColorGradeApp {
                             let manager = cg_app.project_manager_handler();
                             app.spawn(async move |cx| {
                                 match manager.open_project(project_path.clone()).await {
-                                    Ok((path, title, handler, media_sub, thumb_client)) => {
+                                    Ok((
+                                        path,
+                                        title,
+                                        handler,
+                                        media_sub,
+                                        thumb_client,
+                                        dirty_rx,
+                                    )) => {
                                         cx.update(|app| {
                                             MainWindow::open(
                                                 app,
@@ -127,6 +134,7 @@ impl ColorGradeApp {
                                                 title,
                                                 media_sub,
                                                 thumb_client,
+                                                dirty_rx,
                                             )
                                         });
                                     }

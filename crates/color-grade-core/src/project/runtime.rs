@@ -28,27 +28,33 @@ use super::session::Session;
 use super::store::ProjectStore;
 use super::{OpenProgress, ProjectSummary, SessionSnapshot};
 
+struct OpenedSession {
+    rel_path: ProjectRelPath,
+    task: RemoteHandle<(
+        SessionSnapshot,
+        oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>,
+    )>,
+    save_tx: async_channel::Sender<oneshot::Sender<SessionSnapshot>>,
+    baseline_tx: async_channel::Sender<SessionSnapshot>,
+    dirty_rx: async_channel::Receiver<bool>,
+}
+
 /// The super heavy struct, saving all the source needed for a opening project.
 pub struct ProjectRuntime {
     uuid: Uuid,
     root: ProjectRoot,
     cover_tx: mpsc::UnboundedSender<ProjectCover>,
 
-    /// (Relative path from root, session handler)
-    opened: Option<(
-        ProjectRelPath,
-        RemoteHandle<(
-            SessionSnapshot,
-            oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>,
-        )>,
-        async_channel::Sender<oneshot::Sender<SessionSnapshot>>,
-    )>,
+    opened: Option<OpenedSession>,
 
     /// For quit sessions
     to_save: HashMap<ProjectRelPath, SessionSnapshot>,
     /// The cover will be publish when saving
     cover_to_save: Option<Vec<u8>>,
     pending_covers: FuturesUnordered<oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>>,
+
+    /// Notifies the UI about changes of the project dirty state.
+    dirty_tx: async_channel::Sender<bool>,
 
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
@@ -72,6 +78,7 @@ impl ProjectRuntime {
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
+        async_channel::Receiver<bool>, // dirty rx
         ProjectSummary,
     )> {
         let default_name = root.file_name().map_or_else(
@@ -92,11 +99,13 @@ impl ProjectRuntime {
             error!("Failed to list edited media: {e:#}");
             Vec::new()
         }));
+        let (dirty_tx, dirty_rx) = async_channel::unbounded();
         let mut this = ProjectRuntime {
             root,
             to_save: HashMap::new(),
             pending_covers: FuturesUnordered::new(),
             opened: None,
+            dirty_tx,
             uuid: summary.uuid,
             cover_tx,
             cover_to_save: None,
@@ -138,6 +147,7 @@ impl ProjectRuntime {
             },
             media_sub,
             thumb_client,
+            dirty_rx,
             summary,
         ))
     }
@@ -181,10 +191,27 @@ impl ProjectRuntime {
                     };
                     self.cover_to_save = Some(cover);
                 }
+                dirty = async {
+                    let Some(opened) = &self.opened else {
+                        return std::future::pending().await;
+                    };
+                    match opened.dirty_rx.recv().await {
+                        Ok(dirty) => dirty,
+                        Err(_) => std::future::pending().await,
+                    }
+                }.fuse() => {
+                    let _ = self.dirty_tx.try_send(dirty || !self.to_save.is_empty());
+                }
                 _ = self.media_manager.handle_event().fuse() => {},
                 _ = self.thumbnail_manager.handle_event().fuse() => {},
             }
         }
+    }
+
+    fn is_saved(&mut self, rel_path: &ProjectRelPath, snapshot: &SessionSnapshot) -> bool {
+        self.store
+            .load_edits(rel_path)
+            .is_ok_and(|saved| saved == *snapshot)
     }
 
     async fn handle_command(&mut self, cmd: Command, spawner: &LocalSpawner) {
@@ -205,16 +232,15 @@ impl ProjectRuntime {
             Command::Save { tx } => {
                 info!("Saving project {}...", self.root.display());
                 // Check if session closed
-                match &mut self.opened {
-                    Some((_, handle, _)) => {
-                        if let Some((snapshot, cover_rx)) = (&mut *handle).fuse().now_or_never() {
-                            let (rel_path, _, _) = self.opened.take().unwrap();
-                            self.to_save.insert(rel_path, snapshot);
-                            self.pending_covers.push(cover_rx);
+                if let Some(opened) = &mut self.opened {
+                    if let Some((snapshot, cover_rx)) = (&mut opened.task).fuse().now_or_never() {
+                        let opened = self.opened.take().unwrap();
+                        if !self.is_saved(&opened.rel_path, &snapshot) {
+                            self.to_save.insert(opened.rel_path, snapshot);
                         }
+                        self.pending_covers.push(cover_rx);
                     }
-                    None => {}
-                };
+                }
 
                 // Save edits in to_save
                 let to_save = std::mem::take(&mut self.to_save);
@@ -231,24 +257,35 @@ impl ProjectRuntime {
                 }
 
                 // Save edits in opened session
-                let saved_snapshot = 'save: {
-                    let Some((rel_path, _, save_tx)) = &self.opened else {
+                let snapshot_to_save = 'save: {
+                    let Some(opened) = &self.opened else {
                         break 'save Ok(None);
                     };
+                    let rel_path = opened.rel_path.clone();
                     let (snap_tx, snap_rx) = oneshot::channel();
-                    if let Err(e) = save_tx.force_send(snap_tx) {
+                    if let Err(e) = opened.save_tx.force_send(snap_tx) {
                         break 'save Err(anyhow::anyhow!(
                             "Failed to send save command to session: {e}"
                         ));
                     }
                     match snap_rx.await {
-                        Ok(snapshot) => Ok(Some((rel_path.clone(), snapshot))),
+                        Ok(snapshot) => Ok(Some((rel_path, snapshot))),
                         Err(_) => Err(anyhow::anyhow!("Session quit before replying snapshot")),
                     }
                 };
-                match saved_snapshot {
+                match snapshot_to_save {
                     Ok(Some((rel_path, snapshot))) => {
-                        results.push(self.store.save_edits(&rel_path, &snapshot));
+                        let store_result = if self.is_saved(&rel_path, &snapshot) {
+                            Ok(())
+                        } else {
+                            self.store.save_edits(&rel_path, &snapshot)
+                        };
+                        if store_result.is_ok() {
+                            if let Some(opened) = &self.opened {
+                                let _ = opened.baseline_tx.force_send(snapshot);
+                            }
+                        }
+                        results.push(store_result);
                     }
                     Ok(None) => {}
                     Err(e) => results.push(Err(e)),
@@ -271,6 +308,8 @@ impl ProjectRuntime {
                 }
 
                 info!("Project {} saved!", self.root.display());
+                let dirty = results.iter().any(|res| matches!(res, Err(_)));
+                let _ = self.dirty_tx.force_send(dirty);
                 let _ = tx.send(results);
             }
         }
@@ -288,25 +327,34 @@ impl ProjectRuntime {
         async_channel::Receiver<(Arc<RenderedFrame>, TraceEvent)>,
     )> {
         trace.mark("Queue in Runtime command channel");
-        if let Some((rel_path, old, _)) = &mut self.opened.take() {
-            let (to_save, cover_rx) = old.await;
-            self.to_save.insert(rel_path.clone(), to_save);
+        if let Some(opened) = self.opened.take() {
+            let OpenedSession { rel_path, task, .. } = opened;
+            let (snapshot, cover_rx) = task.await;
+            if !self.is_saved(&rel_path, &snapshot) {
+                self.to_save.insert(rel_path, snapshot);
+            }
             self.pending_covers.push(cover_rx);
         };
 
         let rel_path = self.rel_from_root(&from.path)?;
+        let saved = self
+            .store
+            .load_edits(&rel_path)
+            .with_context(|| format!("failed to load edits at {}", rel_path.display()))?;
         // Keep the pending edits in `to_save` until the new session is actually
         // created, so a failed open never discards them.
-        let edits = match self.to_save.get(&rel_path) {
-            Some(edit) => edit.clone(),
-            None => self
-                .store
-                .load_edits(&rel_path)
-                .with_context(|| format!("failed to load edits at {}", rel_path.display()))?,
-        };
+        let edits = self
+            .to_save
+            .get(&rel_path)
+            .cloned()
+            .unwrap_or_else(|| saved.clone());
+        let initially_dirty = edits != saved;
+        let (dirty_tx, dirty_rx) = async_channel::unbounded();
         let (session, session_client, scope_rx, monitor_rx) = Session::new(
             from.clone(),
             edits,
+            saved,
+            dirty_tx,
             self.render_backend.clone(),
             self.thread_pool.clone(),
             trace,
@@ -315,13 +363,23 @@ impl ProjectRuntime {
         )
         .with_context(|| format!("failed to open media {}", from.path.display()))?;
         let (save_tx, save_rx) = async_channel::unbounded();
-        let (fut, handle) = session.main_loop(save_rx).remote_handle();
+        let (baseline_tx, baseline_rx) = async_channel::unbounded();
+        let (fut, handle) = session.main_loop(save_rx, baseline_rx).remote_handle();
         if let Err(e) = spawner.spawn(fut) {
             return Err(anyhow::anyhow!("Failed to spawn session task: {e}"));
         }
 
         self.to_save.remove(&rel_path);
-        let _ = std::mem::replace(&mut self.opened, Some((rel_path, handle, save_tx)));
+        self.opened = Some(OpenedSession {
+            rel_path,
+            task: handle,
+            save_tx,
+            baseline_tx,
+            dirty_rx,
+        });
+        let _ = self
+            .dirty_tx
+            .force_send(initially_dirty || !self.to_save.is_empty());
         Ok((session_client, scope_rx, monitor_rx))
     }
 

@@ -150,7 +150,7 @@ impl ProjectManager {
                 let result = self.open_project(path);
                 // The caller may have gone away while the project was
                 // opening; close it instead of leaking the runtime.
-                if let Err(Ok((path, _, _, _, _))) = reply.send(result) {
+                if let Err(Ok((path, _, _, _, _, _))) = reply.send(result) {
                     self.close_project(&path);
                 }
             }
@@ -169,6 +169,7 @@ impl ProjectManager {
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
+        async_channel::Receiver<bool>,
     )> {
         let root = ProjectRoot::new(&path)?;
 
@@ -179,7 +180,7 @@ impl ProjectManager {
             anyhow::bail!("Project {} already opened", root.display());
         }
         // record to db
-        let (thread, handler, media_sub, thumb_client, summary) = ProjectRuntime::new(
+        let (thread, handler, media_sub, thumb_client, dirty_rx, summary) = ProjectRuntime::new(
             root.clone(),
             self.thread_pool.clone(),
             self.cover_tx.clone(),
@@ -190,7 +191,14 @@ impl ProjectManager {
         // the name will sync to project manager db later, so we do not need to write back here
         self.opened
             .insert(root.to_string_lossy().into_owned(), thread);
-        Ok((root, summary.name, handler, media_sub, thumb_client))
+        Ok((
+            root,
+            summary.name,
+            handler,
+            media_sub,
+            thumb_client,
+            dirty_rx,
+        ))
     }
 
     fn close_project(&mut self, path: &Path) {
@@ -306,6 +314,7 @@ impl ProjectManagerHandler {
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
+        async_channel::Receiver<bool>,
     )> {
         let (reply, response) = oneshot::channel();
         self.cmd_sender
@@ -364,6 +373,7 @@ enum Command {
                 ProjectRuntimeHandler,
                 MediaSubscription,
                 ThumbnailManagerClient,
+                async_channel::Receiver<bool>,
             )>,
         >,
     },
