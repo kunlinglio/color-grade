@@ -4,6 +4,7 @@ use std::sync::Arc;
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::OpenProgress;
+use crate::settings::MonitorOutputTransform;
 
 use super::render_list::RenderList;
 use super::{MediaTransform, OutputColorSpace, RenderedFrame};
@@ -34,6 +35,7 @@ pub trait RenderBackend: Send + Sync {
         &self,
         list: RenderList,
         option: OutputColorSpace,
+        monitor_output_transform: MonitorOutputTransform,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent);
@@ -49,7 +51,11 @@ pub trait RenderBackend: Send + Sync {
 
     /// Use color managed pipeline to render thumbnails.
     /// If you want to rendered in lower resolution, please sampled before calling this function.
-    fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame>;
+    fn render_thumbnail(
+        &self,
+        from: Arc<DecodedImage>,
+        monitor_output_transform: MonitorOutputTransform,
+    ) -> Arc<RenderedFrame>;
 }
 
 /// An opaque pointer to a frame buffer from backend.

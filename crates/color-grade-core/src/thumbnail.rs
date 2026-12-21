@@ -10,7 +10,7 @@ use crate::media::DecodedImage;
 use crate::media::Media;
 use crate::media::MediaHash;
 use crate::render::{RenderBackend, RenderedFrame};
-use crate::settings::ProjectSettingsContext;
+use crate::settings::{MonitorOutputTransform, ProjectSettingsContext};
 
 /// The max size of thumbnail image.
 /// (size = max(height, width))
@@ -53,8 +53,11 @@ pub struct Thumbnail {
 }
 
 struct Cache {
-    thumbnails: LruCache<(ThumbnailSize, MediaHash), Arc<Thumbnail>>,
-    in_flight: HashMap<(ThumbnailSize, MediaHash), Vec<oneshot::Sender<Option<Arc<Thumbnail>>>>>,
+    thumbnails: LruCache<(ThumbnailSize, MediaHash, MonitorOutputTransform), Arc<Thumbnail>>,
+    in_flight: HashMap<
+        (ThumbnailSize, MediaHash, MonitorOutputTransform),
+        Vec<oneshot::Sender<Option<Arc<Thumbnail>>>>,
+    >,
 }
 
 impl Cache {
@@ -70,6 +73,7 @@ pub struct ThumbnailManager {
     cache: Arc<Mutex<Cache>>,
     thread_pool: Arc<ThreadPool>,
     render_backend: Arc<dyn RenderBackend>,
+    settings: ProjectSettingsContext,
 
     client_rx: mpsc::UnboundedReceiver<(
         Arc<Media>,
@@ -98,6 +102,7 @@ impl ThumbnailManager {
         ThumbnailManager {
             cache: Arc::new(Mutex::new(Cache::new(NonZero::new(capacity).unwrap()))),
             render_backend,
+            settings: settings.clone(),
             thread_pool,
             client_rx,
             client_tx,
@@ -114,7 +119,10 @@ impl ThumbnailManager {
         let Ok((media, size, tx)) = self.client_rx.recv().await else {
             return;
         };
-        let key = (size, media.hash);
+        let monitor_output_transform = self
+            .settings
+            .resolve(|settings| &settings.monitor_output_transform);
+        let key = (size, media.hash, monitor_output_transform);
         {
             let mut cache_guard = self.cache.lock().unwrap();
             if let Some(thumb) = cache_guard.thumbnails.get(&key) {
@@ -130,7 +138,7 @@ impl ThumbnailManager {
         let cache = self.cache.clone();
         let render_backend = self.render_backend.clone();
         self.thread_pool.spawn(move || {
-            let res = load_thumbnail(&media, size, render_backend);
+            let res = load_thumbnail(&media, size, render_backend, monitor_output_transform);
             let mut cache_guard = cache.lock().unwrap();
             let waiters = cache_guard.in_flight.remove(&key).unwrap_or_default();
             let reply = match res {
@@ -177,12 +185,13 @@ fn load_thumbnail(
     media: &Arc<Media>,
     size: ThumbnailSize,
     backend: Arc<dyn RenderBackend>,
+    monitor_output_transform: MonitorOutputTransform,
 ) -> anyhow::Result<Thumbnail> {
     let decoded = Arc::new(DecodedImage::decode_thumb_from(
         media,
         size.pixels(),
         size.pixels(),
     )?);
-    let frame = backend.render_thumbnail(decoded);
+    let frame = backend.render_thumbnail(decoded, monitor_output_transform);
     Ok(Thumbnail { frame })
 }

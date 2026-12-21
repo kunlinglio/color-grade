@@ -2,12 +2,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use ocio_rs::StaticCPUProcessor;
 use rayon::ThreadPool;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rayon::prelude::*;
 
-use super::cpu_color_pipe::CPUColorPipeline;
+use super::cpu_color_pipe::{CPUColorPipeline, CPUOutputTransform};
 use super::cpu_kernel::{self, CPUFrame};
 use super::{
     BackendFrame, MediaTransform, Op, OutputColorSpace, RenderBackend, RenderList, RenderedFrame,
@@ -16,21 +15,21 @@ use super::{
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
+use crate::settings::MonitorOutputTransform;
 
 /// The high-performance CPU backend implementation.
 /// Different with ScalarBackend, this implementation introduced many optimization
 /// to improve its performance on CPU.
 pub struct CPUBackend {
     thread_pool: Arc<ThreadPool>,
-    color_pipe: CPUColorPipeline,
+    color_pipe: Arc<CPUColorPipeline>,
 }
 
 impl CPUBackend {
     pub fn new(thread_pool: Arc<ThreadPool>) -> Self {
-        let color_pipe = CPUColorPipeline::new();
         Self {
             thread_pool,
-            color_pipe,
+            color_pipe: CPUColorPipeline::shared(),
         }
     }
 
@@ -52,8 +51,7 @@ impl CPUBackend {
         height: usize,
         pixel_offset: usize,
         detail: &mut TraceEvent,
-        output_trans: &StaticCPUProcessor,
-        render_option: &OutputColorSpace,
+        output_trans: &CPUOutputTransform,
     ) -> anyhow::Result<()> {
         let tile_len = from.len();
         let RenderList {
@@ -131,14 +129,7 @@ impl CPUBackend {
 
         // Take output
         let output = &mut slots[output.id() as usize];
-        match render_option {
-            OutputColorSpace::ACEScct => {
-                // pass
-            }
-            OutputColorSpace::DisplayP3 => {
-                CPUColorPipeline::apply(output, output_trans);
-            }
-        }
+        output_trans.apply(output);
         detail.mark("Output");
 
         cpu_frame.copy_from_slice(output);
@@ -235,6 +226,7 @@ impl RenderBackend for CPUBackend {
         &self,
         list: RenderList,
         render_option: OutputColorSpace,
+        monitor_output_transform: MonitorOutputTransform,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
@@ -250,8 +242,11 @@ impl RenderBackend for CPUBackend {
         if let Some(progress) = progress {
             progress.begin(OpenStage::Rendering, tile_count as u32);
         }
-        let output_trans = self.color_pipe.get_output();
+        let output_trans = self
+            .color_pipe
+            .select_output(render_option, monitor_output_transform);
         let threads = self.thread_pool.current_num_threads();
+        render.set_param("monitor_output_transform", output_trans.name());
         render.set_param("backend", "cpu");
         render.set_param("tile_count", tile_count);
         render.set_param("threads", threads);
@@ -286,7 +281,6 @@ impl RenderBackend for CPUBackend {
                         pixel_offset,
                         &mut detail,
                         &output_trans,
-                        &render_option,
                     )
                     .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
                     .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
@@ -375,13 +369,19 @@ impl RenderBackend for CPUBackend {
     }
 
     /// NOTE: This is rendered in single thread.
-    fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
+    fn render_thumbnail(
+        &self,
+        from: Arc<DecodedImage>,
+        monitor_output_transform: MonitorOutputTransform,
+    ) -> Arc<RenderedFrame> {
         let mut buffer = CPUFrame::from_frame(&from);
 
         let input_trans = self.color_pipe.get_input(from.color_profile());
         CPUColorPipeline::apply(&mut buffer.rgba, input_trans.as_ref());
-        let output_trans = self.color_pipe.get_output();
-        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
+        let output_trans = self
+            .color_pipe
+            .select_output(OutputColorSpace::DisplayP3, monitor_output_transform);
+        output_trans.apply(&mut buffer.rgba);
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
 
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);

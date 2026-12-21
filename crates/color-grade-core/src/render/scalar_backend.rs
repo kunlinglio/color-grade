@@ -11,18 +11,20 @@ use super::{BackendFrame, MediaTransform, OutputColorSpace, RenderedFrame};
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::{OpenProgress, OpenStage};
+use crate::settings::MonitorOutputTransform;
 
 /// The most basic render backend. It deliberately favors prioritize over
 /// performance and serves as the reference implementation for regression tests
 /// against optimized backends.
 pub struct ScalarBackend {
-    color_pipe: CPUColorPipeline,
+    color_pipe: Arc<CPUColorPipeline>,
 }
 
 impl ScalarBackend {
     pub fn new() -> Self {
-        let color_pipe = CPUColorPipeline::new();
-        Self { color_pipe }
+        Self {
+            color_pipe: CPUColorPipeline::shared(),
+        }
     }
 
     fn execute(&self, list: RenderList, source: &CPUFrame) -> anyhow::Result<cpu_kernel::CPUFrame> {
@@ -214,11 +216,16 @@ impl RenderBackend for ScalarBackend {
         &self,
         list: RenderList,
         render_option: OutputColorSpace,
+        monitor_output_transform: MonitorOutputTransform,
         source: BackendFrame,
         progress: Option<&OpenProgress>,
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent) {
         let source = source.downcast::<CPUFrame>();
         let mut detail = TraceEvent::new("Critical tile");
+        let output_trans = self
+            .color_pipe
+            .select_output(render_option, monitor_output_transform);
+        detail.set_param("monitor_output_transform", output_trans.name());
         detail.set_param("backend", "scalar");
         detail.set_param("ops", list.ops.len());
         detail.set_param("slots", list.slot_count);
@@ -237,15 +244,7 @@ impl RenderBackend for ScalarBackend {
         }
 
         detail.mark("Output");
-        match render_option {
-            OutputColorSpace::ACEScct => {
-                // pass output transform
-            }
-            OutputColorSpace::DisplayP3 => {
-                let output_trans = self.color_pipe.get_output();
-                CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
-            }
-        }
+        output_trans.apply(&mut buffer.rgba);
         if let Some(progress) = progress {
             progress.tick();
         }
@@ -302,13 +301,19 @@ impl RenderBackend for ScalarBackend {
         )
     }
 
-    fn render_thumbnail(&self, from: Arc<DecodedImage>) -> Arc<RenderedFrame> {
+    fn render_thumbnail(
+        &self,
+        from: Arc<DecodedImage>,
+        monitor_output_transform: MonitorOutputTransform,
+    ) -> Arc<RenderedFrame> {
         let mut buffer = CPUFrame::from_frame(&from);
 
         let input_trans = self.color_pipe.get_input(from.color_profile());
         CPUColorPipeline::apply(&mut buffer.rgba, input_trans.as_ref());
-        let output_trans = self.color_pipe.get_output();
-        CPUColorPipeline::apply(&mut buffer.rgba, output_trans.as_ref());
+        let output_trans = self
+            .color_pipe
+            .select_output(OutputColorSpace::DisplayP3, monitor_output_transform);
+        output_trans.apply(&mut buffer.rgba);
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
 
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);

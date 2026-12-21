@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use xxhash_rust::xxh3::xxh3_64;
 
 use super::{BlendMode, Generator, MediaTransform, OutputColorSpace, PointwiseOp, RenderedFrame};
@@ -5,6 +7,102 @@ use crate::color::aces_cct;
 use crate::math::fast;
 use crate::media::DecodedImage;
 use crate::render::BrightnessMask;
+
+/// Fixed 129^3 RGB LUT
+///
+/// `index = (r * 129 + g) * 129 + b`.
+pub(super) struct Lut129 {
+    min: f32,
+    scale: f32,
+    rgb: Box<[[f32; 3]; Lut129::LEN]>,
+}
+
+impl Lut129 {
+    pub(super) const SIZE: usize = 129;
+    pub(super) const LEN: usize = Self::SIZE * Self::SIZE * Self::SIZE;
+
+    pub(super) fn new(
+        range: RangeInclusive<f32>,
+        mut transform: impl FnMut(&mut [[f32; 3]]) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Self> {
+        const BLOCK_PIXELS: usize = 4096;
+
+        let (min, max) = range.into_inner();
+        let scale = (Self::SIZE - 1) as f32 / (max - min);
+        anyhow::ensure!(
+            min.is_finite() && max.is_finite() && max > min && scale.is_finite() && scale > 0.0,
+            "Invalid LUT input range",
+        );
+        let mut rgb = vec![[0.0; 3]; Self::LEN].into_boxed_slice();
+        for (block, samples) in rgb.chunks_mut(BLOCK_PIXELS).enumerate() {
+            for (i, sample) in samples.iter_mut().enumerate() {
+                let index = block * BLOCK_PIXELS + i;
+                let coordinates = [
+                    index / (Self::SIZE * Self::SIZE),
+                    (index / Self::SIZE) % Self::SIZE,
+                    index % Self::SIZE,
+                ];
+                *sample = coordinates.map(|coordinate| {
+                    min + coordinate as f32 / (Self::SIZE - 1) as f32 * (max - min)
+                });
+            }
+            transform(samples)?;
+            anyhow::ensure!(
+                samples.iter().flatten().all(|v| v.is_finite()),
+                "Non-finite LUT sample"
+            );
+        }
+        let rgb = rgb.try_into().unwrap();
+        Ok(Self { min, scale, rgb })
+    }
+
+    #[inline(always)]
+    pub(super) fn sample(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let mut base = [0; 3];
+        let mut fraction = [0.0; 3];
+        for c in 0..3 {
+            let position = ((rgb[c] - self.min) * self.scale).clamp(0.0, (Self::SIZE - 1) as f32);
+            base[c] = (position as usize).min(Self::SIZE - 2);
+            fraction[c] = position - base[c] as f32;
+        }
+        // Sort fractional coordinates to select one of the six tetrahedra.
+        let mut axes = [0, 1, 2];
+        if fraction[axes[0]] < fraction[axes[1]] {
+            axes.swap(0, 1);
+        }
+        if fraction[axes[1]] < fraction[axes[2]] {
+            axes.swap(1, 2);
+        }
+        if fraction[axes[0]] < fraction[axes[1]] {
+            axes.swap(0, 1);
+        }
+        let strides = [Self::SIZE * Self::SIZE, Self::SIZE, 1];
+        let i0 = base[0] * strides[0] + base[1] * strides[1] + base[2];
+        let i1 = i0 + strides[axes[0]];
+        let i2 = i1 + strides[axes[1]];
+        let i3 = i0 + strides.iter().sum::<usize>();
+        std::array::from_fn(|c| {
+            let [a, b, d, e] = [
+                self.rgb[i0][c],
+                self.rgb[i1][c],
+                self.rgb[i2][c],
+                self.rgb[i3][c],
+            ];
+            a + fraction[axes[0]] * (b - a)
+                + fraction[axes[1]] * (d - b)
+                + fraction[axes[2]] * (e - d)
+        })
+    }
+}
+
+#[inline(always)]
+pub(super) fn apply_lut(rgba: &mut [f32], lut: &Lut129) {
+    assert!(rgba.len().is_multiple_of(4));
+    for px in rgba.chunks_exact_mut(4) {
+        let rgb = lut.sample([px[0], px[1], px[2]]);
+        px[..3].copy_from_slice(&rgb);
+    }
+}
 
 /// Intermediate frame representation used between processing steps.
 #[derive(Clone, Debug)]

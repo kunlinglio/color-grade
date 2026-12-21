@@ -12,7 +12,7 @@ use crate::render::{
     BackendFrame, MediaTransform, OutputColorSpace, RenderBackend, RenderList, RenderedFrame,
     ScopeGraph, Slot,
 };
-use crate::settings::ProjectSettingsContext;
+use crate::settings::{MonitorOutputTransform, ProjectSettingsContext};
 use crate::task::{OneFlight, OneFlightReceiver};
 
 use super::open_progress::OpenStage;
@@ -67,6 +67,7 @@ pub(super) struct Session {
         (
             RenderList,
             OutputColorSpace,
+            MonitorOutputTransform,
             BackendFrame,
             TraceEvent,
             Option<Arc<OpenProgress>>,
@@ -209,16 +210,22 @@ impl Session {
         // render service
         let (render_service, render_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(list, render_option, source, mut trace, progress): (
+            move |(list, render_option, monitor_output_transform, source, mut trace, progress): (
                 RenderList,
                 OutputColorSpace,
+                MonitorOutputTransform,
                 BackendFrame,
                 TraceEvent,
                 Option<Arc<OpenProgress>>,
             )| {
                 trace.mark("Queue in OneFlight");
-                let (frame, rendered, tile_event) =
-                    render_backend.handle_render(list, render_option, source, progress.as_deref());
+                let (frame, rendered, tile_event) = render_backend.handle_render(
+                    list,
+                    render_option,
+                    monitor_output_transform,
+                    source,
+                    progress.as_deref(),
+                );
                 trace.mark_with_event("Render", tile_event);
                 (frame, rendered, trace, render_option)
             }
@@ -525,9 +532,13 @@ impl Session {
                 .settings
                 .resolve(|settings| &settings.default_output_color_space),
         };
+        let monitor_output_transform = self
+            .settings
+            .resolve(|settings| &settings.monitor_output_transform);
         self.render_service.submit((
             render_list,
             output_color_space,
+            monitor_output_transform,
             source.clone(),
             trace,
             progress,

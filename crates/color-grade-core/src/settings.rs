@@ -177,6 +177,8 @@ pub struct Settings {
     /// Output color space used by newly opened media.
     #[serde(rename = "color.defaultOutputColorSpace")]
     pub default_output_color_space: SettingField<OutputColorSpace, AfterReloadProject>,
+    #[serde(rename = "color.monitorOutputTransform")]
+    pub monitor_output_transform: SettingField<MonitorOutputTransform, AfterReloadProject>,
     // Performance
     /// Number of rayon worker threads; 0 means use all available cores.
     #[serde(rename = "performance.threadPoolSize")]
@@ -195,6 +197,7 @@ impl Default for Settings {
             appearance: SettingField::new(Appearance::default()),
             focus_after_startup: SettingField::new(true),
             default_output_color_space: SettingField::new(OutputColorSpace::default()),
+            monitor_output_transform: SettingField::new(MonitorOutputTransform::default()),
             thread_pool_size: SettingField::new(0),
             thumbnail_lru_size: SettingField::new(ThumbnailLruSize::default()),
             thumbnail_prefetch_ratio: SettingField::new(1.0),
@@ -210,6 +213,14 @@ pub enum Appearance {
     Light,
     #[default]
     Dark,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorOutputTransform {
+    Exact,
+    #[default]
+    Lut129,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
