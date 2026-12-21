@@ -123,6 +123,25 @@ impl TraceEvent {
         }
     }
 
+    pub fn get_string_param(&self, key: &str) -> Option<&str> {
+        self.params
+            .iter()
+            .find_map(|(name, value)| {
+                if *name != key {
+                    return None;
+                }
+                match value {
+                    Param::Str(value) => Some(value.as_ref()),
+                    _ => None,
+                }
+            })
+            .or_else(|| {
+                self.marks
+                    .iter()
+                    .find_map(|mark| mark.child.as_ref()?.get_string_param(key))
+            })
+    }
+
     pub fn mark(&mut self, label: impl Into<Cow<'static, str>>) {
         let now = Instant::now();
         self.marks.push(TraceMark {

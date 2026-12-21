@@ -91,6 +91,7 @@ enum FrameState {
         frame_size: (usize, usize),
         /// For monitor stats
         latency: Duration,
+        output_transform: String,
 
         // States for moving and zooming
         /// The relative zoom to the piecutre.
@@ -103,11 +104,16 @@ enum FrameState {
 }
 
 impl FrameState {
-    fn ready(frame: Arc<RenderImage>, frame_size: (usize, usize)) -> Self {
+    fn ready(
+        frame: Arc<RenderImage>,
+        frame_size: (usize, usize),
+        output_transform: String,
+    ) -> Self {
         Self::Ready {
             frame,
             frame_size,
             latency: Duration::ZERO,
+            output_transform,
             zoom: 1.0,
             pan: Point::default(),
             last_cursor: None,
@@ -187,9 +193,13 @@ impl Monitor {
             // Subscribe to the render stream.
             while let Ok((frame, mut trace)) = frame_rx.recv().await {
                 trace.mark("Queue in monitor channel and UI task queue");
+                let output_transform = trace
+                    .get_string_param("monitor_output_transform")
+                    .unwrap_or("unknown")
+                    .to_owned();
                 log_if_err!(
                     this.update_in(cx, |monitor, window, cx| {
-                        monitor.apply_buffer(window, frame);
+                        monitor.apply_buffer(window, frame, output_transform);
                         trace.mark("Apply frame to monitor state");
                         monitor.set_render_latency(trace.total());
                         trace.print();
@@ -227,7 +237,12 @@ impl Monitor {
         cx.notify();
     }
 
-    fn apply_buffer(&mut self, window: &mut Window, new_frame: Arc<RenderedFrame>) {
+    fn apply_buffer(
+        &mut self,
+        window: &mut Window,
+        new_frame: Arc<RenderedFrame>,
+        output_transform: String,
+    ) {
         let size = new_frame.size();
         let new_frame = Arc::new(RenderImage::new(vec![image::Frame::new(
             new_frame.to_image(),
@@ -236,7 +251,10 @@ impl Monitor {
             return;
         };
         if let FrameState::Ready {
-            frame, frame_size, ..
+            frame,
+            frame_size,
+            output_transform: frame_output_transform,
+            ..
         } = frame_state
         {
             let previous = std::mem::replace(frame, new_frame);
@@ -249,8 +267,9 @@ impl Monitor {
                     .context("Failed to drop old frame texture in Monitor")
             );
             *frame_size = size;
+            *frame_output_transform = output_transform;
         } else {
-            *frame_state = FrameState::ready(new_frame, size);
+            *frame_state = FrameState::ready(new_frame, size, output_transform);
         }
     }
 
@@ -458,6 +477,7 @@ impl Render for Monitor {
                                 frame,
                                 frame_size,
                                 latency,
+                                output_transform,
                                 zoom,
                                 pan,
                                 ..
@@ -664,6 +684,12 @@ impl Render for Monitor {
                                         .child(
                                             Text::new(SharedString::from(format!(
                                                 "Backend: {backend}"
+                                            )))
+                                            .content(),
+                                        )
+                                        .child(
+                                            Text::new(SharedString::from(format!(
+                                                "Output: {output_transform}"
                                             )))
                                             .content(),
                                         )

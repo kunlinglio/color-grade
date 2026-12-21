@@ -1,5 +1,5 @@
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use anyhow::Context;
 use lru::LruCache;
@@ -13,6 +13,7 @@ use ocio_rs::{Config, ConfigIOProxy, StaticCPUProcessor, TransformDirection};
 use super::OutputColorSpace;
 use super::cpu_kernel::{self, Lut129};
 
+use crate::diagnostics::TraceEvent;
 use crate::math::linalg;
 use crate::media::{ColorProfile, MediaIcc};
 use crate::settings::MonitorOutputTransform;
@@ -28,9 +29,20 @@ pub(super) struct CPUColorPipeline {
 }
 
 impl CPUColorPipeline {
+    /// If someone still hold color pipe, return it;
+    /// if not create a new one.
+    /// This can reduce memory foot print when all project quit.
     pub(super) fn shared() -> Arc<Self> {
-        static PIPE: OnceLock<Arc<CPUColorPipeline>> = OnceLock::new();
-        PIPE.get_or_init(|| Arc::new(Self::new())).clone()
+        static PIPE: Mutex<Weak<CPUColorPipeline>> = Mutex::new(Weak::new());
+        let mut slot = PIPE
+            .lock()
+            .expect("CPU color pipeline registry mutex poisoned");
+        if let Some(pipeline) = slot.upgrade() {
+            return pipeline;
+        }
+        let pipeline = Arc::new(Self::new());
+        *slot = Arc::downgrade(&pipeline);
+        pipeline
     }
 
     fn new() -> Self {
@@ -295,6 +307,7 @@ impl CPUColorPipeline {
 
     fn output_lut(&self) -> &Arc<Lut129> {
         self.output_lut.get_or_init(|| {
+            let mut event = TraceEvent::new("Compile output LUT");
             let lut = Arc::new(
                 Lut129::new(-0.125..=1.125, |rgb| {
                     let pixels = rgb.len() as i64;
@@ -304,6 +317,8 @@ impl CPUColorPipeline {
                 })
                 .unwrap(),
             );
+            event.mark("Compile 129^3 LUT");
+            event.print();
             lut
         })
     }
