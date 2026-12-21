@@ -945,8 +945,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
+ "async-trait",
  "atomic_enum",
  "chrono",
+ "color-grade-executor",
  "futures",
  "image",
  "lcms2",
@@ -955,7 +957,6 @@ dependencies = [
  "lru",
  "notify-debouncer-full",
  "ocio-rs",
- "rayon",
  "rusqlite",
  "serde",
  "serde_json",
@@ -966,6 +967,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "color-grade-executor"
+version = "0.1.0"
+dependencies = [
+ "async-task",
+ "futures",
+ "rayon",
+]
+
+[[package]]
 name = "color-grade-ui"
 version = "0.1.0"
 dependencies = [
@@ -973,12 +983,12 @@ dependencies = [
  "async-channel",
  "chrono",
  "color-grade-core",
+ "color-grade-executor",
  "futures",
  "gpui-base",
  "gpui-fast",
  "gpui-fast-platform",
  "image",
- "rayon",
  "serde_json",
  "strum",
  "uuid",

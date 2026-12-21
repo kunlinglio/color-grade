@@ -3,8 +3,9 @@ use std::sync::Arc;
 use anyhow::Context;
 use futures::FutureExt;
 use futures::channel::{mpsc, oneshot};
-use rayon::ThreadPool;
 use serde::{Deserialize, Serialize};
+
+use color_grade_executor::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media, RawDecodeOptions};
@@ -189,7 +190,7 @@ impl Session {
 
         // re-decode service
         let (decode_service, decode_receiver) =
-            OneFlight::new_last_wins(thread_pool.clone(), |request: DecodeRequest| {
+            OneFlight::new_last_wins(thread_pool.clone(), |request: DecodeRequest| async move {
                 let (media, options, trace) = request;
                 let decoded = DecodedImage::decode_from(&media, options);
                 (media, options, decoded, trace)
@@ -198,19 +199,23 @@ impl Session {
         // prepare service
         let (prepare_service, prepare_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let backend = render_backend.clone();
-            move |(transform, mut trace, progress, decoded): PrepareRequest| -> PrepareResult {
-                let (source, event) =
-                    backend.prepare_source(decoded, &transform, progress.as_deref());
-                trace.mark_with_event("Prepare Source", event);
-                (source, trace, progress)
+            move |request: PrepareRequest| {
+                let backend = backend.clone();
+                async move {
+                    let (transform, mut trace, progress, decoded) = request;
+                    let (source, event) =
+                        backend.prepare_source(decoded, &transform, progress.as_deref());
+                    trace.mark_with_event("Prepare Source", event);
+                    (source, trace, progress)
+                }
             }
         });
         prepare_service.submit((transform, trace, Some(progress.clone()), decoded.clone()));
 
         // render service
         let (render_service, render_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
-            let render_backend = render_backend.clone();
-            move |(list, render_option, monitor_output_transform, source, mut trace, progress): (
+            let backend = render_backend.clone();
+            move |request: (
                 RenderList,
                 OutputColorSpace,
                 MonitorOutputTransform,
@@ -218,34 +223,44 @@ impl Session {
                 TraceEvent,
                 Option<Arc<OpenProgress>>,
             )| {
-                trace.mark("Queue in OneFlight");
-                let (frame, rendered, tile_event) = render_backend.handle_render(
-                    list,
-                    render_option,
-                    monitor_output_transform,
-                    source,
-                    progress.as_deref(),
-                );
-                trace.mark_with_event("Render", tile_event);
-                (frame, rendered, trace, render_option)
+                let backend = backend.clone();
+                async move {
+                    let (
+                        list,
+                        render_option,
+                        monitor_output_transform,
+                        source,
+                        mut trace,
+                        progress,
+                    ) = request;
+                    trace.mark("Queue in OneFlight");
+                    let (frame, rendered, tile_event) = backend.handle_render(
+                        list,
+                        render_option,
+                        monitor_output_transform,
+                        source,
+                        progress.as_deref(),
+                    );
+                    trace.mark_with_event("Render", tile_event);
+                    (frame, rendered, trace, render_option)
+                }
             }
         });
 
         // scope service
         let (scope_service, scope_receiver) = OneFlight::new_last_wins(thread_pool.clone(), {
             let render_backend = render_backend.clone();
-            move |(from, width, height, render_option, mut trace): (
-                BackendFrame,
-                usize,
-                usize,
-                OutputColorSpace,
-                TraceEvent,
-            )| {
-                trace.mark("Queue in OneFlight");
-                let (graph, detail) =
-                    render_backend.handle_scope(from, width, height, render_option);
-                trace.mark_with_event("Render scopes", detail);
-                (graph, trace)
+            move |request: (BackendFrame, usize, usize, OutputColorSpace, TraceEvent)| {
+                let render_backend = render_backend.clone();
+                async move {
+                    let (from, width, height, render_option, mut trace) = request;
+                    trace.mark("Queue in OneFlight");
+                    let (graph, detail) = render_backend
+                        .handle_scope(from, width, height, render_option)
+                        .await;
+                    trace.mark_with_event("Render scopes", detail);
+                    (graph, trace)
+                }
             }
         });
 
@@ -567,20 +582,22 @@ impl Session {
         let (tx, rx) = oneshot::channel();
         let last_rendered = self.last_rendered.clone();
         let media_path = self.media.path.clone();
-        self.thread_pool.spawn(move || {
-            let res = last_rendered
-                .clone()
-                .map(|frame| {
-                    frame.to_png_thumbnail(512, 512).with_context(|| {
-                        format!(
-                            "Failed to encode cover thumbnail from {}",
-                            media_path.display()
-                        )
+        self.thread_pool
+            .spawn(async move {
+                let res = last_rendered
+                    .clone()
+                    .map(|frame| {
+                        frame.to_png_thumbnail(512, 512).with_context(|| {
+                            format!(
+                                "Failed to encode cover thumbnail from {}",
+                                media_path.display()
+                            )
+                        })
                     })
-                })
-                .transpose();
-            let _ = tx.send(res);
-        });
+                    .transpose();
+                let _ = tx.send(res);
+            })
+            .detach();
         rx
     }
 }

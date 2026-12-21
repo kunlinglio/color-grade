@@ -180,7 +180,7 @@ pub struct Settings {
     #[serde(rename = "color.monitorOutputTransform")]
     pub monitor_output_transform: SettingField<MonitorOutputTransform, AfterReloadProject>,
     // Performance
-    /// Number of rayon worker threads; 0 means use all available cores.
+    /// Number of compute worker threads; 0 means use all available cores.
     #[serde(rename = "performance.threadPoolSize")]
     pub thread_pool_size: SettingField<usize, AfterRestart>,
     #[serde(rename = "performance.thumbnailLRUSize")]

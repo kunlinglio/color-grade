@@ -10,8 +10,9 @@ use futures::executor::LocalSpawner;
 use futures::future::RemoteHandle;
 use futures::stream::FuturesUnordered;
 use futures::task::SpawnExt;
-use rayon::ThreadPool;
 use uuid::Uuid;
+
+use color_grade_executor::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
 use crate::media::MediaSubscription;

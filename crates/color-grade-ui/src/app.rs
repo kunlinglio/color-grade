@@ -1,12 +1,13 @@
-use color_grade_core::diagnostics::format_error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::*;
 
+use color_grade_core::diagnostics::format_error;
 use color_grade_core::project_manager::{ProjectManager, ProjectManagerHandler};
 use color_grade_core::settings::{AppSettingsContext, SettingsStore};
+use color_grade_executor::ThreadPoolBuilder;
 
 use crate::components::Alert;
 
@@ -36,32 +37,21 @@ impl ColorGradeApp {
             configured_threads.max(1)
         };
 
-        let thread_pool_builder = rayon::ThreadPoolBuilder::new()
+        let thread_pool_builder = ThreadPoolBuilder::new()
             .num_threads(num_threads)
             .thread_name(|index| format!("Rayon worker for CG #{index}"))
-            .spawn_handler(|thread| {
-                let mut b = std::thread::Builder::new();
-                if let Some(name) = thread.name() {
-                    b = b.name(name.to_owned());
-                }
-                if let Some(size) = thread.stack_size() {
-                    b = b.stack_size(size);
-                }
-                b.spawn(move || {
-                    // Without this, our rendering task could starve the music and media service in background.
-                    // So we add this to save terrible thread scheduling on Windows.
-                    #[cfg(target_os = "windows")]
-                    {
-                        use windows_sys::Win32::System::Threading::{
-                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                        };
-                        unsafe {
-                            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-                        }
+            .start_handler(|_index| {
+                // Without this, our rendering task could starve the music and media service in background.
+                // So we add this to save terrible thread scheduling on Windows.
+                #[cfg(target_os = "windows")]
+                {
+                    use windows_sys::Win32::System::Threading::{
+                        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+                    };
+                    unsafe {
+                        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                     }
-                    thread.run()
-                })?;
-                Ok(())
+                }
             });
         let thread_pool = Arc::new(thread_pool_builder.build().unwrap());
 

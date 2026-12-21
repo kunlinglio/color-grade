@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use futures::channel::{mpsc, oneshot};
 use lru::LruCache;
-use rayon::ThreadPool;
+
+use color_grade_executor::ThreadPool;
 
 use crate::media::DecodedImage;
 use crate::media::Media;
@@ -137,29 +138,31 @@ impl ThumbnailManager {
         };
         let cache = self.cache.clone();
         let render_backend = self.render_backend.clone();
-        self.thread_pool.spawn(move || {
-            let res = load_thumbnail(&media, size, render_backend, monitor_output_transform);
-            let mut cache_guard = cache.lock().unwrap();
-            let waiters = cache_guard.in_flight.remove(&key).unwrap_or_default();
-            let reply = match res {
-                Ok(thumb) => {
-                    let thumb = Arc::new(thumb);
-                    cache_guard.thumbnails.put(key, thumb.clone());
-                    Some(thumb)
+        self.thread_pool
+            .spawn(async move {
+                let res = load_thumbnail(&media, size, render_backend, monitor_output_transform);
+                let mut cache_guard = cache.lock().unwrap();
+                let waiters = cache_guard.in_flight.remove(&key).unwrap_or_default();
+                let reply = match res {
+                    Ok(thumb) => {
+                        let thumb = Arc::new(thumb);
+                        cache_guard.thumbnails.put(key, thumb.clone());
+                        Some(thumb)
+                    }
+                    Err(e) => {
+                        warn!(
+                            "Failed to load thumbnail for {}: {}",
+                            media.path.display(),
+                            e
+                        );
+                        None
+                    }
+                };
+                for waiter in waiters {
+                    let _ = waiter.send(reply.clone());
                 }
-                Err(e) => {
-                    warn!(
-                        "Failed to load thumbnail for {}: {}",
-                        media.path.display(),
-                        e
-                    );
-                    None
-                }
-            };
-            for waiter in waiters {
-                let _ = waiter.send(reply.clone());
-            }
-        });
+            })
+            .detach();
     }
 }
 

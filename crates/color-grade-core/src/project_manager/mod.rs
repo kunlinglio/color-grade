@@ -9,8 +9,9 @@ use anyhow::Context;
 use futures::FutureExt;
 use futures::StreamExt;
 use futures::channel::{mpsc, oneshot};
-use rayon::ThreadPool;
 use uuid::Uuid;
+
+use color_grade_executor::ThreadPool;
 
 use crate::media::MediaSubscription;
 use crate::path::ProjectRoot;

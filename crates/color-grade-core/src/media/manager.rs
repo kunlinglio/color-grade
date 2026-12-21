@@ -12,7 +12,8 @@ use notify_debouncer_full::notify::{EventKind, RecommendedWatcher, RecursiveMode
 use notify_debouncer_full::{
     DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
 };
-use rayon::ThreadPool;
+
+use color_grade_executor::ThreadPool;
 
 use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::task::OneFlight;
@@ -80,36 +81,44 @@ impl MediaManager {
 
         let (scan_task, _) = OneFlight::new_queued(thread_pool.clone(), {
             let root = root.clone();
-            move |trigger| match trigger {
-                ScanTrigger::All => {
-                    let mut seen = HashSet::new();
-                    recursive_scan(
-                        &root,
-                        &mut |media| {
-                            let media = Arc::new(media);
-                            seen.insert(media.path.clone());
-                            let _ = scan_tx.force_send(ScanOutput::Found(media));
-                        },
-                        &mut |_| {},
-                    );
-                    let _ = scan_tx.force_send(ScanOutput::Finished(seen));
-                }
-                ScanTrigger::Rescan(paths) => {
-                    for path in paths {
-                        recursive_scan(
-                            &path,
-                            &mut |media| {
-                                let _ = scan_tx.force_send(ScanOutput::Found(Arc::new(media)));
-                            },
-                            &mut |unavailable| {
-                                let _ = scan_tx
-                                    .force_send(ScanOutput::Missing(unavailable.to_path_buf()));
-                            },
-                        );
+            move |trigger| {
+                let root = root.clone();
+                let scan_tx = scan_tx.clone();
+                async move {
+                    match trigger {
+                        ScanTrigger::All => {
+                            let mut seen = HashSet::new();
+                            recursive_scan(
+                                &root,
+                                &mut |media| {
+                                    let media = Arc::new(media);
+                                    seen.insert(media.path.clone());
+                                    let _ = scan_tx.force_send(ScanOutput::Found(media));
+                                },
+                                &mut |_| {},
+                            );
+                            let _ = scan_tx.force_send(ScanOutput::Finished(seen));
+                        }
+                        ScanTrigger::Rescan(paths) => {
+                            for path in paths {
+                                recursive_scan(
+                                    &path,
+                                    &mut |media| {
+                                        let _ =
+                                            scan_tx.force_send(ScanOutput::Found(Arc::new(media)));
+                                    },
+                                    &mut |unavailable| {
+                                        let _ = scan_tx.force_send(ScanOutput::Missing(
+                                            unavailable.to_path_buf(),
+                                        ));
+                                    },
+                                );
+                            }
+                        }
+                        ScanTrigger::Remove(paths) => {
+                            let _ = scan_tx.force_send(ScanOutput::Remove(paths));
+                        }
                     }
-                }
-                ScanTrigger::Remove(paths) => {
-                    let _ = scan_tx.force_send(ScanOutput::Remove(paths));
                 }
             }
         });

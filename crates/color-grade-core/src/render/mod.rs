@@ -9,13 +9,14 @@ mod transform;
 pub use cpu_color_pipe::CPUColorPipeline;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
 pub use render_list::{BlendMode, BrightnessMask, Generator, Op, PointwiseOp, RenderList, Slot};
-use serde::{Deserialize, Serialize};
 pub use transform::{CropRect, MediaTransform, Rotation};
 
 use std::sync::Arc;
 
 use image::{ImageBuffer, ImageEncoder as _, Rgba, RgbaImage};
-use rayon::ThreadPool;
+use serde::{Deserialize, Serialize};
+
+use color_grade_executor::ThreadPool;
 
 use crate::color::{aces_cct, display_p3};
 use crate::settings::{self, ProjectSettingsContext};

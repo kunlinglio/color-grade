@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use anyhow::Context;
 use lru::LruCache;
-use rayon::ThreadPool;
 
 use ocio_rs::transform::{
     BuiltinTransform, ColorSpaceTransform, FileTransform, GroupTransform, MatrixTransform,
     Transform,
 };
 use ocio_rs::{Config, ConfigIOProxy, StaticCPUProcessor, TransformDirection};
+
+use color_grade_executor::ThreadPool;
 
 use super::OutputColorSpace;
 use super::cpu_kernel::{self, Lut129};
@@ -45,9 +46,11 @@ impl CPUColorPipeline {
         *slot = Arc::downgrade(&pipeline);
         let baking = pipeline.clone();
         // Touch output lut first time to bake lut async background
-        thread_pool.spawn(move || {
-            baking.output_lut();
-        });
+        thread_pool
+            .spawn(async move {
+                baking.output_lut();
+            })
+            .detach();
         pipeline
     }
 

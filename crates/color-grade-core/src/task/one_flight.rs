@@ -1,7 +1,10 @@
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use rayon::ThreadPool;
+use futures::future::BoxFuture;
+
+use color_grade_executor::ThreadPool;
 
 #[derive(Debug)]
 pub struct OneFlightReceiver<Res> {
@@ -21,7 +24,7 @@ enum ReqQueue<Req> {
 
 /// A generic single-flight compute pipeline.
 pub struct OneFlight<Req, Res> {
-    compute: Arc<dyn Fn(Req) -> Res + Send + Sync>,
+    compute: Arc<dyn Fn(Req) -> BoxFuture<'static, Res> + Send + Sync>,
     sender: async_channel::Sender<Res>,
     state: Arc<Mutex<TaskState<Req>>>,
     thread_pool: Arc<ThreadPool>,
@@ -75,10 +78,13 @@ where
     Res: Send + 'static,
 {
     /// latest-wins Res and Req
-    pub fn new_last_wins(
+    pub fn new_last_wins<Fut>(
         thread_pool: Arc<ThreadPool>,
-        compute: impl Fn(Req) -> Res + Send + Sync + 'static,
-    ) -> (Self, OneFlightReceiver<Res>) {
+        compute: impl Fn(Req) -> Fut + Send + Sync + 'static,
+    ) -> (Self, OneFlightReceiver<Res>)
+    where
+        Fut: Future<Output = Res> + Send + 'static,
+    {
         Self::new(
             thread_pool,
             compute,
@@ -88,10 +94,13 @@ where
     }
 
     /// unbounded Req and Res queue
-    pub fn new_queued(
+    pub fn new_queued<Fut>(
         thread_pool: Arc<ThreadPool>,
-        compute: impl Fn(Req) -> Res + Send + Sync + 'static,
-    ) -> (Self, OneFlightReceiver<Res>) {
+        compute: impl Fn(Req) -> Fut + Send + Sync + 'static,
+    ) -> (Self, OneFlightReceiver<Res>)
+    where
+        Fut: Future<Output = Res> + Send + 'static,
+    {
         Self::new(
             thread_pool,
             compute,
@@ -102,15 +111,18 @@ where
         )
     }
 
-    fn new(
+    fn new<Fut>(
         thread_pool: Arc<ThreadPool>,
-        compute: impl Fn(Req) -> Res + Send + Sync + 'static,
+        compute: impl Fn(Req) -> Fut + Send + Sync + 'static,
         policy: ReqQueue<Req>,
         (tx, rx): (async_channel::Sender<Res>, async_channel::Receiver<Res>),
-    ) -> (Self, OneFlightReceiver<Res>) {
+    ) -> (Self, OneFlightReceiver<Res>)
+    where
+        Fut: Future<Output = Res> + Send + 'static,
+    {
         (
             Self {
-                compute: Arc::new(compute),
+                compute: Arc::new(move |req| Box::pin(compute(req))),
                 sender: tx,
                 state: Arc::new(Mutex::new(TaskState::new(policy))),
                 thread_pool,
@@ -137,7 +149,8 @@ where
             let sender = self.sender.clone();
             let thread_pool = self.thread_pool.clone();
             self.thread_pool
-                .spawn(move || Self::run_once(compute, state, sender, thread_pool));
+                .spawn(Self::run_once(compute, state, sender, thread_pool))
+                .detach();
         }
     }
 
@@ -145,26 +158,29 @@ where
     /// This keeps the pipeline running without a long-lived loop, so no threadpool
     /// thread is held for the whole session.
     fn run_once(
-        compute: Arc<dyn Fn(Req) -> Res + Send + Sync>,
+        compute: Arc<dyn Fn(Req) -> BoxFuture<'static, Res> + Send + Sync>,
         state: Arc<Mutex<TaskState<Req>>>,
         sender: async_channel::Sender<Res>,
         thread_pool: Arc<ThreadPool>,
-    ) {
-        let req = {
-            let mut state_guard = state.lock().unwrap();
-            let job = state_guard.next_req();
-            let Some(job) = job else {
-                // No more jobs, break this "loop".
-                state_guard.in_flight = false;
-                return;
+    ) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let req = {
+                let mut state_guard = state.lock().unwrap();
+                let job = state_guard.next_req();
+                let Some(job) = job else {
+                    // No more jobs, break this "loop".
+                    state_guard.in_flight = false;
+                    return;
+                };
+                job
             };
-            job
-        };
-        let res = compute(req);
-        // Ignore the failure since the UI may quit before background tasks
-        let _ = sender.force_send(res);
-        thread_pool
-            .clone()
-            .spawn(move || Self::run_once(compute, state, sender, thread_pool));
+            let res = compute(req).await;
+            // Ignore the failure since the UI may quit before background tasks
+            let _ = sender.force_send(res);
+            thread_pool
+                .clone()
+                .spawn(Self::run_once(compute, state, sender, thread_pool))
+                .detach();
+        })
     }
 }

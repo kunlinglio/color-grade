@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use rayon::ThreadPool;
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-use rayon::prelude::*;
+use async_trait::async_trait;
+
+use color_grade_executor::ThreadPool;
+use color_grade_executor::prelude::*;
 
 use super::cpu_color_pipe::{CPUColorPipeline, CPUOutputTransform};
 use super::cpu_kernel::{self, CPUFrame};
@@ -170,6 +171,7 @@ fn get_slot<'a>(remains: &'a RemainsSlot, mut_index: usize, index: usize) -> &'a
     }
 }
 
+#[async_trait]
 impl RenderBackend for CPUBackend {
     fn prepare_source(
         &self,
@@ -193,12 +195,13 @@ impl RenderBackend for CPUBackend {
 
         let prepare_begin = Instant::now();
         let mut frame = CPUFrame::new(width, height);
-        let mut event = self.thread_pool.install(|| {
+        let input_trans = &input_trans;
+        let mut event = self.thread_pool.install(async {
             frame
                 .rgba
                 .par_chunks_mut(tile_len)
                 .enumerate()
-                .map(|(tile_idx, tile)| {
+                .map(|(tile_idx, tile)| async move {
                     let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
                     event.mark("Pool wait");
                     let start_row = tile_idx * chunk_rows;
@@ -259,21 +262,22 @@ impl RenderBackend for CPUBackend {
         let mut rendered_frame = RenderedFrame::new(width, height);
         render.mark("Alloc rendered frame");
         let render_begin = Instant::now();
-        let critical = self.thread_pool.install(|| {
-            let tile_progress = progress;
+        let list = &list;
+        let output_trans = &output_trans;
+        let critical = self.thread_pool.install(async {
             source
                 .rgba
                 .par_chunks(tile_len)
                 .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
                 .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
                 .enumerate()
-                .map(move |(i, ((from, cpu_frame), rendered))| {
+                .map(|(i, ((from, cpu_frame), rendered))| async move {
                     let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
                     detail.set_param("index", i);
                     detail.mark("Pool wait");
                     let pixel_offset = i * tile_pixels;
                     self.execute_tile(
-                        &list,
+                        list,
                         from,
                         cpu_frame,
                         rendered,
@@ -281,16 +285,15 @@ impl RenderBackend for CPUBackend {
                         height,
                         pixel_offset,
                         &mut detail,
-                        &output_trans,
+                        output_trans,
                     )
                     .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
                     .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
-                    if let Some(progress) = tile_progress {
+                    if let Some(progress) = progress {
                         progress.tick();
                     }
                     detail
                 })
-                // Returns the last finished one
                 .max_by_key(|detail| detail.total())
                 .expect("render produced no tiles")
         });
@@ -302,55 +305,53 @@ impl RenderBackend for CPUBackend {
         )
     }
 
-    /// NOTE: Since single thread is < 100ms drawing scopes, we do not use multithread to draw it.
-    fn handle_scope(
+    async fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,
         height: usize,
-        option: OutputColorSpace,
+        color_space: OutputColorSpace,
     ) -> (ScopeGraph, TraceEvent) {
         let frame = from.downcast::<CPUFrame>();
-        let color_space = option;
+        let pool = self.thread_pool.clone();
         let spawn_at = Instant::now();
+        let waveform_frame = frame.clone();
+        let vectorscope_frame = frame.clone();
+        let waveform = async move {
+            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+            event.set_param("task", "Waveform");
+            event.mark("Pool wait");
+            let waveform = cpu_kernel::waveform(&waveform_frame, width, height, color_space);
+            event.mark("Draw");
+            (waveform, event)
+        };
+        let vectorscope = async move {
+            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+            event.set_param("task", "Vectorscope");
+            event.mark("Pool wait");
+            let vectorscope =
+                cpu_kernel::vectorscope(&vectorscope_frame, width, height, color_space);
+            event.mark("Draw");
+            (vectorscope, event)
+        };
+        let histogram = async move {
+            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
+            event.set_param("task", "Histogram");
+            event.mark("Pool wait");
+            let histograms = cpu_kernel::histogram(&frame, width, height, color_space);
+            event.mark("Draw");
+            (histograms, event)
+        };
+        let pair_pool = pool.clone();
         let (
             ((waveform, waveform_event), (vectorscope, vectorscope_event)),
             ((y_histogram, rgb_histogram), histogram_event),
-        ) = self.thread_pool.install(|| {
-            rayon::join(
-                || {
-                    rayon::join(
-                        || {
-                            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
-                            event.set_param("task", "Waveform");
-                            event.mark("Pool wait");
-                            let waveform =
-                                cpu_kernel::waveform(frame.as_ref(), width, height, color_space);
-                            event.mark("Draw");
-                            (waveform, event)
-                        },
-                        || {
-                            let mut event = TraceEvent::begin_at("Scope task", spawn_at);
-                            event.set_param("task", "Vectorscope");
-                            event.mark("Pool wait");
-                            let vectorscope =
-                                cpu_kernel::vectorscope(frame.as_ref(), width, height, color_space);
-                            event.mark("Draw");
-                            (vectorscope, event)
-                        },
-                    )
-                },
-                || {
-                    let mut event = TraceEvent::begin_at("Scope task", spawn_at);
-                    event.set_param("task", "Histogram");
-                    event.mark("Pool wait");
-                    let histograms =
-                        cpu_kernel::histogram(frame.as_ref(), width, height, color_space);
-                    event.mark("Draw");
-                    (histograms, event)
-                },
+        ) = pool
+            .join(
+                async move { pair_pool.join(waveform, vectorscope).await },
+                histogram,
             )
-        });
+            .await;
         let mut slowest = [waveform_event, vectorscope_event, histogram_event]
             .into_iter()
             .max_by_key(|event| event.total())
