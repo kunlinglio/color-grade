@@ -1,34 +1,23 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::pool::Inner;
+use crate::defer::Defer;
+use crate::inner::ThreadPoolScheduler;
 
 thread_local! {
-    static CURRENT: RefCell<Option<Arc<Inner>>> = const { RefCell::new(None) };
+    static CURRENT: RefCell<Option<Arc<ThreadPoolScheduler>>> = const { RefCell::new(None) };
 }
 
-/// Scoped to one Runnable poll, never to the lifetime of a migrating Future.
-pub(crate) struct Current {
-    previous: Option<Arc<Inner>>,
-}
-
-impl Current {
-    pub(crate) fn enter(inner: Arc<Inner>) -> Self {
-        Self {
-            previous: CURRENT.with(|slot| slot.replace(Some(inner))),
-        }
-    }
-}
-
-impl Drop for Current {
-    fn drop(&mut self) {
-        let current = CURRENT.with(|slot| slot.replace(self.previous.take()));
+pub(crate) fn enter(inner: Arc<ThreadPoolScheduler>) -> Defer<impl FnOnce()> {
+    let previous = CURRENT.with(|slot| slot.replace(Some(inner)));
+    Defer::new(move || {
+        let current = CURRENT.with(|slot| slot.replace(previous));
         drop(current);
-    }
+    })
 }
 
-pub(crate) fn current() -> Arc<Inner> {
+pub(crate) fn current() -> Arc<ThreadPoolScheduler> {
     CURRENT.with(|slot| slot.borrow().clone()).expect(
-        "parallel iterator terminals require ThreadPool::install or a task spawned on this executor",
+        "parallel iterator terminals require ThreadPool::run or a task spawned on this executor",
     )
 }

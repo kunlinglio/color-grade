@@ -36,7 +36,7 @@ impl CPUBackend {
     }
 
     fn rows_per_tile(&self, width: usize, height: usize) -> usize {
-        let threads = self.thread_pool.current_num_threads();
+        let threads = self.thread_pool.num_threads();
         if width * height < 4096 {
             return height;
         };
@@ -196,7 +196,7 @@ impl RenderBackend for CPUBackend {
         let prepare_begin = Instant::now();
         let mut frame = CPUFrame::new(width, height);
         let input_trans = &input_trans;
-        let mut event = self.thread_pool.install(async {
+        let mut event = self.thread_pool.run(async {
             frame
                 .rgba
                 .par_chunks_mut(tile_len)
@@ -220,7 +220,7 @@ impl RenderBackend for CPUBackend {
         event.set_param("chunk_count", tile_count);
 
         event.set_param("backend", "cpu");
-        event.set_param("threads", self.thread_pool.current_num_threads());
+        event.set_param("threads", self.thread_pool.num_threads());
         event.set_param("image_w", width);
         event.set_param("image_h", height);
         (BackendFrame::new(frame), event)
@@ -249,7 +249,7 @@ impl RenderBackend for CPUBackend {
         let output_trans = self
             .color_pipe
             .select_output(render_option, monitor_output_transform);
-        let threads = self.thread_pool.current_num_threads();
+        let threads = self.thread_pool.num_threads();
         render.set_param("monitor_output_transform", output_trans.name());
         render.set_param("backend", "cpu");
         render.set_param("tile_count", tile_count);
@@ -264,7 +264,7 @@ impl RenderBackend for CPUBackend {
         let render_begin = Instant::now();
         let list = &list;
         let output_trans = &output_trans;
-        let critical = self.thread_pool.install(async {
+        let critical = self.thread_pool.run(async {
             source
                 .rgba
                 .par_chunks(tile_len)

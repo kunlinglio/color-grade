@@ -1,6 +1,6 @@
 //! Lazy input adapters and Future operators, driven by the current executor.
 //!
-//! Construct adapters anywhere, but run terminals inside ThreadPool::install or
+//! Construct adapters anywhere, but run terminals inside ThreadPool::run or
 //! an executor task. No implicit global pool is created. Operators are Future
 //! factories invoked on the driver; their Future bodies run as independent jobs.
 
@@ -9,7 +9,6 @@ use std::iter::{Enumerate, Map, Zip};
 use std::slice::{Chunks, ChunksMut, Iter, IterMut};
 
 use crate::context::current;
-use crate::pool::{map_blocking, map_reduce_blocking, spawn};
 
 /// Input-side adapters. Zip and enumerate retain input order and chunk alignment.
 pub struct ParallelIter<I> {
@@ -63,8 +62,8 @@ impl<I: Iterator> ParallelIter<I> {
         F: FnMut(I::Item) -> Fut,
         Fut: Future<Output = ()> + Send,
     {
-        let inner = current();
-        map_reduce_blocking(&inner, self.inner, operator, |(), ()| ());
+        let pool = current();
+        pool.map_reduce_blocking(self.inner, operator, |(), ()| ());
     }
 }
 
@@ -86,8 +85,8 @@ where
     where
         C: FromIterator<Fut::Output>,
     {
-        let inner = current();
-        map_blocking(&inner, self.inner, |future| future)
+        let pool = current();
+        pool.map_blocking(self.inner, |future| future)
             .into_iter()
             .collect()
     }
@@ -99,10 +98,9 @@ where
         F: Fn(&Fut::Output) -> K + Sync,
         K: Ord + Send,
     {
-        let inner = current();
+        let pool = current();
         let key = &key;
-        map_reduce_blocking(
-            &inner,
+        pool.map_reduce_blocking(
             self.inner.enumerate(),
             |(index, future)| async move {
                 let value = future.await;
@@ -127,9 +125,11 @@ where
         Fut::Output: 'static,
         C: FromIterator<Fut::Output>,
     {
-        let inner = current();
-        let tasks: Vec<_> = self.inner.map(|future| spawn(&inner, future)).collect();
-        futures::future::join_all(tasks).await.into_iter().collect()
+        let pool = current();
+        pool.map(self.inner, |future| future)
+            .await
+            .into_iter()
+            .collect()
     }
 }
 

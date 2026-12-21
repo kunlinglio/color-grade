@@ -5,31 +5,23 @@ use std::sync::Arc;
 
 use async_task::Task;
 
-use crate::pool::{Inner, Outstanding, wait};
+use crate::inner::{Outstanding, ThreadPoolScheduler};
 
 /// Private blocking-scope guard. It cannot be detached, forgotten, or returned to
 /// the caller of a public method. The lifetime ties its task to the supplied Future.
 pub(crate) struct ScopedTask<'a, T> {
     task: Option<Task<T>>,
-    inner: Arc<Inner>,
+    inner: Arc<ThreadPoolScheduler>,
     outstanding: Arc<Outstanding>,
     lifetime: PhantomData<&'a mut ()>,
 }
 
 impl<'a, T: Send + 'a> ScopedTask<'a, T> {
-    pub(crate) fn spawn<F>(inner: &'a Arc<Inner>, future: F) -> Self
+    pub(crate) fn spawn<F>(inner: &'a Arc<ThreadPoolScheduler>, future: F) -> Self
     where
         F: Future<Output = T> + Send + 'a,
     {
         let outstanding = Arc::new(Outstanding::default());
-        let scheduled = outstanding.clone();
-        let registration = inner.registration();
-        let id = registration.id;
-        let future = async move {
-            let _registration = registration;
-            future.await
-        };
-        let schedule = inner.clone();
         // SAFETY:
         // - The Future and output are Send; schedule owns only 'static Arcs.
         // - The guard is created before scheduling and is private to blocking calls.
@@ -39,21 +31,13 @@ impl<'a, T: Send + 'a> ScopedTask<'a, T> {
         //   Hence borrowed variables outlive every Runnable that can access them.
         // - Later wakes of a completed/cancelled task cannot repoll the destroyed
         //   Future. The schedule closure's data remains valid through its owned Arcs.
-        let (runnable, task) = unsafe {
-            async_task::Builder::new()
-                .propagate_panic(true)
-                .spawn_unchecked(
-                    move |()| future,
-                    move |runnable| schedule.enqueue(runnable, Some(scheduled.clone())),
-                )
-        };
+        let (runnable, task) = unsafe { inner.create_task(future, Some(outstanding.clone())) };
         let guard = Self {
             task: Some(task),
             inner: inner.clone(),
             outstanding,
             lifetime: PhantomData,
         };
-        inner.register(id, &runnable);
         runnable.schedule();
         guard
     }
@@ -70,10 +54,8 @@ impl<'a, T: Send + 'a> ScopedTask<'a, T> {
 
 impl<T> ScopedTask<'_, T> {
     fn retire(&self) {
-        wait(
-            &self.inner,
-            futures::future::poll_fn(|cx| self.outstanding.poll(cx)),
-        );
+        self.inner
+            .wait(futures::future::poll_fn(|cx| self.outstanding.poll(cx)));
     }
 }
 
@@ -83,7 +65,7 @@ impl<T> Drop for ScopedTask<'_, T> {
             if let Some(task) = self.task.take() {
                 // A cancellation request alone does not end an in-progress poll.
                 // Awaiting cancel also waits for destruction of its borrowed Future.
-                wait(&self.inner, task.cancel());
+                self.inner.wait(task.cancel());
             }
             self.retire();
         }))
