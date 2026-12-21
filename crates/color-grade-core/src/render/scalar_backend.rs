@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
+use rayon::ThreadPool;
 
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
@@ -21,9 +22,9 @@ pub struct ScalarBackend {
 }
 
 impl ScalarBackend {
-    pub fn new() -> Self {
+    pub fn new(thread_pool: &ThreadPool) -> Self {
         Self {
-            color_pipe: CPUColorPipeline::shared(),
+            color_pipe: CPUColorPipeline::shared(thread_pool),
         }
     }
 

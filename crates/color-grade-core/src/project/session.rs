@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media, RawDecodeOptions};
 use crate::render::{
-    BackendFrame, MediaTransform, OutputColorSpace, RenderBackend, RenderList, RenderedFrame,
-    ScopeGraph, Slot,
+    BackendFrame, CPUColorPipeline, MediaTransform, OutputColorSpace, RenderBackend, RenderList,
+    RenderedFrame, ScopeGraph, Slot,
 };
 use crate::settings::{MonitorOutputTransform, ProjectSettingsContext};
 use crate::task::{OneFlight, OneFlightReceiver};
@@ -515,7 +515,8 @@ impl Session {
             }
         } else {
             // TODO: Determine whether enable optimize by outer context
-            match self.workflow.compile(true) {
+            let color_pipe = CPUColorPipeline::shared(&self.thread_pool);
+            match self.workflow.compile(true, &color_pipe) {
                 Ok(render_list) => {
                     trace.mark("Compile workflow");
                     render_list

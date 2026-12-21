@@ -27,9 +27,10 @@ pub struct CPUBackend {
 
 impl CPUBackend {
     pub fn new(thread_pool: Arc<ThreadPool>) -> Self {
+        let color_pipe = CPUColorPipeline::shared(&thread_pool);
         Self {
             thread_pool,
-            color_pipe: CPUColorPipeline::shared(),
+            color_pipe,
         }
     }
 

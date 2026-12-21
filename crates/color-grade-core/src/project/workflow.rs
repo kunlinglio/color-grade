@@ -8,7 +8,7 @@ use struct_patch::Patch;
 use crate::color::aces_cct::{ACES_WHITE_POINT, MIDDLE_GRAY};
 use crate::math::spline;
 use crate::project::compiler::Compiler;
-use crate::render::{BlendMode, RenderList};
+use crate::render::{BlendMode, CPUColorPipeline, RenderList};
 
 pub type NodeId = u64;
 
@@ -285,8 +285,12 @@ impl Workflow {
         &self.graph
     }
 
-    pub fn compile(&self, optimize: bool) -> anyhow::Result<RenderList> {
-        Compiler::new(optimize).compile(self)
+    pub fn compile(
+        &self,
+        optimize: bool,
+        color_pipe: &CPUColorPipeline,
+    ) -> anyhow::Result<RenderList> {
+        Compiler::new(optimize).compile(self, color_pipe)
     }
 
     pub fn verify_diff(&self, diff: &WorkflowDiff) -> anyhow::Result<()> {

@@ -6,7 +6,7 @@ mod render_list;
 mod scalar_backend;
 mod transform;
 
-pub use cpu_color_pipe::CompilerColorPipe;
+pub use cpu_color_pipe::CPUColorPipeline;
 pub use render_backend::{BackendFrame, RenderBackend, ScopeGraph};
 pub use render_list::{BlendMode, BrightnessMask, Generator, Op, PointwiseOp, RenderList, Slot};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,9 @@ pub fn new_backend(
 ) -> Arc<dyn RenderBackend> {
     match settings.resolve(|settings| &settings.backend) {
         settings::Backend::CPUBackend => Arc::new(cpu_backend::CPUBackend::new(thread_pool)),
-        settings::Backend::ScalarBackend => Arc::new(scalar_backend::ScalarBackend::new()),
+        settings::Backend::ScalarBackend => {
+            Arc::new(scalar_backend::ScalarBackend::new(&thread_pool))
+        }
     }
 }
 

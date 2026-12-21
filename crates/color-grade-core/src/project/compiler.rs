@@ -8,7 +8,9 @@ use super::{GeneratorNodeKind, NodeKind, NormalNodeAttr, Source, Workflow};
 use crate::color::{aces_cct, curve, hsv};
 use crate::math::spline;
 use crate::project::workflow::MergeNodeKind;
-use crate::render::{self, BlendMode, BrightnessMask, Op, PointwiseOp, RenderList, Slot};
+use crate::render::{
+    self, BlendMode, BrightnessMask, CPUColorPipeline, Op, PointwiseOp, RenderList, Slot,
+};
 
 pub(super) struct Compiler {
     optimize: bool,
@@ -19,7 +21,11 @@ impl Compiler {
         Self { optimize }
     }
 
-    pub(super) fn compile(&self, workflow: &Workflow) -> anyhow::Result<RenderList> {
+    pub(super) fn compile(
+        &self,
+        workflow: &Workflow,
+        color_pipe: &CPUColorPipeline,
+    ) -> anyhow::Result<RenderList> {
         // Stage 1: Validate workflow
         let Some(useful_nodes) = workflow.prepare_compile() else {
             // not finished, give up compiling
@@ -27,7 +33,9 @@ impl Compiler {
         };
 
         // Stage 2: Lower workflow to IR
-        let ir = Lowerer::new(workflow, useful_nodes).lower()?.verify()?;
+        let ir = Lowerer::new(workflow, useful_nodes, color_pipe)
+            .lower()?
+            .verify()?;
 
         // Stage 3: Optimize pass
         let ir = if self.optimize {
@@ -524,15 +532,21 @@ impl fmt::Display for IR {
 
 struct Lowerer<'workflow> {
     workflow: &'workflow Workflow,
+    color_pipe: &'workflow CPUColorPipeline,
     ir: IR,
     outputs: HashMap<usize, ValueId>,
     useful_nodes: HashSet<usize>,
 }
 
 impl<'workflow> Lowerer<'workflow> {
-    fn new(workflow: &'workflow Workflow, useful_nodes: HashSet<usize>) -> Self {
+    fn new(
+        workflow: &'workflow Workflow,
+        useful_nodes: HashSet<usize>,
+        color_pipe: &'workflow CPUColorPipeline,
+    ) -> Self {
         Self {
             workflow,
+            color_pipe,
             ir: IR::new(),
             outputs: HashMap::new(),
             useful_nodes,
@@ -781,7 +795,7 @@ impl<'workflow> Lowerer<'workflow> {
                     GeneratorNodeKind::Solid { color } => color,
                 };
                 let mut color = color.map(|channel| channel as f32 / u8::MAX as f32);
-                render::CompilerColorPipe::new().srgb_to_acescct(&mut color);
+                self.color_pipe.srgb_to_acescct(&mut color);
                 let output = self.ir.new_value();
                 self.ir.push(IRInstruction::Generate {
                     generator: render::Generator::Solid { color },

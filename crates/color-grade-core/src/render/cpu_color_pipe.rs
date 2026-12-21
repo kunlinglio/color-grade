@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use anyhow::Context;
 use lru::LruCache;
+use rayon::ThreadPool;
 
 use ocio_rs::transform::{
     BuiltinTransform, ColorSpaceTransform, FileTransform, GroupTransform, MatrixTransform,
@@ -20,7 +21,7 @@ use crate::settings::MonitorOutputTransform;
 
 const INPUT_CACHE_CAPACITY: usize = 64;
 
-pub(super) struct CPUColorPipeline {
+pub struct CPUColorPipeline {
     input_processor_cache: Mutex<LruCache<u128, Arc<StaticCPUProcessor>>>,
     fallback_input_processor: Arc<StaticCPUProcessor>,
     camera_processor_cache: Mutex<LruCache<[[u32; 3]; 3], Arc<StaticCPUProcessor>>>,
@@ -32,7 +33,7 @@ impl CPUColorPipeline {
     /// If someone still hold color pipe, return it;
     /// if not create a new one.
     /// This can reduce memory foot print when all project quit.
-    pub(super) fn shared() -> Arc<Self> {
+    pub fn shared(thread_pool: &ThreadPool) -> Arc<Self> {
         static PIPE: Mutex<Weak<CPUColorPipeline>> = Mutex::new(Weak::new());
         let mut slot = PIPE
             .lock()
@@ -42,6 +43,11 @@ impl CPUColorPipeline {
         }
         let pipeline = Arc::new(Self::new());
         *slot = Arc::downgrade(&pipeline);
+        let baking = pipeline.clone();
+        // Touch output lut first time to bake lut async background
+        thread_pool.spawn(move || {
+            baking.output_lut();
+        });
         pipeline
     }
 
@@ -285,6 +291,10 @@ impl CPUColorPipeline {
         Ok(cpu)
     }
 
+    pub fn srgb_to_acescct(&self, color: &mut [f32; 4]) {
+        self.fallback_input_processor.apply_rgba(color);
+    }
+
     pub(super) fn apply(rgba: &mut [f32], processor: &StaticCPUProcessor) {
         processor.apply_rgba_pixels(rgba, (rgba.len() / 4) as i64, 4);
     }
@@ -307,7 +317,7 @@ impl CPUColorPipeline {
 
     fn output_lut(&self) -> &Arc<Lut129> {
         self.output_lut.get_or_init(|| {
-            let mut event = TraceEvent::new("Compile output LUT");
+            let mut event = TraceEvent::new("Bake output LUT");
             let lut = Arc::new(
                 Lut129::new(-0.125..=1.125, |rgb| {
                     let pixels = rgb.len() as i64;
@@ -317,7 +327,7 @@ impl CPUColorPipeline {
                 })
                 .unwrap(),
             );
-            event.mark("Compile 129^3 LUT");
+            event.mark("Bake 129^3 LUT");
             event.print();
             lut
         })
@@ -361,21 +371,5 @@ impl CPUOutputTransform {
             Self::Exact(_) => "exact",
             Self::Lut { .. } => "lut129",
         }
-    }
-}
-
-pub struct CompilerColorPipe {
-    srgb_to_acescct: Arc<StaticCPUProcessor>,
-}
-
-impl CompilerColorPipe {
-    pub fn new() -> Self {
-        Self {
-            srgb_to_acescct: CPUColorPipeline::shared().fallback_input_processor.clone(),
-        }
-    }
-
-    pub fn srgb_to_acescct(&self, colors: &mut [f32; 4]) {
-        self.srgb_to_acescct.apply_rgba(colors);
     }
 }
