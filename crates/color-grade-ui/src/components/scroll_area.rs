@@ -8,11 +8,7 @@ use gpui_base::{
 
 use crate::{Theme, get_theme};
 
-struct ViewCenterAnchor {
-    item_count: usize,
-    /// Callback passed by caller to calculate item height with given width
-    item_height: Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Pixels>,
-}
+type ContentHeightFn = Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Pixels>;
 
 /// Persistent state if [`ScrollArea::keep_view_center`].
 #[derive(Default)]
@@ -26,7 +22,7 @@ pub struct ScrollArea<H: ScrollbarHandle + Clone + 'static> {
     axis: ScrollbarAxis,
     mode: ScrollbarMode,
     id: Option<ElementId>,
-    anchor: Option<ViewCenterAnchor>,
+    content_height: Option<ContentHeightFn>,
     children: Vec<AnyElement>,
     style: StyleRefinement,
 }
@@ -39,7 +35,7 @@ impl<H: ScrollbarHandle + Clone + 'static> ScrollArea<H> {
             axis: ScrollbarAxis::Vertical,
             mode: ScrollbarMode::Always,
             id: None,
-            anchor: None,
+            content_height: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -64,16 +60,9 @@ impl<H: ScrollbarHandle + Clone + 'static> ScrollArea<H> {
 
     pub fn keep_view_center(
         mut self,
-        item_count: usize,
-        item_height: impl Fn(Pixels, &mut Window, &mut App) -> Pixels + 'static,
+        content_height: impl Fn(Pixels, &mut Window, &mut App) -> Pixels + 'static,
     ) -> Self {
-        if item_count == 0 {
-            return self;
-        }
-        self.anchor = Some(ViewCenterAnchor {
-            item_count,
-            item_height: Rc::new(item_height),
-        });
+        self.content_height = Some(Rc::new(content_height));
         self
     }
 }
@@ -107,7 +96,7 @@ impl<H: ScrollbarHandle + Clone + 'static> RenderOnce for ScrollArea<H> {
             .children(self.children)
             .child(scrollbar);
 
-        if let Some(anchor) = self.anchor {
+        if let Some(content_height) = self.content_height {
             let state = window.use_keyed_state(
                 (
                     self.id.clone().unwrap_or_else(|| "scroll-area".into()),
@@ -124,8 +113,7 @@ impl<H: ScrollbarHandle + Clone + 'static> RenderOnce for ScrollArea<H> {
                 }
                 state.update(cx, |state, _| state.last_width = Some(width));
 
-                let item_height = (anchor.item_height)(width, window, cx);
-                let content_height = px(f32::from(item_height) * anchor.item_count as f32);
+                let content_height = content_height(width, window, cx);
                 let viewport_height = bounds.size.height;
                 let view = window.current_view();
                 let handle = handle.clone();

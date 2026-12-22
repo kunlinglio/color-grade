@@ -557,8 +557,8 @@ fn media_list(
     ScrollArea::new(scroll_handle)
         .id("library-scrollbar")
         .size_full()
-        .keep_view_center(medias_len, move |width, window, cx| {
-            measure_media_item_height(theme, width, window, cx)
+        .keep_view_center(move |width, window, cx| {
+            px(f32::from(measure_media_item_height(theme, width, window, cx)) * medias_len as f32)
         })
         .child(list)
         .into_any_element()
