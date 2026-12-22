@@ -45,3 +45,6 @@ pub use tooltip::*;
 
 mod sparkline;
 pub use sparkline::*;
+
+mod menu;
+pub use menu::*;

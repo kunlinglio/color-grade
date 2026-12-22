@@ -6,7 +6,7 @@ use gpui_base::{ElementExt, Popover, StyledExt};
 use strum::IntoEnumIterator;
 
 use crate::assets::AppIcon;
-use crate::components::{Button, Dot, Icon};
+use crate::components::{Button, Dot, Icon, Menu, MenuItem};
 use crate::get_theme;
 
 /// A value that can be an option.
@@ -371,62 +371,18 @@ impl<T: SelectOption> Render for PopupButton<T> {
             .content(move |_popover, _window, cx| {
                 let selected = this.read(cx).selected;
 
-                div()
-                    .v_flex()
-                    .id("popup-button-menu")
-                    .p(MENU_PADDING)
-                    .w(this.read(cx).width.unwrap_or(px(200.)))
-                    .overflow_y_scroll()
-                    .bg(theme.colors.background.elevated)
-                    .rounded(theme.radii.large)
-                    .shadow_lg()
-                    .gap_1()
+                Menu::new("popup-button-menu")
+                    .width(this.read(cx).width.unwrap_or(px(200.)))
                     .children(T::iter().map(|value| {
                         let this = this.clone();
                         let is_selected = selected == Some(value);
 
-                        div()
-                            .id(value.id())
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .px_1()
-                            .cursor_pointer()
-                            .rounded(theme.radii.medium)
-                            .text_color(theme.colors.text.secondary)
-                            .hover(|element| {
-                                if !is_selected {
-                                    element.bg(theme.colors.interactive.hover)
-                                } else {
-                                    element
-                                }
-                            })
-                            .when(is_selected, |element| {
-                                element
-                                    .text_color(theme.colors.text.primary)
-                                    .bg(theme.colors.accent)
-                            })
+                        MenuItem::new(value.id(), value.display(cx))
+                            .center()
+                            .selected(is_selected)
                             .on_click(move |_event, window, cx| {
                                 this.update(cx, |this, cx| this.select(value, window, cx));
                             })
-                            // .child(div().w(theme.typography.content).flex_none().when(
-                            //     is_selected,
-                            //     |element| {
-                            //         element.child(
-                            //             Icon::new(AppIcon::Check)
-                            //                 .text_color(theme.colors.text.primary)
-                            //                 .size(theme.typography.content),
-                            //         )
-                            //     },
-                            // ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .justify_center()
-                                    .items_center()
-                                    .child(value.display(cx)),
-                            )
                     }))
                     .into_any_element()
             })
