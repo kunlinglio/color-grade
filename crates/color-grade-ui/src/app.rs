@@ -77,107 +77,90 @@ impl ColorGradeApp {
     }
 
     pub fn run(self) {
-        gpui_platform::application()
-            .with_assets(AppAssets)
-            .run(move |app| {
-                // Initialize gpui-base globals used by inputs, overlays, and popovers.
-                gpui_base::init(app);
+        let application = gpui_platform::application().with_assets(AppAssets);
 
-                app.set_global(self);
-                init_theme(app);
+        application.on_reopen(|app| {
+            app.activate(true);
+            ColorGradeApp::update_global(app, |cg_app, app| cg_app.open_project_manager(app));
+        });
 
-                crate::main_window::bind_keys(app);
+        application.run(move |app| {
+            gpui_base::init(app);
 
-                // Quit the app once the last window has been closed.
-                app.on_window_closed(|cx, _window_id| {
-                    if cx.windows().is_empty() {
-                        cx.quit();
-                    }
-                })
-                .detach();
+            app.set_global(self);
+            init_theme(app);
 
-                // app.on_app_quit(|cx| {
-                //     ColorGradeApp::update_global(cx, |cg_app, _| cg_app.shutdown());
-                //     async {}
-                // })
-                // .detach();
+            crate::main_window::bind_keys(app);
 
-                ColorGradeApp::update_global(app, |cg_app, app| {
-                    match cg_app.startup_project.take() {
-                        Some(project_path) => {
-                            let manager = cg_app.project_manager_handler();
-                            app.spawn(async move |cx| {
-                                match manager.open_project(project_path.clone()).await {
-                                    Ok((
-                                        path,
-                                        title,
-                                        handler,
-                                        media_sub,
-                                        thumb_client,
-                                        dirty_rx,
-                                    )) => {
-                                        let open_task = cx.update(|app| {
-                                            MainWindow::open(
-                                                app,
-                                                handler,
-                                                path,
-                                                title,
-                                                media_sub,
-                                                thumb_client,
-                                                dirty_rx,
-                                            )
-                                        });
-                                        cx.spawn(async move |_cx| {
-                                            if let Err(e) = open_task.await {
-                                                error!("Failed to open MainWindow: {e:#}");
-                                            }
-                                        })
-                                        .detach();
-                                    }
-                                    Err(e) => {
-                                        error!("Failed to open project from args {e:#}");
-                                        let message = format!(
-                                            "Failed to open project at {}, caused by:\n{}",
-                                            project_path.display(),
-                                            format_error(&e)
-                                        );
-                                        // No window exists yet, so the error gets a window of its
-                                        // own and the Project Manager opens once it is acknowledged.
-                                        cx.update(|app| {
-                                            app.show_alert_window(|| {
-                                                Alert::new()
-                                                    .title("Failed to open project")
-                                                    .description(message)
-                                                    .on_ok(|_, app| {
-                                                        ColorGradeApp::update_global(
-                                                            app,
-                                                            |cg_app, app| {
-                                                                cg_app.open_project_manager(app)
-                                                            },
-                                                        );
-                                                        true
-                                                    })
-                                            });
-                                        });
-                                    }
+            ColorGradeApp::update_global(app, |cg_app, app| {
+                match cg_app.startup_project.take() {
+                    Some(project_path) => {
+                        let manager = cg_app.project_manager_handler();
+                        app.spawn(async move |cx| {
+                            match manager.open_project(project_path.clone()).await {
+                                Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
+                                    let open_task = cx.update(|app| {
+                                        MainWindow::open(
+                                            app,
+                                            handler,
+                                            path,
+                                            title,
+                                            media_sub,
+                                            thumb_client,
+                                            dirty_rx,
+                                        )
+                                    });
+                                    cx.spawn(async move |_cx| {
+                                        if let Err(e) = open_task.await {
+                                            error!("Failed to open MainWindow: {e:#}");
+                                        }
+                                    })
+                                    .detach();
                                 }
-                            })
-                            .detach();
-                        }
-                        None => {
-                            cg_app.open_project_manager(app);
-                        }
+                                Err(e) => {
+                                    error!("Failed to open project from args {e:#}");
+                                    let message = format!(
+                                        "Failed to open project at {}, caused by:\n{}",
+                                        project_path.display(),
+                                        format_error(&e)
+                                    );
+                                    // No window exists yet, so the error gets a window of its
+                                    // own and the Project Manager opens once it is acknowledged.
+                                    cx.update(|app| {
+                                        app.show_alert_window(|| {
+                                            Alert::new()
+                                                .title("Failed to open project")
+                                                .description(message)
+                                                .on_ok(|_, app| {
+                                                    ColorGradeApp::update_global(
+                                                        app,
+                                                        |cg_app, app| {
+                                                            cg_app.open_project_manager(app)
+                                                        },
+                                                    );
+                                                    true
+                                                })
+                                        });
+                                    });
+                                }
+                            }
+                        })
+                        .detach();
                     }
-                });
-
-                // Get focus
-                if ColorGradeApp::global(app)
-                    .app_settings
-                    .resolve(|settings| &settings.focus_after_startup)
-                {
-                    app.activate(true);
+                    None => {
+                        cg_app.open_project_manager(app);
+                    }
                 }
             });
+
+            // Get focus
+            if ColorGradeApp::global(app)
+                .app_settings
+                .resolve(|settings| &settings.focus_after_startup)
+            {
+                app.activate(true);
+            }
+        });
     }
 
     pub(crate) fn open_project_manager(&self, app: &mut App) {
