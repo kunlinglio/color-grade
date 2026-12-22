@@ -4,27 +4,24 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use color_grade_core::settings::ProjectSettingsContext;
-use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
 use crate::assets::AppIcon;
 use crate::components::{
-    Alert, DialogWindowExt as _, Icon, Loading, PopupButton, ResizeSensitive, ScrollArea,
-    SelectOption, Text,
+    Alert, CardGrid, DialogWindowExt as _, Icon, Loading, MediaCard, PopupButton, ResizeSensitive,
+    ScrollArea, SelectOption, Text,
 };
+use crate::get_theme;
 use crate::main_window::Editor;
-use crate::{Theme, get_theme};
 use color_grade_core::media::{self, LibraryItem, Media, MediaSubscription};
 use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
 
 use super::{MainWindow, panel_header};
 
-/// Height / width
-/// Use to evaluate height for each thumbnail.
-///
-const PICTURE_RATIO: f32 = 3.0 / 4.0;
+/// Thumbnail width / height.
+const THUMB_RATIO: f32 = 4.0 / 3.0;
 
 #[derive(Clone, Copy, EnumIter, PartialEq)]
 enum MediaSortBy {
@@ -343,7 +340,7 @@ impl Library {
         self.media_list.change_sort_by(new);
     }
 
-    fn change_thumbnail_size(
+    fn _change_thumbnail_size(
         &mut self,
         new: ThumbnailSize,
         cx: &mut Context<Self>,
@@ -385,14 +382,12 @@ impl Library {
 
 impl Render for Library {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = get_theme(cx);
         let medias_len = self.media_list.list.len();
         let selected_media = self
             .editor
             .as_ref()
             .map(|editor| editor.read(cx).get_selected_media());
         let this = cx.weak_entity();
-        let this_for_resize = this.clone();
         div()
             .v_flex()
             .size_full()
@@ -404,42 +399,22 @@ impl Render for Library {
             .child(
                 ResizeSensitive::new()
                     .size_full()
-                    .on_resize(move |bounds, window, app| {
-                        let width = f32::from(bounds.size.width);
-                        let (width_changed, needs_update) = this_for_resize
-                            .read_with(app, |library, _cx| {
-                                (
-                                    library.width != px(width),
-                                    library.thumbnail_size != ThumbnailSize::from_width(width),
-                                )
-                            })
-                            .unwrap_or((false, false));
-                        if width_changed {
-                            log_if_err!(
-                                this_for_resize
-                                    .update(app, |library, cx| {
-                                        library.width = px(width);
-                                        cx.notify();
-                                    })
-                                    .context("Failed to update Library panel width")
-                            );
-                        }
-                        if !needs_update {
-                            return;
-                        }
-                        let size = ThumbnailSize::from_width(width);
-                        let this = this_for_resize.clone();
-                        window.defer(app, move |window, app| {
+                    .on_resize({
+                        let this = this.clone();
+                        move |bounds, _window, app| {
+                            let width = bounds.size.width;
                             log_if_err!(
                                 this.update(app, |library, cx| {
-                                    library.change_thumbnail_size(size, cx, window);
+                                    if library.width != width {
+                                        library.width = width;
+                                        cx.notify();
+                                    }
                                 })
-                                .context("Failed to apply the new thumbnail size to Library")
+                                .context("Failed to update Library panel width")
                             );
-                        });
+                        }
                     })
                     .child(media_list(
-                        theme,
                         medias_len,
                         selected_media,
                         this,
@@ -452,7 +427,6 @@ impl Render for Library {
 }
 
 fn media_list(
-    theme: Theme,
     medias_len: usize,
     selected_media: Option<Arc<Media>>,
     this: WeakEntity<Library>,
@@ -460,65 +434,114 @@ fn media_list(
     width: Pixels,
     prefetch_ratio: f32,
 ) -> AnyElement {
-    let list = uniform_list("library_list", medias_len, move |range, window, app| {
-        let rows = this
-            .read_with(app, |library, _| {
-                range
-                    .clone()
-                    .map(|i| {
-                        let entry = library.media_list.list[i].clone();
-                        let thumb = entry
-                            .media()
-                            .and_then(|media| library.thumbnails.get(media).cloned());
-                        (entry, thumb)
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+    const MEDIA_CARD_SIZE: Size<Pixels> = Size {
+        width: px(176.),
+        height: px(160.),
+    };
+    const MEDIA_GRID_GAP: Pixels = px(4.);
 
-        let this_for_visible = this.clone();
-        if range.len() != 1 || medias_len == 1 {
-            let prefetch = this
-                .read_with(app, |library, _| {
-                    let total = library.media_list.list.len();
-                    let start = range.start.min(total);
-                    let end = range.end.min(total);
-                    let margin = ((end - start) as f32 * prefetch_ratio * 0.5).round() as usize;
-                    (start.saturating_sub(margin)..(end + margin).min(total))
-                        .filter_map(|i| library.media_list.list.get(i))
-                        .filter_map(|entry| entry.media().cloned())
-                        .collect::<HashSet<_>>()
+    ScrollArea::new(scroll_handle.clone())
+        .id("library-scrollbar")
+        .size_full()
+        .keep_view_center(move |width, _window, _cx| {
+            CardGrid::cal_content_height(
+                MEDIA_CARD_SIZE,
+                MEDIA_GRID_GAP,
+                MEDIA_GRID_GAP,
+                width,
+                medias_len,
+            )
+        })
+        .child(
+            CardGrid::new("library-grid")
+                .width(width)
+                .card_size(MEDIA_CARD_SIZE)
+                .min_horizontal_gap(MEDIA_GRID_GAP)
+                .vertical_gap(MEDIA_GRID_GAP)
+                .item_count(medias_len)
+                .track_scroll(&scroll_handle)
+                .on_visible_range({
+                    let this = this.clone();
+                    move |range, window, app| {
+                        let prefetch = this
+                            .read_with(app, |library, _| {
+                                let total = library.media_list.list.len();
+                                let start = range.start.min(total);
+                                let end = range.end.min(total);
+                                let margin =
+                                    ((end - start) as f32 * prefetch_ratio * 0.5).round() as usize;
+                                (start.saturating_sub(margin)..(end + margin).min(total))
+                                    .filter_map(|i| library.media_list.list.get(i))
+                                    .filter_map(|entry| entry.media().cloned())
+                                    .collect::<HashSet<_>>()
+                            })
+                            .unwrap();
+                        let this = this.clone();
+                        window.defer(app, move |window, app| {
+                            log_if_err!(
+                                this.update(app, |library, cx| {
+                                    library.fetch_thumbs(prefetch, cx, window);
+                                })
+                                .context("Failed to fetch thumbnails for Library")
+                            );
+                        });
+                    }
                 })
-                .unwrap();
-            // The uniform list often call this callback twice:
-            // First for measure element height, second for draw visible element.
-            // So we should drop first call, whose range length is always 1.
-            window.defer(app, move |window, app| {
-                log_if_err!(
-                    this_for_visible
-                        .update(app, |library, cx| {
-                            library.fetch_thumbs(prefetch, cx, window);
+                .render_item(move |index, _window, app| {
+                    let Some((entry, thumb, is_selected)) = this
+                        .read_with(app, |library, _| {
+                            let entry = library.media_list.list.get(index)?.clone();
+                            let thumb = entry
+                                .media()
+                                .and_then(|media| library.thumbnails.get(media).cloned());
+                            // Use path rather than media to avoid select state change when media updated
+                            let is_selected = selected_media
+                                .as_ref()
+                                .is_some_and(|selected| selected.path.as_path() == entry.path());
+                            Some((entry, thumb, is_selected))
                         })
-                        .context("Failed to fetch thumbnails for Library")
-                );
-            });
-        }
+                        .ok()
+                        .flatten()
+                    else {
+                        return div().into_any_element();
+                    };
 
-        rows.into_iter()
-            .map(|(entry, thumb)| {
-                // Use path rather than media to avoid select state change when media updated
-                let is_selected = selected_media
-                    .as_ref()
-                    .is_some_and(|selected| selected.path.as_path() == entry.path());
+                    let path = entry.path().to_path_buf();
+                    let title = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.display().to_string());
+                    let theme = get_theme(app);
+                    let mut card = MediaCard::new(
+                        SharedString::from(format!("library-{}", path.display())),
+                        MEDIA_CARD_SIZE,
+                        THUMB_RATIO,
+                    )
+                    .subtitle(title.clone())
+                    .tooltip(title)
+                    .selected(is_selected);
 
-                let this = this.clone();
-
-                match entry {
-                    LibraryItem::Media(media) => {
-                        let path = media.path.clone();
-                        media_item(theme, width, is_selected, render_thumb(theme, thumb))
-                            .id(format!("media-{}", path.display()))
-                            .on_click(move |_event, _window, app| {
+                    match entry {
+                        LibraryItem::Media(media) => {
+                            if matches!(thumb, Some(ThumbnailState::Loading(_)) | None) {
+                                card = card.overlay(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(theme.radii.large)
+                                        .bg(theme.colors.background.card)
+                                        .child(Loading::new().size(px(32.))),
+                                );
+                            }
+                            card = card.thumbnail(match thumb {
+                                Some(ThumbnailState::Loaded(image)) => Some(image),
+                                _ => None,
+                            });
+                            let this = this.clone();
+                            card.on_click(move |_event, _window, app| {
                                 let media = media.clone();
                                 log_if_err!(
                                     this.update(app, |library, cx| {
@@ -528,14 +551,28 @@ fn media_list(
                                 );
                             })
                             .into_any_element()
-                    }
-                    LibraryItem::Missing { path } => {
-                        media_item(theme, width, false, render_missing(theme, ))
-                            .id(format!("missing-{}", path.display()))
+                        }
+                        LibraryItem::Missing { path } => card
+                            .overlay(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(theme.radii.large)
+                                    .bg(theme.colors.background.card)
+                                    .child(
+                                        Icon::new(AppIcon::ImageExclamationPoint)
+                                            .text_color(theme.colors.text.secondary)
+                                            .size(px(32.)),
+                                    ),
+                            )
                             .on_click(move |_event, window, app| {
                                 let description = format!(
                                     "{} is missing from the project folder. \n\
-                                     Its edits are kept and will be restored if the file comes back.",
+                                     Its edits are kept and will be restored if \
+                                     the file comes back.",
                                     path.display()
                                 );
                                 window.show_alert(app, move || {
@@ -544,98 +581,9 @@ fn media_list(
                                         .description(description.clone())
                                 });
                             })
-                            .into_any_element()
+                            .into_any_element(),
                     }
-                }
-            })
-            .collect()
-    })
-    .track_scroll(&scroll_handle)
-    .px_3()
-    .size_full();
-
-    ScrollArea::new(scroll_handle)
-        .id("library-scrollbar")
-        .size_full()
-        .keep_view_center(move |width, window, cx| {
-            px(f32::from(measure_media_item_height(theme, width, window, cx)) * medias_len as f32)
-        })
-        .child(list)
-        .into_any_element()
-}
-
-fn media_item(theme: Theme, width: Pixels, selected: bool, child: impl IntoElement) -> Div {
-    let card_width = (width - px(24.0)).max(px(1.0));
-    div().w_full().p_1().flex().justify_center().child(
-        div()
-            .h(card_width * PICTURE_RATIO)
-            .p_1()
-            .w_full()
-            .flex()
-            .justify_center()
-            .rounded(theme.radii.large)
-            .when(selected, |div| div.bg(theme.colors.accent))
-            .child(child),
-    )
-}
-
-/// Measures an item the same way the uniform list does, for the given width.
-fn measure_media_item_height(
-    theme: Theme,
-    width: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) -> Pixels {
-    // The card height is explicit, so the child does not affect the measurement.
-    let mut probe = media_item(theme, width, false, div()).into_any_element();
-    probe
-        .layout_as_root(
-            size(AvailableSpace::MaxContent, AvailableSpace::MinContent),
-            window,
-            cx,
-        )
-        .height
-}
-
-fn render_missing(theme: Theme) -> AnyElement {
-    div()
-        .size_full()
-        .rounded(theme.radii.small)
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .child(
-            Icon::new(AppIcon::ImageExclamationPoint)
-                .text_color(theme.colors.text.secondary)
-                .size(px(32.)),
+                }),
         )
         .into_any_element()
-}
-
-fn render_thumb(theme: Theme, thumb: Option<ThumbnailState>) -> AnyElement {
-    let bg = div()
-        .size_full()
-        .rounded(theme.radii.small)
-        .flex()
-        .items_center()
-        .justify_center();
-    match thumb {
-        Some(ThumbnailState::Loaded(image)) => img(image)
-            .h_full()
-            .rounded(theme.radii.small)
-            .object_fit(ObjectFit::Contain)
-            .into_any_element(),
-        Some(ThumbnailState::Failed) => bg
-            .child(
-                Icon::new(AppIcon::ImageOff)
-                    .text_color(theme.colors.text.secondary)
-                    .size(px(32.)),
-            )
-            .into_any_element(),
-        Some(ThumbnailState::Loading(_)) | None => {
-            bg.child(Loading::new().size(px(32.))).into_any_element()
-        }
-    }
 }

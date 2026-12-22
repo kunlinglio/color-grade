@@ -13,7 +13,7 @@ use crate::components::{
     Button, CardGrid, DialogLayer, DialogWindowExt as _, Icon, MediaCard, ResizeSensitive,
     ScrollArea, Text, TitleBar, TooltipExt as _,
 };
-use crate::get_theme;
+use crate::{Theme, get_theme};
 
 use super::app::ColorGradeApp;
 use super::components::Alert;
@@ -323,8 +323,9 @@ impl Render for ProjectManagerWindow {
                                 .id("project-manager-body-scroll")
                                 .size_full()
                                 .keep_view_center(move |width, _window, _cx| {
-                                    CardGrid::content_height(
+                                    CardGrid::cal_content_height(
                                         PROJECT_CARD_SIZE,
+                                        PROJECT_GRID_GAP,
                                         PROJECT_GRID_GAP,
                                         width,
                                         item_count,
@@ -334,153 +335,122 @@ impl Render for ProjectManagerWindow {
                                     CardGrid::new("project-grid")
                                         .width(self.grid_width)
                                         .card_size(PROJECT_CARD_SIZE)
-                                        .min_gap(PROJECT_GRID_GAP)
+                                        .min_horizontal_gap(PROJECT_GRID_GAP)
+                                        .vertical_gap(PROJECT_GRID_GAP)
                                         .item_count(item_count)
                                         .track_scroll(&self.scroll_handle)
                                         .render_item({
-                                            let this = this.clone();
-                                            let manager = manager.clone();
                                             move |index, _window, app| {
-                                                let card = this
-                                                    .read_with(app, |view, _| {
-                                                        let items = match &view.state {
-                                                            ProjectManagerWindowState::Loaded {
-                                                                items,
-                                                            } => items,
-                                                            ProjectManagerWindowState::Loading {
-                                                                items,
-                                                            } => items,
-                                                        };
-                                                        let item = items.get(index)?;
-                                                        let uuid = item.entry.uuid;
-                                                        let available_path =
-                                                            match &item.entry.state {
-                                                                ProjectEntryState::Available {
-                                                                    path,
-                                                                } => Some(path.clone()),
-                                                                _ => None,
-                                                            };
-                                                        let opened_path =
-                                                            match &item.entry.state {
-                                                                ProjectEntryState::Opened {
-                                                                    path,
-                                                                } => Some(path.clone()),
-                                                                _ => None,
-                                                            };
-                                                        let card = MediaCard::new(
-                                                            SharedString::from(format!(
-                                                                "project-{}",
-                                                                uuid
-                                                            )),
-                                                            PROJECT_CARD_SIZE,
-                                                        )
-                                                        .thumbnail(item.cover.clone())
-                                                        .title(item.entry.name.clone())
-                                                        .subtitle(format_last_opened(
-                                                            item.entry.opened_at,
-                                                        ))
-                                                        .selected(view.selected == Some(uuid))
-                                                        .on_click({
-                                                            let this = this.clone();
-                                                            move |_event, _window, app| {
-                                                                log_if_err!(
-                                                                    this.update(
-                                                                        app,
-                                                                        |this, cx| {
-                                                                            if this.selected
-                                                                                != Some(uuid)
-                                                                            {
-                                                                                this.selected =
-                                                                                    Some(uuid);
-                                                                                cx.notify();
-                                                                            }
-                                                                        }
-                                                                    )
-                                                                    .context(
-                                                                        "Failed to select project in ProjectManagerWindow"
-                                                                    )
-                                                                );
-                                                            }
-                                                        })
-                                                        .on_double_click({
-                                                            let this = this.clone();
-                                                            let manager = manager.clone();
-                                                            move |_event, window, app| {
-                                                                log_if_err!(
-                                                                    this.update(
-                                                                        app,
-                                                                        |this, cx| {
-                                                                            if this.selected
-                                                                                != Some(uuid)
-                                                                            {
-                                                                                this.selected =
-                                                                                    Some(uuid);
-                                                                                cx.notify();
-                                                                            }
-                                                                        }
-                                                                    )
-                                                                    .context(
-                                                                        "Failed to select project in ProjectManagerWindow"
-                                                                    )
-                                                                );
-                                                                if let Some(path) =
-                                                                    &opened_path
-                                                                {
-                                                                    if activate_project_window(
-                                                                        app, path,
-                                                                    ) {
-                                                                        window.remove_window();
-                                                                    } else {
-                                                                        warn!(
-                                                                            "No window found for opened project {}",
-                                                                            path.display()
-                                                                        );
-                                                                    }
-                                                                    return;
-                                                                }
-                                                                let Some(path) =
-                                                                    available_path.clone()
-                                                                else {
-                                                                    return;
-                                                                };
-                                                                let handle =
-                                                                    window.window_handle();
-                                                                let manager = manager.clone();
-                                                                app.spawn(async move |cx| {
-                                                                    open_project_and_replace(
-                                                                        manager, path, handle, cx,
-                                                                    )
-                                                                    .await;
-                                                                })
-                                                                .detach();
-                                                            }
-                                                        });
-                                                        Some(
-                                                            match project_status_overlay(
-                                                                theme,
-                                                                uuid,
-                                                                &item.entry.state,
-                                                            ) {
-                                                                Some(overlay) => {
-                                                                    card.overlay(overlay)
-                                                                }
-                                                                None => card,
-                                                            }
-                                                            .into_any_element(),
-                                                        )
-                                                    })
-                                                    .ok()
-                                                    .flatten();
-                                                card.unwrap_or_else(|| div().into_any_element())
+                                                render_card(
+                                                    index,
+                                                    manager.clone(),
+                                                    theme,
+                                                    PROJECT_CARD_SIZE,
+                                                    this.clone(),
+                                                    app,
+                                                )
                                             }
                                         })
                                 })
                         }),
-                    
+
                 ),
             )
             .child(DialogLayer::new())
     }
+}
+
+fn render_card(
+    index: usize,
+    manager: ProjectManagerHandler,
+    theme: Theme,
+    size: Size<Pixels>,
+    this: WeakEntity<ProjectManagerWindow>,
+    app: &mut App,
+) -> AnyElement {
+    const THUMB_RATIO: f32 = 16.0 / 9.0;
+    let card = this
+        .read_with(app, |view, _| {
+            let items = match &view.state {
+                ProjectManagerWindowState::Loaded { items } => items,
+                ProjectManagerWindowState::Loading { items } => items,
+            };
+            let item = items.get(index)?;
+            let uuid = item.entry.uuid;
+            let available_path = match &item.entry.state {
+                ProjectEntryState::Available { path } => Some(path.clone()),
+                _ => None,
+            };
+            let opened_path = match &item.entry.state {
+                ProjectEntryState::Opened { path } => Some(path.clone()),
+                _ => None,
+            };
+            let card = MediaCard::new(
+                SharedString::from(format!("project-{}", uuid)),
+                size,
+                THUMB_RATIO,
+            )
+            .thumbnail(item.cover.clone())
+            .title(item.entry.name.clone())
+            .subtitle(format_last_opened(item.entry.opened_at))
+            .selected(view.selected == Some(uuid))
+            .on_click({
+                let this = this.clone();
+                move |_event, _window, app| {
+                    log_if_err!(
+                        this.update(app, |this, cx| {
+                            if this.selected != Some(uuid) {
+                                this.selected = Some(uuid);
+                                cx.notify();
+                            }
+                        })
+                        .context("Failed to select project in ProjectManagerWindow")
+                    );
+                }
+            })
+            .on_double_click({
+                let this = this.clone();
+                let manager = manager.clone();
+                move |_event, window, app| {
+                    log_if_err!(
+                        this.update(app, |this, cx| {
+                            if this.selected != Some(uuid) {
+                                this.selected = Some(uuid);
+                                cx.notify();
+                            }
+                        })
+                        .context("Failed to select project in ProjectManagerWindow")
+                    );
+                    if let Some(path) = &opened_path {
+                        if activate_project_window(app, path) {
+                            window.remove_window();
+                        } else {
+                            warn!("No window found for opened project {}", path.display());
+                        }
+                        return;
+                    }
+                    let Some(path) = available_path.clone() else {
+                        return;
+                    };
+                    let handle = window.window_handle();
+                    let manager = manager.clone();
+                    app.spawn(async move |cx| {
+                        open_project_and_replace(manager, path, handle, cx).await;
+                    })
+                    .detach();
+                }
+            });
+            Some(
+                match project_status_overlay(&theme, uuid, &item.entry.state) {
+                    Some(overlay) => card.overlay(overlay),
+                    None => card,
+                }
+                .into_any_element(),
+            )
+        })
+        .ok()
+        .flatten();
+    card.unwrap_or_else(|| div().into_any_element())
 }
 
 fn format_last_opened(timestamp_ms: i64) -> String {
@@ -494,7 +464,7 @@ fn format_last_opened(timestamp_ms: i64) -> String {
 }
 
 fn project_status_overlay(
-    theme: crate::Theme,
+    theme: &Theme,
     uuid: uuid::Uuid,
     state: &ProjectEntryState,
 ) -> Option<AnyElement> {

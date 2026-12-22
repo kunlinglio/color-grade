@@ -8,7 +8,7 @@ use gpui_base::{InteractiveElementExt, StyledExt};
 use crate::assets::AppIcon;
 use crate::get_theme;
 
-use super::{CheckBox, Icon, Text};
+use super::{CheckBox, Icon, Text, Tooltip};
 
 /// A collapsible inspector section, showed as a card.
 #[derive(IntoElement)]
@@ -125,26 +125,30 @@ impl RenderOnce for SectionCard {
 pub struct MediaCard {
     id: ElementId,
     size: Size<Pixels>,
+    thumb_ratio: f32,
     thumbnail: Option<Arc<RenderImage>>,
     title: Option<SharedString>,
     subtitle: Option<SharedString>,
     overlays: Vec<AnyElement>,
     selected: bool,
+    tooltip: Option<Tooltip>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_double_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     style: StyleRefinement,
 }
 
 impl MediaCard {
-    pub fn new(id: impl Into<ElementId>, size: Size<Pixels>) -> Self {
+    pub fn new(id: impl Into<ElementId>, size: Size<Pixels>, thumb_ratio: f32) -> Self {
         Self {
             id: id.into(),
             size,
+            thumb_ratio,
             thumbnail: None,
             title: None,
             subtitle: None,
             overlays: Vec::new(),
             selected: false,
+            tooltip: None,
             on_click: None,
             on_double_click: None,
             style: StyleRefinement::default(),
@@ -176,6 +180,11 @@ impl MediaCard {
         self
     }
 
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(Tooltip::new(text));
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -202,17 +211,18 @@ impl Styled for MediaCard {
 impl RenderOnce for MediaCard {
     fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
         const PADDING: f32 = 6.0;
-        const THUMB_ASPECT_RATIO: f32 = 16.0 / 9.0;
 
         let theme = get_theme(app);
         let Self {
             id,
             size,
+            thumb_ratio,
             thumbnail,
             title,
             subtitle,
             overlays,
             selected,
+            tooltip,
             on_click,
             on_double_click,
             style,
@@ -220,7 +230,7 @@ impl RenderOnce for MediaCard {
 
         let card_w = f32::from(size.width);
         let thumb_area_w = (card_w - PADDING * 2.0).max(0.0);
-        let thumb_area_h = thumb_area_w / THUMB_ASPECT_RATIO;
+        let thumb_area_h = thumb_area_w / thumb_ratio;
 
         let overlays_layer = div().absolute().inset_0().children(overlays);
         let thumb = div()
@@ -322,6 +332,9 @@ impl RenderOnce for MediaCard {
             })
             .when_some(on_double_click, |card, on_double_click| {
                 card.on_double_click(move |event, window, cx| on_double_click(event, window, cx))
+            })
+            .when_some(tooltip, |card, tooltip| {
+                card.tooltip(move |window, cx| tooltip.clone().build(window, cx))
             })
             .into_any_element()
     }
