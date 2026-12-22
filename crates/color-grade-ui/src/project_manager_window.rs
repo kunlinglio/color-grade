@@ -385,6 +385,20 @@ fn render_card(
                 ProjectEntryState::Opened { path } => Some(path.clone()),
                 _ => None,
             };
+            let unavailable = match &item.entry.state {
+                ProjectEntryState::Disconnected { known_path } => Some((
+                    "Project not found",
+                    format!(
+                        "The project folder could not be found:\n{}",
+                        known_path.display()
+                    ),
+                )),
+                ProjectEntryState::Error { known_path, reason } => Some((
+                    "Failed to read project",
+                    format!("{}\n{}", known_path.display(), format_error(reason)),
+                )),
+                _ => None,
+            };
             let card = MediaCard::new(
                 SharedString::from(format!("project-{}", uuid)),
                 size,
@@ -393,6 +407,7 @@ fn render_card(
             .thumbnail(item.cover.clone())
             .title(item.entry.name.clone())
             .subtitle(format_last_opened(item.entry.opened_at))
+            .tooltip(item.entry.name.clone())
             .selected(view.selected == Some(uuid))
             .on_click({
                 let this = this.clone();
@@ -421,15 +436,26 @@ fn render_card(
                         })
                         .context("Failed to select project in ProjectManagerWindow")
                     );
-                    if let Some(path) = &opened_path {
+                    let path_to_open = if let Some(path) = &opened_path {
                         if activate_project_window(app, path) {
                             window.remove_window();
-                        } else {
-                            warn!("No window found for opened project {}", path.display());
+                            return;
                         }
+                        // The list is only refreshed manually, so an "Opened"
+                        // entry may outlive its window. Fall back to opening it.
+                        Some(path.clone())
+                    } else {
+                        available_path.clone()
+                    };
+                    if let Some((title, message)) = &unavailable {
+                        let title = *title;
+                        let message = message.clone();
+                        window.show_alert(app, move || {
+                            Alert::new().title(title).description(message)
+                        });
                         return;
                     }
-                    let Some(path) = available_path.clone() else {
+                    let Some(path) = path_to_open else {
                         return;
                     };
                     let handle = window.window_handle();
