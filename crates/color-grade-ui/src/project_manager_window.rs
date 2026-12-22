@@ -377,12 +377,13 @@ impl Render for ProjectManagerWindow {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_3()
-                    .py_2()
+                    .p_3()
+                    .pt_1p5()
                     .child(
                         div()
                             .flex()
                             .items_center()
+                            .pl_3()
                             .gap_2()
                             .child(
                                 Text::new(format!(

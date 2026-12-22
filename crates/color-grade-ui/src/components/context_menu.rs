@@ -9,11 +9,11 @@ struct ContextMenu {
 }
 
 #[derive(Default)]
-struct ContextMenuState {
+struct ContextMenuForWindow {
     open: Option<ContextMenu>,
 }
 
-impl ContextMenuState {
+impl ContextMenuForWindow {
     fn close(&mut self, cx: &mut Context<Self>) {
         if self.open.take().is_some() {
             cx.notify();
@@ -21,18 +21,7 @@ impl ContextMenuState {
     }
 }
 
-#[derive(Clone)]
-pub struct ContextMenuHandle {
-    state: Entity<ContextMenuState>,
-}
-
-impl ContextMenuHandle {
-    pub fn close(&self, cx: &mut App) {
-        self.state.update(cx, |state, cx| state.close(cx));
-    }
-}
-
-impl Render for ContextMenuState {
+impl Render for ContextMenuForWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(open) = self.open.as_ref() else {
             return div().into_any_element();
@@ -81,19 +70,30 @@ impl Render for ContextMenuState {
     }
 }
 
+#[derive(Clone)]
+pub struct ContextMenuHandle {
+    state: Entity<ContextMenuForWindow>,
+}
+
+impl ContextMenuHandle {
+    pub fn close(&self, cx: &mut App) {
+        self.state.update(cx, |state, cx| state.close(cx));
+    }
+}
+
 #[derive(Default)]
-struct ContextMenuStates(HashMap<AnyWindowHandle, Entity<ContextMenuState>>);
+struct ContextMenuStates(HashMap<AnyWindowHandle, Entity<ContextMenuForWindow>>);
 
 impl Global for ContextMenuStates {}
 
-fn get_state_for_window(window: AnyWindowHandle, cx: &mut App) -> Entity<ContextMenuState> {
+fn get_state_for_window(window: AnyWindowHandle, cx: &mut App) -> Entity<ContextMenuForWindow> {
     if !cx.has_global::<ContextMenuStates>() {
         cx.set_global(ContextMenuStates::default());
     }
     if let Some(state) = cx.global::<ContextMenuStates>().0.get(&window) {
         return state.clone();
     }
-    let state = cx.new(|_| ContextMenuState::default());
+    let state = cx.new(|_| ContextMenuForWindow::default());
     cx.global_mut::<ContextMenuStates>()
         .0
         .insert(window, state.clone());
