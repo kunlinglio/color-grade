@@ -158,7 +158,7 @@ impl ProjectManagerWindow {
                 files: false,
                 directories: true,
                 multiple: false,
-                prompt: Some("Choose a folder for the new project".into()),
+                prompt: Some("Choose a folder to open".into()),
             });
 
             cx.spawn(async move |_this, cx| {
@@ -233,64 +233,25 @@ impl Render for ProjectManagerWindow {
             // title bar
             .child(
                 TitleBar::new()
+                    // Drop the left padding reserved for macOS traffic lights so
+                    // the title can be centered across the full window width.
+                    .pl(px(0.))
+                    .child(div().flex_1())
                     .child(Text::new("Color Grade Project Manager").title())
                     .child(
-                        Button::new("load_project")
-                            .normal()
-                            .p_1()
-                            .gap_1()
-                            .tooltip("Open project")
-                            .child(Icon::new(AppIcon::FolderOpen))
-                            .on_click(cx.listener(|this, _event, window, cx| {
-                                this.open_project(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("refresh-project-manager")
-                            .normal()
-                            .p_1()
-                            .tooltip("Refresh")
-                            .child(Icon::new(AppIcon::RefreshCcw).when(
-                                matches!(self.state, ProjectManagerWindowState::Loading { .. }),
-                                |icon| icon.spinning("refreshing-project-manager"),
-                            ))
-                            .on_click({
-                                let this = this.clone();
-                                move |_event, _window, cx| {
-                                    log_if_err!(
-                                        this.update(cx, |this, cx| {
-                                            let items = match &mut this.state {
-                                                ProjectManagerWindowState::Loaded { items } => {
-                                                    std::mem::take(items)
-                                                }
-                                                ProjectManagerWindowState::Loading { .. } => {
-                                                    return;
-                                                }
-                                            };
-                                            this.state =
-                                                ProjectManagerWindowState::Loading { items };
-                                            this.load_project_task = Self::load_project(cx);
-                                            cx.notify();
-                                        })
-                                        .context(
-                                            "failed to update project list on project manager window"
-                                        )
-                                    );
-                                }
-                            }),
-                    )
-                    .child(
-                        Button::new("open-settings")
-                            .normal()
-                            .p_1()
-                            .ml_auto()
-                            .tooltip("Settings")
-                            .child(
-                                Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
-                            )
-                            .on_click(|_event, _window, cx| {
-                                SettingsWindow::open(cx);
-                            }),
+                        div().flex_1().flex().justify_end().child(
+                            Button::new("open-settings")
+                                .normal()
+                                .p_1()
+                                .tooltip("Settings")
+                                .child(
+                                    Icon::new(AppIcon::Settings)
+                                        .text_color(theme.colors.text.primary),
+                                )
+                                .on_click(|_event, _window, cx| {
+                                    SettingsWindow::open(cx);
+                                }),
+                        ),
                     ),
             )
             // body
@@ -340,6 +301,7 @@ impl Render for ProjectManagerWindow {
                                         .item_count(item_count)
                                         .track_scroll(&self.scroll_handle)
                                         .render_item({
+                                            let this = this.clone();
                                             move |index, _window, app| {
                                                 render_card(
                                                     index,
@@ -355,6 +317,80 @@ impl Render for ProjectManagerWindow {
                         }),
 
                 ),
+            )
+            // footer
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_3()
+                    .py_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Text::new(format!(
+                                    "{item_count} project{}",
+                                    if item_count == 1 { "" } else { "s" }
+                                ))
+                                .content(),
+                            )
+                            .child(
+                                Button::new("refresh-project-manager")
+                                    .normal()
+                                    .p_1()
+                                    .tooltip("Refresh")
+                                    .child(Icon::new(AppIcon::RefreshCcw).when(
+                                        matches!(
+                                            self.state,
+                                            ProjectManagerWindowState::Loading { .. }
+                                        ),
+                                        |icon| icon.spinning("refreshing-project-manager"),
+                                    ))
+                                    .on_click({
+                                        let this = this.clone();
+                                        move |_event, _window, cx| {
+                                            log_if_err!(
+                                                this.update(cx, |this, cx| {
+                                                    let items = match &mut this.state {
+                                                        ProjectManagerWindowState::Loaded {
+                                                            items,
+                                                        } => std::mem::take(items),
+                                                        ProjectManagerWindowState::Loading {
+                                                            ..
+                                                        } => {
+                                                            return;
+                                                        }
+                                                    };
+                                                    this.state =
+                                                        ProjectManagerWindowState::Loading { items };
+                                                    this.load_project_task = Self::load_project(cx);
+                                                    cx.notify();
+                                                })
+                                                .context(
+                                                    "failed to update project list on project manager window"
+                                                )
+                                            );
+                                        }
+                                    }),
+                            ),
+                    )
+                    .child(
+                        Button::new("load_project")
+                            .primary()
+                            .gap_2()
+                            .child(
+                                Icon::new(AppIcon::FolderOpen)
+                                    .text_color(theme.colors.text.inverse),
+                            )
+                            .child(SharedString::from("Open project"))
+                            .on_click(cx.listener(|this, _event, window, cx| {
+                                this.open_project(window, cx);
+                            })),
+                    ),
             )
             .child(DialogLayer::new())
     }
