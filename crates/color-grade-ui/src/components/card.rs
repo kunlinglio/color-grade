@@ -134,6 +134,7 @@ pub struct MediaCard {
     tooltip: Option<Tooltip>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_double_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
+    on_aux_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     style: StyleRefinement,
 }
 
@@ -151,6 +152,7 @@ impl MediaCard {
             tooltip: None,
             on_click: None,
             on_double_click: None,
+            on_aux_click: None,
             style: StyleRefinement::default(),
         }
     }
@@ -200,6 +202,14 @@ impl MediaCard {
         self.on_double_click = Some(Rc::new(handler));
         self
     }
+
+    pub fn on_aux_click(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_aux_click = Some(Rc::new(handler));
+        self
+    }
 }
 
 impl Styled for MediaCard {
@@ -225,6 +235,7 @@ impl RenderOnce for MediaCard {
             tooltip,
             on_click,
             on_double_click,
+            on_aux_click,
             style,
         } = self;
 
@@ -332,6 +343,9 @@ impl RenderOnce for MediaCard {
             })
             .when_some(on_double_click, |card, on_double_click| {
                 card.on_double_click(move |event, window, cx| on_double_click(event, window, cx))
+            })
+            .when_some(on_aux_click, |card, on_aux_click| {
+                card.on_aux_click(move |event, window, cx| on_aux_click(event, window, cx))
             })
             .when_some(tooltip, |card, tooltip| {
                 card.tooltip(move |window, cx| tooltip.clone().build(window, cx))

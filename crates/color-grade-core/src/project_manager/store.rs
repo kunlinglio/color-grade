@@ -127,6 +127,16 @@ impl ProjectsStore {
         Ok(())
     }
 
+    pub(super) fn remove_project(&mut self, on: &Uuid) -> anyhow::Result<()> {
+        let changed = self
+            .conn
+            .execute("DELETE FROM projects WHERE uuid = ?1", params![*on])?;
+        if changed != 1 {
+            anyhow::bail!("failed to find project row {on}")
+        }
+        Ok(())
+    }
+
     pub(super) fn update_basic_info(
         &mut self,
         on: &Uuid,

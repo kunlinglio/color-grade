@@ -156,8 +156,19 @@ impl ProjectManager {
                 }
             }
             Command::CloseProject { path } => self.close_project(&path),
-            // FIXME: Pass error to the ui
-            Command::ListProject { tx } => self.list_projects(tx).unwrap(),
+            Command::RemoveProject { uuid, reply } => {
+                let result = self
+                    .store
+                    .remove_project(&uuid)
+                    .context("Failed to remove project from project manager");
+                let _ = reply.send(result);
+            }
+            Command::ListProject { tx } => {
+                let error_tx = tx.clone();
+                if let Err(e) = self.list_projects(tx) {
+                    let _ = error_tx.try_send(Err(e));
+                }
+            }
         }
     }
 
@@ -210,7 +221,10 @@ impl ProjectManager {
         rt.quit();
     }
 
-    fn list_projects(&mut self, tx: async_channel::Sender<ProjectEntry>) -> anyhow::Result<()> {
+    fn list_projects(
+        &mut self,
+        tx: async_channel::Sender<anyhow::Result<ProjectEntry>>,
+    ) -> anyhow::Result<()> {
         let in_dbs = self
             .store
             .list_projects()
@@ -230,37 +244,37 @@ impl ProjectManager {
                         .opened
                         .contains_key(&path.to_string_lossy().into_owned())
                     {
-                        let _ = tx.try_send(ProjectEntry {
+                        let _ = tx.try_send(Ok(ProjectEntry {
                             uuid: summary.uuid,
                             state: ProjectEntryState::Opened { path },
                             name: summary.name,
                             created_at: summary.created_at,
                             opened_at: entry.opened_at,
                             cover_thumb: decode_cover_thumb(entry.cover_thumb),
-                        });
+                        }));
                     } else {
-                        let _ = tx.try_send(ProjectEntry {
+                        let _ = tx.try_send(Ok(ProjectEntry {
                             uuid: summary.uuid,
                             state: ProjectEntryState::Available { path },
                             name: summary.name,
                             created_at: summary.created_at,
                             opened_at: entry.opened_at,
                             cover_thumb: decode_cover_thumb(entry.cover_thumb),
-                        });
+                        }));
                     }
                 }
                 Ok(Some(_)) | Ok(None) => {
-                    let _ = tx.try_send(ProjectEntry {
+                    let _ = tx.try_send(Ok(ProjectEntry {
                         uuid: entry.uuid,
                         state: ProjectEntryState::Disconnected { known_path: path },
                         name: entry.name,
                         created_at: entry.created_at,
                         opened_at: entry.opened_at,
                         cover_thumb: decode_cover_thumb(entry.cover_thumb),
-                    });
+                    }));
                 }
                 Err(e) => {
-                    let _ = tx.try_send(ProjectEntry {
+                    let _ = tx.try_send(Ok(ProjectEntry {
                         uuid: entry.uuid,
                         state: ProjectEntryState::Error {
                             known_path: path,
@@ -270,7 +284,7 @@ impl ProjectManager {
                         created_at: entry.created_at,
                         opened_at: entry.opened_at,
                         cover_thumb: decode_cover_thumb(entry.cover_thumb),
-                    });
+                    }));
                 }
             };
         }
@@ -334,12 +348,25 @@ impl ProjectManagerHandler {
         }
     }
 
-    pub fn list_projects(&self) -> async_channel::Receiver<ProjectEntry> {
+    pub fn list_projects(&self) -> async_channel::Receiver<anyhow::Result<ProjectEntry>> {
         let (tx, rx) = async_channel::unbounded();
-        self.cmd_sender
-            .unbounded_send(Command::ListProject { tx })
-            .expect("Project Manager thread should not quit");
+        if let Err(e) = self
+            .cmd_sender
+            .unbounded_send(Command::ListProject { tx: tx.clone() })
+        {
+            let _ = tx.try_send(Err(anyhow::anyhow!("Project Manager thread has quit: {e}")));
+        }
         rx
+    }
+
+    pub async fn remove_project(&self, uuid: Uuid) -> anyhow::Result<()> {
+        let (reply, response) = oneshot::channel();
+        self.cmd_sender
+            .unbounded_send(Command::RemoveProject { uuid, reply })
+            .map_err(|_| anyhow::anyhow!("Project Manager thread has quit"))?;
+        response
+            .await
+            .map_err(|_| anyhow::anyhow!("Project Manager thread has quit"))?
     }
 
     pub fn shutdown(&mut self) {
@@ -381,7 +408,11 @@ enum Command {
     CloseProject {
         path: PathBuf,
     },
+    RemoveProject {
+        uuid: Uuid,
+        reply: oneshot::Sender<anyhow::Result<()>>,
+    },
     ListProject {
-        tx: async_channel::Sender<ProjectEntry>,
+        tx: async_channel::Sender<anyhow::Result<ProjectEntry>>,
     },
 }

@@ -10,8 +10,9 @@ use gpui_base::StyledExt as _;
 
 use crate::assets::AppIcon;
 use crate::components::{
-    Button, CardGrid, DialogLayer, DialogWindowExt as _, Icon, MediaCard, ResizeSensitive,
-    ScrollArea, Text, TitleBar, TooltipExt as _,
+    Button, CardGrid, ContextMenuLayer, ContextMenuWindowExt as _, DialogLayer,
+    DialogWindowExt as _, Icon, MediaCard, Menu, MenuItem, ResizeSensitive, ScrollArea, Text,
+    TitleBar, TooltipExt as _,
 };
 use crate::{Theme, get_theme};
 
@@ -98,30 +99,49 @@ impl ProjectManagerWindow {
                 warn!("failed to read project manager from project window, window may quit");
                 return;
             };
-            while let Ok(entry) = rx.recv().await {
-                log_if_err!(
-                    this.update_in(cx, |this, window, cx| {
-                        let ProjectManagerWindowState::Loading { items } = &mut this.state else {
-                            panic!("project manager window is not in correct state")
-                        };
-                        let new_item = ProjectItem::new(entry);
-                        if let Some(slot) = items
-                            .iter_mut()
-                            .find(|item| item.entry.uuid == new_item.entry.uuid)
-                        {
-                            let old_item = std::mem::replace(slot, new_item);
-                            if let Some(old_cover) = old_item.cover {
-                                log_if_err!(window.drop_image(old_cover).context(
-                                    "failed to drop old cover thumbnail in ProjectManagerWindow"
-                                ));
-                            }
-                        } else {
-                            items.push(new_item);
-                        }
-                        cx.notify();
-                    })
-                    .context("failed to update project list on project manager window")
-                );
+            while let Ok(result) = rx.recv().await {
+                match result {
+                    Ok(entry) => {
+                        log_if_err!(
+                            this.update_in(cx, |this, window, cx| {
+                                let ProjectManagerWindowState::Loading { items } = &mut this.state
+                                else {
+                                    panic!("project manager window is not in correct state")
+                                };
+                                let new_item = ProjectItem::new(entry);
+                                if let Some(slot) = items
+                                    .iter_mut()
+                                    .find(|item| item.entry.uuid == new_item.entry.uuid)
+                                {
+                                    let old_item = std::mem::replace(slot, new_item);
+                                    if let Some(old_cover) = old_item.cover {
+                                        log_if_err!(window.drop_image(old_cover).context(
+                                            "failed to drop old cover thumbnail in ProjectManagerWindow"
+                                        ));
+                                    }
+                                } else {
+                                    items.push(new_item);
+                                }
+                                cx.notify();
+                            })
+                            .context("failed to update project list on project manager window")
+                        );
+                    }
+                    Err(error) => {
+                        let message = format_error(&error);
+                        error!("Failed to list projects: {message}");
+                        log_if_err!(
+                            this.update_in(cx, |_this, window, cx| {
+                                window.show_alert(cx, move || {
+                                    Alert::new()
+                                        .title("Failed to list projects")
+                                        .description(message.clone())
+                                });
+                            })
+                            .context("failed to show project list error on project manager window")
+                        );
+                    }
+                }
             }
             log_if_err!(
                 this.update(cx, |this, cx| {
@@ -140,15 +160,48 @@ impl ProjectManagerWindow {
     }
 
     fn show_open_error(app: &mut App, handle: AnyWindowHandle, message: String) {
+        Self::show_alert_error(app, handle, "Failed to open project", message);
+    }
+
+    fn show_alert_error(
+        app: &mut App,
+        handle: AnyWindowHandle,
+        title: &'static str,
+        message: String,
+    ) {
         let _ = app.update_window(handle, move |_view, window, app| {
             window.defer(app, move |window, app| {
                 window.show_alert(app, move || {
-                    Alert::new()
-                        .title("Failed to open project")
-                        .description(message.clone())
+                    Alert::new().title(title).description(message.clone())
                 });
             });
         });
+    }
+
+    fn remove_project_entry(
+        &mut self,
+        uuid: uuid::Uuid,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let items = match &mut self.state {
+            ProjectManagerWindowState::Loaded { items } => items,
+            ProjectManagerWindowState::Loading { items } => items,
+        };
+        if let Some(index) = items.iter().position(|item| item.entry.uuid == uuid) {
+            let removed = items.remove(index);
+            if let Some(cover) = removed.cover {
+                log_if_err!(
+                    window
+                        .drop_image(cover)
+                        .context("Failed to drop removed project cover in ProjectManagerWindow")
+                );
+            }
+        }
+        if self.selected == Some(uuid) {
+            self.selected = None;
+        }
+        cx.notify();
     }
 
     fn open_project(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -392,6 +445,7 @@ impl Render for ProjectManagerWindow {
                             })),
                     ),
             )
+            .child(ContextMenuLayer::new())
             .child(DialogLayer::new())
     }
 }
@@ -457,6 +511,85 @@ fn render_card(
                         })
                         .context("Failed to select project in ProjectManagerWindow")
                     );
+                }
+            })
+            .on_aux_click({
+                let this = this.clone();
+                let manager = manager.clone();
+                move |event, window, app| {
+                    let ClickEvent::Mouse(click) = event else {
+                        return;
+                    };
+                    if click.down.button != MouseButton::Right {
+                        return;
+                    }
+                    log_if_err!(
+                        this.update(app, |this, cx| {
+                            if this.selected != Some(uuid) {
+                                this.selected = Some(uuid);
+                                cx.notify();
+                            }
+                        })
+                        .context("Failed to select project in ProjectManagerWindow")
+                    );
+                    let position = click.up.position;
+                    let this = this.clone();
+                    let manager = manager.clone();
+                    window.open_context_menu(app, position, move |handle, _window, _cx| {
+                        let this = this.clone();
+                        let manager = manager.clone();
+                        let handle = handle.clone();
+                        Menu::new("project-context-menu")
+                            .width(px(100.))
+                            .child(
+                                MenuItem::new(
+                                    "project-context-delete",
+                                    Text::new("Delete").content(),
+                                )
+                                .center()
+                                .on_click(move |_event, window, app| {
+                                    handle.close(app);
+                                    let this = this.clone();
+                                    let manager = manager.clone();
+                                    let handle = window.window_handle();
+                                    app.spawn(async move |cx| {
+                                        match manager.remove_project(uuid).await {
+                                            Ok(()) => {
+                                                if let Err(e) = this.update_in(
+                                                    cx,
+                                                    |this, window, cx| {
+                                                        this.remove_project_entry(
+                                                            uuid, window, cx,
+                                                        );
+                                                    },
+                                                ) {
+                                                    error!(
+                                                        "Failed to update ProjectManagerWindow after removing project: {e:#}"
+                                                    );
+                                                }
+                                            }
+                                            Err(e) => {
+                                                let message = format!(
+                                                    "Failed to remove project: {}",
+                                                    format_error(&e)
+                                                );
+                                                error!("{message}");
+                                                cx.update(|app| {
+                                                    ProjectManagerWindow::show_alert_error(
+                                                        app,
+                                                        handle,
+                                                        "Failed to remove project",
+                                                        message,
+                                                    );
+                                                });
+                                            }
+                                        }
+                                    })
+                                    .detach();
+                                }),
+                            )
+                            .into_any_element()
+                    });
                 }
             })
             .on_double_click({
