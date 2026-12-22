@@ -348,6 +348,8 @@ impl Render for MainWindow {
                 div().flex().child(
                     // Settings button
                     Button::new("open-settings")
+                        .normal()
+                        .p_1()
                         .tooltip("Settings")
                         .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
                         .on_click(|_event, _window, cx| {
