@@ -668,7 +668,7 @@ fn project_status_overlay(
         ProjectEntryState::Opened { path } => (
             AppIcon::CardsFill,
             white().into(),
-            format!("Project is currently open\n{}", path.display()),
+            format!("Project is currently opened"),
         ),
         ProjectEntryState::Disconnected { known_path } => (
             AppIcon::PlugsFill,

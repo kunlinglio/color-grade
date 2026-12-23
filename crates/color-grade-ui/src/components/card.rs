@@ -356,7 +356,7 @@ impl RenderOnce for MediaCard {
                     theme.colors.interactive.hover
                 })
             })
-            .when(dotted, |card| card.child(Dot::new().offset(-5.0)))
+            .when(dotted, |card| card.child(Dot::new().offset(-3.0)))
             .refine_style(&style)
             .child(thumb)
             .child(footer)
