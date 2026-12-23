@@ -75,6 +75,7 @@ pub struct BackgroundColors {
     /// Fill of grouped sections on a surface, below interactive controls.
     pub card: Rgba,
     pub elevated: Rgba,
+
     /// Background of elements that invert against the surface, e.g. primary buttons.
     pub inverse: Rgba,
     /// Persistent fill of the selected control.

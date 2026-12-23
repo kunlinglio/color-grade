@@ -385,6 +385,7 @@ impl Render for MainWindow {
                                     .child(
                                         resizable_panel()
                                             .size_range(px(200.)..Pixels::MAX)
+                                            .pb_1()
                                             .child(self.monitor.clone()),
                                     )
                                     // Nodes panel

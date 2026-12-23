@@ -28,6 +28,7 @@ pub struct MediaManager {
 
     scan_task: OneFlight<ScanTrigger, ()>,
     scan_rx: async_channel::Receiver<ScanOutput>,
+    initial_scan_complete: bool,
 
     /// Path -> Media
     media: HashMap<AbsolutePath, Arc<Media>>,
@@ -135,6 +136,7 @@ impl MediaManager {
                 _watcher: watcher,
                 scan_rx,
                 scan_task,
+                initial_scan_complete: false,
                 media: HashMap::new(),
                 edited: HashSet::new(),
                 ui_tx,
@@ -156,6 +158,7 @@ impl MediaManager {
             scan_rx,
             watch_rx,
             scan_task,
+            initial_scan_complete,
             media,
             ..
         } = self;
@@ -172,6 +175,9 @@ impl MediaManager {
                 let Ok(output) = output else {
                     return
                 };
+                if matches!(output, ScanOutput::Finished(_)) {
+                    *initial_scan_complete = true;
+                }
                 Self::apply_scan_result(media, output);
                 self.sync_to_ui();
             }
@@ -264,9 +270,11 @@ impl MediaManager {
                 has_saved_edits: self.edited.contains(media.path.as_path()),
             })
             .collect();
-        for path in &self.edited {
-            if !self.media.contains_key(path.as_path()) {
-                items.push(LibraryItem::Missing { path: path.clone() });
+        if self.initial_scan_complete {
+            for path in &self.edited {
+                if !self.media.contains_key(path.as_path()) {
+                    items.push(LibraryItem::Missing { path: path.clone() });
+                }
             }
         }
         let event = Event::Sync(items);

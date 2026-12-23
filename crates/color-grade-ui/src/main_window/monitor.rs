@@ -394,7 +394,6 @@ impl Render for Monitor {
             .id("monitor-viewport")
             .relative()
             .size_full()
-            .pb_1()
             .overflow_hidden()
             // we do not need any drag ghost, so construct a empty entity
             .on_drag(MonitorDrag, |_id, _point, _window, cx| cx.new(|_| Empty))
@@ -647,7 +646,7 @@ impl Render for Monitor {
                                         .top(px(6.))
                                         .p_1p5()
                                         .rounded(theme.radii.large)
-                                        .bg(rgba(0x00000093))
+                                        .bg(theme.colors.background.card.alpha(0.65))
                                         .v_flex()
                                         .gap_0p5()
                                         .child(

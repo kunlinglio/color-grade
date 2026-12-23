@@ -524,23 +524,13 @@ fn media_list(
                             media,
                             has_saved_edits,
                         } => {
-                            if matches!(thumb, Some(ThumbnailState::Loading(_)) | None) {
-                                card = card.overlay(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(theme.radii.large)
-                                        .bg(theme.colors.background.card)
-                                        .child(Loading::new().size(px(32.))),
-                                );
-                            }
-                            card = card.thumbnail(match thumb {
-                                Some(ThumbnailState::Loaded(image)) => Some(image),
-                                _ => None,
-                            });
+                            card = match thumb {
+                                Some(ThumbnailState::Loaded(image)) => card.thumbnail(Some(image)),
+                                Some(ThumbnailState::Failed) => card,
+                                Some(ThumbnailState::Loading(_)) | None => {
+                                    card.thumbnail_placeholder(Loading::new().size(px(32.)))
+                                }
+                            };
                             if has_saved_edits {
                                 card = card.overlay(
                                     div()
@@ -556,7 +546,7 @@ fn media_list(
                                         })
                                         .child(
                                             img(TextureAsset::ColorWheelRing.texture())
-                                                .size(px(12.)),
+                                                .size(px(14.)),
                                         )
                                         .tooltip_text("Grading edits saved"),
                                 );
@@ -574,20 +564,10 @@ fn media_list(
                             .into_any_element()
                         }
                         LibraryItem::Missing { path } => card
-                            .overlay(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(theme.radii.large)
-                                    .bg(theme.colors.background.card)
-                                    .child(
-                                        Icon::new(AppIcon::ImageExclamationPoint)
-                                            .text_color(theme.colors.text.secondary)
-                                            .size(px(32.)),
-                                    ),
+                            .thumbnail_placeholder(
+                                Icon::new(AppIcon::ImageExclamationPoint)
+                                    .text_color(theme.colors.text.secondary)
+                                    .size(px(32.)),
                             )
                             .on_click(move |_event, window, app| {
                                 let description = format!(

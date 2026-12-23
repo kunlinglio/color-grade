@@ -127,6 +127,7 @@ pub struct MediaCard {
     size: Size<Pixels>,
     thumb_ratio: f32,
     thumbnail: Option<Arc<RenderImage>>,
+    thumbnail_placeholder: Option<AnyElement>,
     title: Option<SharedString>,
     subtitle: Option<SharedString>,
     overlays: Vec<AnyElement>,
@@ -145,6 +146,7 @@ impl MediaCard {
             size,
             thumb_ratio,
             thumbnail: None,
+            thumbnail_placeholder: None,
             title: None,
             subtitle: None,
             overlays: Vec::new(),
@@ -159,6 +161,11 @@ impl MediaCard {
 
     pub fn thumbnail(mut self, thumbnail: Option<Arc<RenderImage>>) -> Self {
         self.thumbnail = thumbnail;
+        self
+    }
+
+    pub fn thumbnail_placeholder(mut self, placeholder: impl IntoElement) -> Self {
+        self.thumbnail_placeholder = Some(placeholder.into_any_element());
         self
     }
 
@@ -228,6 +235,7 @@ impl RenderOnce for MediaCard {
             size,
             thumb_ratio,
             thumbnail,
+            thumbnail_placeholder,
             title,
             subtitle,
             overlays,
@@ -286,7 +294,11 @@ impl RenderOnce for MediaCard {
                     .bg(theme.colors.background.card)
                     .rounded(theme.radii.large)
                     .justify_center()
-                    .child(Icon::new(AppIcon::ImageOff).text_color(theme.colors.text.secondary))
+                    .child(thumbnail_placeholder.unwrap_or_else(|| {
+                        Icon::new(AppIcon::ImageOff)
+                            .text_color(theme.colors.text.secondary)
+                            .into_any_element()
+                    }))
                     .child(overlays_layer)
                     .into_any_element(),
             });
