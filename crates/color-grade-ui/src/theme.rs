@@ -62,6 +62,7 @@ pub struct ColorTheme {
     pub text: TextColors,
     pub border: BorderColors,
     pub interactive: InteractiveColors,
+    pub status: StatusColors,
     pub accent: Rgba,
     /// Whether this is the dark theme
     pub is_dark: bool,
@@ -115,6 +116,12 @@ pub struct InteractiveColors {
     pub selected_hover_and_active: Rgba,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub struct StatusColors {
+    pub warning: Rgba,
+    pub error: Rgba,
+}
+
 impl ColorTheme {
     pub fn dark() -> Self {
         Self {
@@ -141,6 +148,10 @@ impl ColorTheme {
                 selected_hover_and_active: rgb(0x3f3f3f),
                 inverse_hover: rgb(0xe6e6e6),
                 inverse_active: rgb(0xd4d4d4),
+            },
+            status: StatusColors {
+                warning: rgb(0xee9900),
+                error: rgb(0xdc2626),
             },
             accent: rgb(0x7895ff),
             is_dark: true,
@@ -171,6 +182,10 @@ impl ColorTheme {
                 active: rgb(0xe4e4e4),
                 inverse_active: rgb(0x333333),
                 selected_hover_and_active: rgb(0xd2d2d2),
+            },
+            status: StatusColors {
+                warning: rgb(0xee9900),
+                error: rgb(0xdc2626),
             },
             accent: rgb(0x3154c7),
             is_dark: false,

@@ -9,12 +9,14 @@ macro_rules! define_icons {
     (
         lucide { $($lucide_variant:ident => $lucide_slug:literal),* $(,)? }
         codicon { $($codicon_variant:ident => $codicon_slug:literal),* $(,)? }
+        phosphor_fill { $($phosphor_variant:ident => $phosphor_slug:literal),* $(,)? }
         custom { $($custom_variant:ident => $custom_slug:literal),* $(,)? }
     ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum AppIcon {
             $($lucide_variant,)*
             $($codicon_variant,)*
+            $($phosphor_variant,)*
             $($custom_variant,)*
         }
 
@@ -22,6 +24,7 @@ macro_rules! define_icons {
             const ALL: &[Self] = &[
                 $(Self::$lucide_variant,)*
                 $(Self::$codicon_variant,)*
+                $(Self::$phosphor_variant,)*
                 $(Self::$custom_variant,)*
             ];
 
@@ -29,6 +32,7 @@ macro_rules! define_icons {
                 match self {
                     $(Self::$lucide_variant => concat!("icons/", $lucide_slug, ".svg"),)*
                     $(Self::$codicon_variant => concat!("icons/", $codicon_slug, ".svg"),)*
+                    $(Self::$phosphor_variant => concat!("icons/phosphor/", $phosphor_slug, "l.svg"),)*
                     $(Self::$custom_variant => concat!("icons/", $custom_slug, ".svg"),)*
                 }
             }
@@ -37,6 +41,7 @@ macro_rules! define_icons {
                 match self {
                     $(Self::$lucide_variant => include_bytes!(concat!("node_modules/lucide-static/icons/", $lucide_slug, ".svg")),)*
                     $(Self::$codicon_variant => include_bytes!(concat!("node_modules/@vscode/codicons/src/icons/", $codicon_slug, ".svg")),)*
+                    $(Self::$phosphor_variant => include_bytes!(concat!("node_modules/@phosphor-icons/core/assets/fill/", $phosphor_slug, ".svg")),)*
                     $(Self::$custom_variant => include_bytes!(concat!($custom_slug, ".svg")),)*
                 }
             }
@@ -57,7 +62,6 @@ define_icons! {
         CircleDot => "circle-dot",
         CircleDotDashed => "circle-dot-dashed",
         FolderOpen => "folder-open",
-        Unplug => "unplug",
         Gauge => "gauge",
         ImageExclamationPoint => "image-exclamation-point",
         ImageOff => "image-off",
@@ -77,8 +81,6 @@ define_icons! {
         Sparkles => "sparkles",
         Spline => "spline",
         Sun => "sun",
-        TriangleExclamationPoint => "triangle-exclamation-point",
-        SquareArrowUpRightExit => "square-arrow-up-right-exit",
         ZodiacAquarius => "zodiac-aquarius",
     }
     codicon {
@@ -86,6 +88,11 @@ define_icons! {
         WindowMaximize => "chrome-maximize",
         WindowMinimize => "chrome-minimize",
         WindowRestore => "chrome-restore",
+    }
+    phosphor_fill {
+        WarningFill => "warning-fill",
+        PlugsFill => "plugs-fill",
+        CardsFill => "cards-fill"
     }
     custom {
         ColorfulPalette => "colorful-palette",

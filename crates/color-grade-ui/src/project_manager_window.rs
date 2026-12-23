@@ -667,19 +667,18 @@ fn project_status_overlay(
     let (icon, color, detail) = match state {
         ProjectEntryState::Available { .. } => return None,
         ProjectEntryState::Opened { path } => (
-            AppIcon::SquareArrowUpRightExit,
-            // theme.colors.accent,
+            AppIcon::CardsFill,
             white().into(),
             format!("Project is currently open\n{}", path.display()),
         ),
         ProjectEntryState::Disconnected { known_path } => (
-            AppIcon::Unplug,
-            rgb(0xd97706),
+            AppIcon::PlugsFill,
+            theme.colors.status.warning,
             format!("Project could not be found\n{}", known_path.display()),
         ),
         ProjectEntryState::Error { known_path, reason } => (
-            AppIcon::TriangleExclamationPoint,
-            rgb(0xdc2626),
+            AppIcon::WarningFill,
+            theme.colors.status.error,
             format!(
                 "Failed to read project\n{}\n{}",
                 known_path.display(),
@@ -691,13 +690,13 @@ fn project_status_overlay(
         div()
             .id(SharedString::from(format!("project-status-{uuid}")))
             .absolute()
-            .top(px(2.))
-            .left(px(2.))
+            .top(px(3.))
+            .left(px(3.))
             .p_1()
             .rounded(theme.radii.medium)
             .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
-            .bg(black().alpha(0.5))
-            .child(Icon::new(icon).text_color(color).size(px(14.)))
+            .child(Icon::new(icon).text_color(color).size(px(16.)))
+            .shadow_lg()
             .tooltip_text(detail)
             .into_any_element(),
     )
