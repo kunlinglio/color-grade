@@ -23,6 +23,7 @@ enum ButtonPreset {
     Primary,
     Normal,
     Selected,
+    Accent,
 }
 
 impl ButtonPreset {
@@ -44,6 +45,14 @@ impl ButtonPreset {
                 .text_color(theme.colors.text.secondary)
                 .hover(|s| s.bg(theme.colors.interactive.selected_hover_and_active))
                 .active(|s| s.bg(theme.colors.interactive.selected_hover_and_active)),
+            ButtonPreset::Accent => {
+                let accent: Hsla = theme.colors.accent.into();
+                button
+                    .bg(theme.colors.accent)
+                    .text_color(theme.colors.text.inverse)
+                    .hover(move |s| s.bg(accent.opacity(0.85)))
+                    .active(move |s| s.bg(accent.opacity(0.75)))
+            }
         }
     }
 }
@@ -88,6 +97,11 @@ impl Button {
     /// Use the selected variant.
     pub fn selected(mut self) -> Self {
         self.preset = Some(ButtonPreset::Selected);
+        self
+    }
+    /// Use the accent-colored action variant.
+    pub fn accent(mut self) -> Self {
+        self.preset = Some(ButtonPreset::Accent);
         self
     }
 }

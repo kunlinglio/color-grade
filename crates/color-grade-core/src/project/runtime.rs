@@ -19,12 +19,13 @@ use crate::media::MediaSubscription;
 use crate::media::{Media, MediaManager};
 use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::project::session::SessionClient;
-use crate::render;
 use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
 use crate::settings::ProjectSettingsContext;
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
+use crate::{render, settings};
 
+use super::export::{ExportFormat, ExportResult, ExportTask};
 use super::session::Session;
 use super::store::ProjectStore;
 use super::{OpenProgress, ProjectSummary, SessionSnapshot};
@@ -60,6 +61,7 @@ pub struct ProjectRuntime {
     render_backend: Arc<dyn RenderBackend>,
     store: ProjectStore,
     settings: Arc<ProjectSettingsContext>,
+    export_task: Option<(ExportTask, oneshot::Sender<anyhow::Result<ExportResult>>)>,
 
     // Services
     media_manager: MediaManager,
@@ -84,7 +86,10 @@ impl ProjectRuntime {
             |n| n.to_string_lossy().into_owned(),
         );
         let project_settings = Arc::new(project_settings);
-        let render_backend = render::new_backend(thread_pool.clone(), &project_settings);
+        let render_backend = render::new_backend(
+            thread_pool.clone(),
+            &project_settings.resolve(|settings| &settings.backend),
+        );
         let (mut media_manager, media_sub) = MediaManager::new(root.clone(), thread_pool.clone())?;
         let thumbnail_manager = ThumbnailManager::new(
             thread_pool.clone(),
@@ -111,6 +116,7 @@ impl ProjectRuntime {
             media_manager,
             thumbnail_manager,
             thread_pool,
+            export_task: None,
             render_backend,
             store: project_store,
             settings: project_settings.clone(),
@@ -209,7 +215,19 @@ impl ProjectRuntime {
                     if changed {
                         self.publish_edit_state();
                     }
-                }
+                },
+                export_res = async {
+                    let Some((task, _tx)) = self.export_task.as_mut() else {
+                        return std::future::pending().await;
+                    };
+                    task.result().await
+                }.fuse() => {
+                    let (_task, tx) = self.export_task.take().unwrap();
+                    if let Err(e) = &export_res {
+                        warn!("Export task failed {e:#}");
+                    }
+                    let _ = tx.send(export_res);
+                },
                 _ = self.media_manager.handle_event().fuse() => {},
                 _ = self.thumbnail_manager.handle_event().fuse() => {},
             }
@@ -329,6 +347,24 @@ impl ProjectRuntime {
                 info!("Project {} saved!", self.root.display());
                 self.publish_edit_state();
                 let _ = tx.send(results);
+            }
+            Command::Export {
+                medias,
+                backend,
+                format,
+                folder,
+                res_tx,
+            } => {
+                let task = ExportTask::new(
+                    self.thread_pool.clone(),
+                    medias,
+                    backend,
+                    format,
+                    self.settings
+                        .resolve(|settings| &settings.default_output_color_space),
+                    folder,
+                );
+                self.export_task = Some((task, res_tx));
             }
         }
     }
@@ -469,6 +505,27 @@ impl ProjectRuntimeHandler {
             .await
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?)
     }
+
+    pub async fn export(
+        &self,
+        medias: Vec<(Arc<Media>, SessionSnapshot)>,
+        backend: settings::Backend,
+        format: ExportFormat,
+        folder: AbsolutePath,
+    ) -> anyhow::Result<ExportResult> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd_sender
+            .unbounded_send(Command::Export {
+                medias,
+                backend,
+                format,
+                folder,
+                res_tx: tx,
+            })
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
+        rx.await
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
+    }
 }
 
 enum Command {
@@ -485,6 +542,13 @@ enum Command {
         >,
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
+    },
+    Export {
+        medias: Vec<(Arc<Media>, SessionSnapshot)>,
+        backend: settings::Backend,
+        format: ExportFormat,
+        folder: AbsolutePath,
+        res_tx: oneshot::Sender<anyhow::Result<ExportResult>>,
     },
     Save {
         tx: oneshot::Sender<Vec<anyhow::Result<()>>>,

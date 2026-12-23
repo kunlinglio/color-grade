@@ -519,15 +519,8 @@ impl Session {
             return;
         };
         let render_list = if self.render_option.bypass {
-            // Bypassing grading renders the unmodified workflow input straight
-            // through, so an unfinished or invalid workflow cannot block it.
             trace.mark("Bypass workflow");
-            RenderList {
-                slot_count: 1,
-                ops: Vec::new(),
-                input: Slot::new(0),
-                output: Slot::new(0),
-            }
+            RenderList::identity()
         } else {
             // TODO: Determine whether enable optimize by outer context
             let color_pipe = CPUColorPipeline::shared(&self.thread_pool);

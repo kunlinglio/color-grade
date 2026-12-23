@@ -248,6 +248,15 @@ impl RenderList {
         );
         Ok(())
     }
+
+    pub fn identity() -> Self {
+        RenderList {
+            slot_count: 1,
+            ops: Vec::new(),
+            input: Slot::new(0),
+            output: Slot::new(0),
+        }
+    }
 }
 
 impl fmt::Display for PointwiseOp {

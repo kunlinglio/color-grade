@@ -19,13 +19,13 @@ use serde::{Deserialize, Serialize};
 use color_grade_executor::ThreadPool;
 
 use crate::color::{aces_cct, display_p3};
-use crate::settings::{self, ProjectSettingsContext};
+use crate::settings::{self};
 
 pub fn new_backend(
     thread_pool: Arc<ThreadPool>,
-    settings: &ProjectSettingsContext,
+    settings: &settings::Backend,
 ) -> Arc<dyn RenderBackend> {
-    match settings.resolve(|settings| &settings.backend) {
+    match settings {
         settings::Backend::CPUBackend => Arc::new(cpu_backend::CPUBackend::new(thread_pool)),
         settings::Backend::ScalarBackend => {
             Arc::new(scalar_backend::ScalarBackend::new(&thread_pool))
