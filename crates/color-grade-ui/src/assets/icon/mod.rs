@@ -20,30 +20,18 @@ macro_rules! define_icons {
             $($custom_variant,)*
         }
 
-        impl AppIcon {
-            const ALL: &[Self] = &[
-                $(Self::$lucide_variant,)*
-                $(Self::$codicon_variant,)*
-                $(Self::$phosphor_variant,)*
-                $(Self::$custom_variant,)*
+        impl AppAssets {
+            const ASSETS: &[(&str, &[u8])] = &[
+                $((concat!("icons/", $lucide_slug, ".svg"), include_bytes!(concat!("node_modules/lucide-static/icons/", $lucide_slug, ".svg"))),)*
+                $((concat!("icons/", $codicon_slug, ".svg"), include_bytes!(concat!("node_modules/@vscode/codicons/src/icons/", $codicon_slug, ".svg"))),)*
+                $((concat!("icons/phosphor/", $phosphor_slug, "l.svg"), include_bytes!(concat!("node_modules/@phosphor-icons/core/assets/fill/", $phosphor_slug, ".svg"))),)*
+                $((concat!("icons/", $custom_slug, ".svg"), include_bytes!(concat!($custom_slug, ".svg"))),)*
             ];
+        }
 
+        impl AppIcon {
             pub const fn asset_path(self) -> &'static str {
-                match self {
-                    $(Self::$lucide_variant => concat!("icons/", $lucide_slug, ".svg"),)*
-                    $(Self::$codicon_variant => concat!("icons/", $codicon_slug, ".svg"),)*
-                    $(Self::$phosphor_variant => concat!("icons/phosphor/", $phosphor_slug, "l.svg"),)*
-                    $(Self::$custom_variant => concat!("icons/", $custom_slug, ".svg"),)*
-                }
-            }
-
-            pub const fn data(self) -> &'static [u8] {
-                match self {
-                    $(Self::$lucide_variant => include_bytes!(concat!("node_modules/lucide-static/icons/", $lucide_slug, ".svg")),)*
-                    $(Self::$codicon_variant => include_bytes!(concat!("node_modules/@vscode/codicons/src/icons/", $codicon_slug, ".svg")),)*
-                    $(Self::$phosphor_variant => include_bytes!(concat!("node_modules/@phosphor-icons/core/assets/fill/", $phosphor_slug, ".svg")),)*
-                    $(Self::$custom_variant => include_bytes!(concat!($custom_slug, ".svg")),)*
-                }
+                AppAssets::ASSETS[self as usize].0
             }
         }
     };
@@ -53,7 +41,6 @@ define_icons! {
     lucide {
         Aperture => "aperture",
         ArrowDownUp => "arrow-down-up",
-        Axis3d => "axis-3d",
         Brush => "brush",
         ChartColumn => "chart-column",
         ChartColumnIncreasing => "chart-column-increasing",
@@ -71,7 +58,6 @@ define_icons! {
         Layers2 => "layers-2",
         LoaderCircle => "loader-circle",
         Maximize => "maximize",
-        Moon => "moon",
         Opacity => "opacity",
         Plus => "plus",
         RefreshCcw => "refresh-ccw",
@@ -79,7 +65,6 @@ define_icons! {
         SlidersHorizontal => "sliders-horizontal",
         Sparkles => "sparkles",
         Spline => "spline",
-        Sun => "sun",
         ZodiacAquarius => "zodiac-aquarius",
     }
     codicon {
@@ -98,18 +83,17 @@ define_icons! {
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(AppIcon::ALL
+        Ok(AppAssets::ASSETS
             .iter()
-            .copied()
-            .find(|icon| icon.asset_path() == path)
-            .map(|icon| Cow::Borrowed(icon.data())))
+            .find(|(asset_path, _)| *asset_path == path)
+            .map(|(_, data)| Cow::Borrowed(*data)))
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(AppIcon::ALL
+        Ok(AppAssets::ASSETS
             .iter()
-            .map(|icon| icon.asset_path())
-            .filter(|icon_path| icon_path.starts_with(path))
+            .map(|(asset_path, _)| *asset_path)
+            .filter(|asset_path| asset_path.starts_with(path))
             .map(Into::into)
             .collect())
     }
