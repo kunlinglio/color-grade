@@ -73,7 +73,6 @@ define_icons! {
         Maximize => "maximize",
         Moon => "moon",
         Opacity => "opacity",
-        Palette => "palette",
         Plus => "plus",
         RefreshCcw => "refresh-ccw",
         Settings => "settings",

@@ -578,17 +578,11 @@ impl Render for Monitor {
                                                         }
                                                     })
                                                     .child(if render_option.bypass {
-                                                        Icon::new(AppIcon::Palette)
-                                                            .size(px(18.))
-                                                            .text_color(
-                                                                theme.colors.text.secondary,
-                                                            )
-                                                            .into_any_element()
-                                                    } else {
-                                                        let ring = TextureAsset::ColorWheelRing
-                                                            .texture();
-                                                        img(ring).size(px(18.)).into_any_element()
-                                                    }),
+                                                            img(TextureAsset::TintedColorWheelRing(theme.colors.text.secondary.alpha(0.8)).texture())
+                                                        } else {
+                                                            img(TextureAsset::ColorWheelRing.texture())
+                                                        }.size(px(18.))
+                                                    ),
                                             ),
                                         ),
                                 ),
