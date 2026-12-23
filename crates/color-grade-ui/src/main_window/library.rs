@@ -11,7 +11,7 @@ use strum::EnumIter;
 use crate::assets::AppIcon;
 use crate::components::{
     Alert, CardGrid, DialogWindowExt as _, Icon, Loading, MediaCard, PopupButton, ResizeSensitive,
-    ScrollArea, SelectOption, Text,
+    ScrollArea, SelectOption, Text, TooltipExt as _,
 };
 use crate::get_theme;
 use crate::main_window::Editor;
@@ -57,13 +57,11 @@ struct MediaList {
 impl MediaList {
     fn compare_factory(sort_by: &MediaSortBy) -> fn(&LibraryItem, &LibraryItem) -> Ordering {
         match sort_by {
-            MediaSortBy::Hash => |a, b| match (a, b) {
-                (LibraryItem::Media(a), LibraryItem::Media(b)) => a.hash.cmp(&b.hash),
-                (LibraryItem::Media(_), LibraryItem::Missing { .. }) => Ordering::Less,
-                (LibraryItem::Missing { .. }, LibraryItem::Media(_)) => Ordering::Greater,
-                (LibraryItem::Missing { .. }, LibraryItem::Missing { .. }) => {
-                    a.path().cmp(b.path())
-                }
+            MediaSortBy::Hash => |left, right| match (left.media(), right.media()) {
+                (Some(left_media), Some(right_media)) => left_media.hash.cmp(&right_media.hash),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => left.path().cmp(right.path()),
             },
             MediaSortBy::Name => |a, b| a.path().file_name().cmp(&b.path().file_name()),
             MediaSortBy::Path => |a, b| a.path().cmp(b.path()),
@@ -238,7 +236,7 @@ impl Library {
                 .find(|entry| entry.path() == selected.path.as_path());
             match found {
                 // Still valid: only trigger reload media
-                Some(LibraryItem::Media(updated)) => {
+                Some(LibraryItem::Media { media: updated, .. }) => {
                     if updated.as_ref() != selected.as_ref() {
                         let updated = updated.clone();
                         if let Some(editor) = &self.editor {
@@ -522,7 +520,10 @@ fn media_list(
                     .selected(is_selected);
 
                     match entry {
-                        LibraryItem::Media(media) => {
+                        LibraryItem::Media {
+                            media,
+                            has_saved_edits,
+                        } => {
                             if matches!(thumb, Some(ThumbnailState::Loading(_)) | None) {
                                 card = card.overlay(
                                     div()
@@ -540,6 +541,23 @@ fn media_list(
                                 Some(ThumbnailState::Loaded(image)) => Some(image),
                                 _ => None,
                             });
+                            if has_saved_edits {
+                                card = card.overlay(
+                                    div()
+                                        .id("grading-edits-saved")
+                                        .absolute()
+                                        .top(px(3.))
+                                        .left(px(3.))
+                                        .p_1()
+                                        .rounded(theme.radii.medium)
+                                        .shadow_lg()
+                                        .child(
+                                            img(AppIcon::PaletteFillGradient.asset_path())
+                                                .size(px(16.)),
+                                        )
+                                        .tooltip_text("Grading edits saved"),
+                                );
+                            }
                             let this = this.clone();
                             card.on_click(move |_event, _window, app| {
                                 let media = media.clone();

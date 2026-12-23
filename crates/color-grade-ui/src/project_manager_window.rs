@@ -74,7 +74,7 @@ impl ProjectManagerWindow {
                 app,
             )),
             titlebar: Some(TitlebarOptions {
-                title: Some("Color Grade Project Manager".into()),
+                title: Some("Color Grade - Project Manager".into()),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(9.), px(7.))),
             }),

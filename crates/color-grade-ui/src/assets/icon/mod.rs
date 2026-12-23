@@ -96,6 +96,7 @@ define_icons! {
     }
     custom {
         ColorfulPalette => "colorful-palette",
+        PaletteFillGradient => "palette-fill-gradient",
     }
 }
 

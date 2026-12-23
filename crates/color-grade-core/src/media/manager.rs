@@ -259,8 +259,10 @@ impl MediaManager {
         let mut items: Vec<LibraryItem> = self
             .media
             .values()
-            .cloned()
-            .map(LibraryItem::Media)
+            .map(|media| LibraryItem::Media {
+                media: media.clone(),
+                has_saved_edits: self.edited.contains(media.path.as_path()),
+            })
             .collect();
         for path in &self.edited {
             if !self.media.contains_key(path.as_path()) {
@@ -311,24 +313,25 @@ fn recursive_scan(
 
 #[derive(Clone)]
 pub enum LibraryItem {
-    Media(Arc<Media>),
-    /// Media with saved edits whose file is currently missing from disk.
-    Missing {
-        path: PathBuf,
+    Media {
+        media: Arc<Media>,
+        has_saved_edits: bool,
     },
+    /// Media with saved edits whose file is currently missing from disk.
+    Missing { path: PathBuf },
 }
 
 impl LibraryItem {
     pub fn path(&self) -> &Path {
         match self {
-            LibraryItem::Media(media) => media.path.as_path(),
+            LibraryItem::Media { media, .. } => media.path.as_path(),
             LibraryItem::Missing { path } => path,
         }
     }
 
     pub fn media(&self) -> Option<&Arc<Media>> {
         match self {
-            LibraryItem::Media(media) => Some(media),
+            LibraryItem::Media { media, .. } => Some(media),
             LibraryItem::Missing { .. } => None,
         }
     }
