@@ -94,10 +94,7 @@ define_icons! {
         PlugsFill => "plugs-fill",
         CardsFill => "cards-fill"
     }
-    custom {
-        ColorfulPalette => "colorful-palette",
-        PaletteFillGradient => "palette-fill-gradient",
-    }
+    custom {}
 }
 
 impl AssetSource for AppAssets {

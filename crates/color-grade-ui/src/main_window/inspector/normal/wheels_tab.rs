@@ -24,8 +24,8 @@ impl WheelsTab {
         cx: &mut Context<Inspector>,
     ) -> Self {
         let father = cx.weak_entity();
-        let global = cx.new(|cx| {
-            ColorWheel::new("global", attr.global, cx).on_change({
+        let global = cx.new(|_| {
+            ColorWheel::new("global", attr.global).on_change({
                 let father = father.clone();
                 move |new, window, cx| {
                     log_if_err!(
@@ -59,8 +59,8 @@ impl WheelsTab {
                 }
             })
         });
-        let shadows = cx.new(|cx| {
-            ColorWheel::new("shadows", attr.shadows, cx).on_change({
+        let shadows = cx.new(|_| {
+            ColorWheel::new("shadows", attr.shadows).on_change({
                 let father = father.clone();
                 move |new, window, cx| {
                     log_if_err!(
@@ -94,8 +94,8 @@ impl WheelsTab {
                 }
             })
         });
-        let highlights = cx.new(|cx| {
-            ColorWheel::new("highlights", attr.highlights, cx).on_change({
+        let highlights = cx.new(|_| {
+            ColorWheel::new("highlights", attr.highlights).on_change({
                 let father = father.clone();
                 move |new, window, cx| {
                     log_if_err!(
@@ -129,8 +129,8 @@ impl WheelsTab {
                 }
             })
         });
-        let midtones = cx.new(|cx| {
-            ColorWheel::new("midtones", attr.midtones, cx).on_change({
+        let midtones = cx.new(|_| {
+            ColorWheel::new("midtones", attr.midtones).on_change({
                 let father = father.clone();
                 move |new, window, cx| {
                     log_if_err!(

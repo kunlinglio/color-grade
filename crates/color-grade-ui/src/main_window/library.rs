@@ -8,7 +8,7 @@ use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
-use crate::assets::AppIcon;
+use crate::assets::{AppIcon, TextureAsset};
 use crate::components::{
     Alert, CardGrid, DialogWindowExt as _, Icon, Loading, MediaCard, PopupButton, ResizeSensitive,
     ScrollArea, SelectOption, Text, TooltipExt as _,
@@ -551,9 +551,12 @@ fn media_list(
                                         .p_1()
                                         .rounded(theme.radii.medium)
                                         .shadow_lg()
+                                        .hover(|style| {
+                                            style.bg(theme.colors.interactive.hover.alpha(0.5))
+                                        })
                                         .child(
-                                            img(AppIcon::PaletteFillGradient.asset_path())
-                                                .size(px(16.)),
+                                            img(TextureAsset::ColorWheelRing.texture())
+                                                .size(px(12.)),
                                         )
                                         .tooltip_text("Grading edits saved"),
                                 );

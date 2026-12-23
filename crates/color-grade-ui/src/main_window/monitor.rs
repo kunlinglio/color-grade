@@ -12,7 +12,7 @@ use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::render::{OutputColorSpace, RenderedFrame};
 use color_grade_core::settings::{Backend, SettingsStore};
 
-use crate::assets::AppIcon;
+use crate::assets::{AppIcon, TextureAsset};
 use crate::components::{
     Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Sparkline, Text,
 };
@@ -585,11 +585,9 @@ impl Render for Monitor {
                                                             )
                                                             .into_any_element()
                                                     } else {
-                                                        // GPUI's icon only support single color,
-                                                        // so we use img here
-                                                        img(AppIcon::ColorfulPalette.asset_path())
-                                                            .size(px(18.))
-                                                            .into_any_element()
+                                                        let ring = TextureAsset::ColorWheelRing
+                                                            .texture();
+                                                        img(ring).size(px(18.)).into_any_element()
                                                     }),
                                             ),
                                         ),

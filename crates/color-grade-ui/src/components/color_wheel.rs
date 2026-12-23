@@ -1,22 +1,16 @@
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::InteractiveElementExt as _;
 
-use color_grade_core::color::hsv;
-use color_grade_core::diagnostics::TraceEvent;
+use crate::assets::TextureAsset;
 
 use super::ResizeSensitive;
 
-const BACKGROUND_SIZE: usize = 512;
 const DRAG_SENSITIVITY: f32 = 0.25;
-
-/// Since GPUI does not support draw circle gradient.
-/// We draw it once and reuseit during the whole process life span.
-static BACKGROUND: OnceLock<Arc<RenderImage>> = OnceLock::new();
 
 struct WheelDrag {
     source: SharedString,
@@ -37,8 +31,7 @@ pub struct ColorWheel {
 }
 
 impl ColorWheel {
-    pub fn new(id: impl Into<SharedString>, initial: [f32; 2], _cx: &mut Context<Self>) -> Self {
-        let background = BACKGROUND.get_or_init(draw_background).clone();
+    pub fn new(id: impl Into<SharedString>, initial: [f32; 2]) -> Self {
         let value = clamp(initial);
         Self {
             id: id.into(),
@@ -46,7 +39,7 @@ impl ColorWheel {
             dragging: false,
             last_cursor: None,
             bounds: None,
-            background,
+            background: TextureAsset::ColorWheel.texture(),
             on_change: None,
         }
     }
@@ -219,42 +212,6 @@ impl Render for ColorWheel {
     }
 }
 
-fn draw_background() -> Arc<RenderImage> {
-    let mut trace = TraceEvent::new("Color Wheel bg picture first draw");
-    const HALF: f32 = BACKGROUND_SIZE as f32 / 2.0;
-    let mut bgra = image::RgbaImage::new(BACKGROUND_SIZE as u32, BACKGROUND_SIZE as u32);
-
-    for j in 0..BACKGROUND_SIZE {
-        for i in 0..BACKGROUND_SIZE {
-            let x = (i as f32 + 0.5 - HALF) / HALF;
-            let y = (j as f32 + 0.5 - HALF) / HALF;
-            let radius = (x * x + y * y).sqrt();
-
-            let pixel = if radius > 1.0 {
-                image::Rgba([0, 0, 0, 0])
-            } else {
-                let (h, s) = hsv::offset_to_hue_sat([x, y]);
-                let v = wheel_value(radius);
-                let [r, g, b] = hsv::hsv_to_rgb(h, s, v);
-                // Anti-alias
-                let alpha = ((1.0 - radius) * HALF).clamp(0.0, 1.0);
-                image::Rgba([
-                    (b * 255.0).round() as u8,
-                    (g * 255.0).round() as u8,
-                    (r * 255.0).round() as u8,
-                    (alpha * 255.0).round() as u8,
-                ])
-            };
-            bgra.put_pixel(i as u32, j as u32, pixel);
-        }
-    }
-
-    let res = Arc::new(RenderImage::new(vec![image::Frame::new(bgra)]));
-    trace.mark("Print Finished");
-    trace.print();
-    res
-}
-
 #[inline(always)]
 fn clamp(v: [f32; 2]) -> [f32; 2] {
     let len = (v[0] * v[0] + v[1] * v[1]).sqrt();
@@ -263,11 +220,4 @@ fn clamp(v: [f32; 2]) -> [f32; 2] {
     } else {
         v
     }
-}
-
-#[inline(always)]
-fn wheel_value(radius: f32) -> f32 {
-    const MIN: f32 = 0.70;
-    const GAMMA: f32 = 2.0;
-    MIN + (1.0 - MIN) * radius.clamp(0.0, 1.0).powf(GAMMA)
 }
