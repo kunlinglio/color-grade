@@ -70,9 +70,8 @@ pub struct MainWindow {
     /// The editor of the currently opened media.
     editor: Option<Entity<Editor>>,
 
-    /// Whether the project has unsaved edits, reported by the runtime.
+    /// Whether the project has unsaved edits, derived from the library sync.
     dirty: bool,
-    _listen_dirty_task: Task<()>,
 }
 
 impl MainWindow {
@@ -83,7 +82,6 @@ impl MainWindow {
         project_path: ProjectRoot,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
-        dirty_rx: async_channel::Receiver<bool>,
     ) -> Self {
         let path = project_path.clone();
         let root = project_path.clone();
@@ -117,22 +115,6 @@ impl MainWindow {
 
         let weak_this = cx.weak_entity();
 
-        let _listen_dirty_task = cx.spawn(async move |this, cx| {
-            while let Ok(dirty) = dirty_rx.recv().await {
-                if this
-                    .update(cx, |main_window, cx| {
-                        if main_window.dirty != dirty {
-                            main_window.dirty = dirty;
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-
         let settings = runtime.settings();
 
         let monitor = cx.new(|cx| monitor::Monitor::new_empty(cx));
@@ -156,12 +138,18 @@ impl MainWindow {
             editor: None,
             open_media_task: None,
             dirty: false,
-            _listen_dirty_task,
         }
     }
 
     pub(crate) fn project_path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    pub(super) fn set_dirty(&mut self, dirty: bool, cx: &mut Context<Self>) {
+        if self.dirty != dirty {
+            self.dirty = dirty;
+            cx.notify();
+        }
     }
 
     pub fn open(
@@ -171,7 +159,6 @@ impl MainWindow {
         title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
-        dirty_rx: async_channel::Receiver<bool>,
     ) -> Task<Result<WindowHandle<MainWindow>>> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
@@ -193,17 +180,7 @@ impl MainWindow {
             ..Default::default()
         };
         let open_task = app.open_window(options, |_window, app| {
-            app.new(|cx| {
-                MainWindow::new(
-                    cx,
-                    title,
-                    runtime,
-                    project_path,
-                    media_sub,
-                    thumb_client,
-                    dirty_rx,
-                )
-            })
+            app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
         });
         open_task
     }

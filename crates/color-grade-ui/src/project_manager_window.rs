@@ -238,10 +238,9 @@ async fn open_project_and_replace(
     cx: &mut AsyncApp,
 ) {
     match manager.open_project(project_path.clone()).await {
-        Ok((path, title, handler, media_sub, thumb_client, dirty_rx)) => {
-            let open_task = cx.update(|app| {
-                MainWindow::open(app, handler, path, title, media_sub, thumb_client, dirty_rx)
-            });
+        Ok((path, title, handler, media_sub, thumb_client)) => {
+            let open_task = cx
+                .update(|app| MainWindow::open(app, handler, path, title, media_sub, thumb_client));
             match open_task.await {
                 Ok(_) => {
                     // close the project manager after the main window exists

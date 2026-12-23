@@ -6,6 +6,7 @@ use gpui::*;
 use gpui_base::{InteractiveElementExt, StyledExt};
 
 use crate::assets::AppIcon;
+use crate::components::Dot;
 use crate::get_theme;
 
 use super::{CheckBox, Icon, Text, Tooltip};
@@ -132,6 +133,7 @@ pub struct MediaCard {
     subtitle: Option<SharedString>,
     overlays: Vec<AnyElement>,
     selected: bool,
+    dotted: bool,
     tooltip: Option<Tooltip>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_double_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -151,6 +153,7 @@ impl MediaCard {
             subtitle: None,
             overlays: Vec::new(),
             selected: false,
+            dotted: false,
             tooltip: None,
             on_click: None,
             on_double_click: None,
@@ -186,6 +189,11 @@ impl MediaCard {
 
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    pub fn dotted(mut self) -> Self {
+        self.dotted = true;
         self
     }
 
@@ -240,6 +248,7 @@ impl RenderOnce for MediaCard {
             subtitle,
             overlays,
             selected,
+            dotted,
             tooltip,
             on_click,
             on_double_click,
@@ -347,6 +356,7 @@ impl RenderOnce for MediaCard {
                     theme.colors.interactive.hover
                 })
             })
+            .when(dotted, |card| card.child(Dot::new().offset(-5.0)))
             .refine_style(&style)
             .child(thumb)
             .child(footer)

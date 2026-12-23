@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use color_grade_core::settings::ProjectSettingsContext;
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
@@ -201,6 +202,7 @@ impl Library {
             .editor
             .as_ref()
             .map(|editor| editor.read(cx).get_selected_media());
+        let dirty = list.iter().any(|entry| entry.edits().dirty);
 
         self.media_list.replace(list);
 
@@ -263,6 +265,9 @@ impl Library {
                     need_close_selected = true;
                 }
             }
+        }
+        if let Some(father) = self.father.upgrade() {
+            father.update(cx, |main_window, cx| main_window.set_dirty(dirty, cx));
         }
         cx.notify();
         need_close_selected
@@ -517,13 +522,11 @@ fn media_list(
                     )
                     .subtitle(title.clone())
                     .tooltip(title)
-                    .selected(is_selected);
+                    .selected(is_selected)
+                    .when(entry.edits().dirty, |card| card.dotted());
 
                     match entry {
-                        LibraryItem::Media {
-                            media,
-                            has_saved_edits,
-                        } => {
+                        LibraryItem::Media { media, edits } => {
                             card = match thumb {
                                 Some(ThumbnailState::Loaded(image)) => card.thumbnail(Some(image)),
                                 Some(ThumbnailState::Failed) => card,
@@ -531,7 +534,7 @@ fn media_list(
                                     card.thumbnail_placeholder(Loading::new().size(px(32.)))
                                 }
                             };
-                            if has_saved_edits {
+                            if edits.saved {
                                 card = card.overlay(
                                     div()
                                         .id("grading-edits-saved")
@@ -548,7 +551,7 @@ fn media_list(
                                             img(TextureAsset::ColorWheelRing.texture())
                                                 .size(px(14.)),
                                         )
-                                        .tooltip_text("Grading edits saved"),
+                                        .tooltip_text("Has saved edits"),
                                 );
                             }
                             let this = this.clone();
@@ -563,7 +566,7 @@ fn media_list(
                             })
                             .into_any_element()
                         }
-                        LibraryItem::Missing { path } => card
+                        LibraryItem::Missing { path, .. } => card
                             .thumbnail_placeholder(
                                 Icon::new(AppIcon::ImageExclamationPoint)
                                     .text_color(theme.colors.text.secondary)

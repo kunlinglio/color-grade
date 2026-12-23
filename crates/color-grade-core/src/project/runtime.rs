@@ -38,6 +38,7 @@ struct OpenedSession {
     save_tx: async_channel::Sender<oneshot::Sender<SessionSnapshot>>,
     baseline_tx: async_channel::Sender<SessionSnapshot>,
     dirty_rx: async_channel::Receiver<bool>,
+    dirty: bool,
 }
 
 /// The super heavy struct, saving all the source needed for a opening project.
@@ -53,9 +54,6 @@ pub struct ProjectRuntime {
     /// The cover will be publish when saving
     cover_to_save: Option<Vec<u8>>,
     pending_covers: FuturesUnordered<oneshot::Receiver<anyhow::Result<Option<Vec<u8>>>>>,
-
-    /// Notifies the UI about changes of the project dirty state.
-    dirty_tx: async_channel::Sender<bool>,
 
     // Runtime Resources
     thread_pool: Arc<ThreadPool>,
@@ -79,7 +77,6 @@ impl ProjectRuntime {
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
-        async_channel::Receiver<bool>, // dirty rx
         ProjectSummary,
     )> {
         let default_name = root.file_name().map_or_else(
@@ -96,17 +93,18 @@ impl ProjectRuntime {
         );
         let (summary, project_store) = ProjectStore::open_or_create(&root, &default_name)
             .context("Failed to create or open project db")?;
-        media_manager.set_edited_media(project_store.list_edited_media().unwrap_or_else(|e| {
-            error!("Failed to list edited media: {e:#}");
-            Vec::new()
-        }));
-        let (dirty_tx, dirty_rx) = async_channel::unbounded();
+        media_manager.set_edit_state(
+            project_store.list_edited_media().unwrap_or_else(|e| {
+                error!("Failed to list edited media: {e:#}");
+                Vec::new()
+            }),
+            std::iter::empty(),
+        );
         let mut this = ProjectRuntime {
             root,
             to_save: HashMap::new(),
             pending_covers: FuturesUnordered::new(),
             opened: None,
-            dirty_tx,
             uuid: summary.uuid,
             cover_tx,
             cover_to_save: None,
@@ -148,7 +146,6 @@ impl ProjectRuntime {
             },
             media_sub,
             thumb_client,
-            dirty_rx,
             summary,
         ))
     }
@@ -201,7 +198,17 @@ impl ProjectRuntime {
                         Err(_) => std::future::pending().await,
                     }
                 }.fuse() => {
-                    let _ = self.dirty_tx.try_send(dirty || !self.to_save.is_empty());
+                    let changed = self.opened.as_mut().is_some_and(|opened| {
+                        if opened.dirty == dirty {
+                            false
+                        } else {
+                            opened.dirty = dirty;
+                            true
+                        }
+                    });
+                    if changed {
+                        self.publish_edit_state();
+                    }
                 }
                 _ = self.media_manager.handle_event().fuse() => {},
                 _ = self.thumbnail_manager.handle_event().fuse() => {},
@@ -213,6 +220,20 @@ impl ProjectRuntime {
         self.store
             .load_edits(rel_path)
             .is_ok_and(|saved| saved == *snapshot)
+    }
+
+    fn publish_edit_state(&mut self) {
+        let saved = self.store.list_edited_media().unwrap_or_else(|e| {
+            error!("Failed to list edited media: {e:#}");
+            Vec::new()
+        });
+        let mut dirty: Vec<ProjectRelPath> = self.to_save.keys().cloned().collect();
+        if let Some(opened) = &self.opened
+            && opened.dirty
+        {
+            dirty.push(opened.rel_path.clone());
+        }
+        self.media_manager.set_edit_state(saved, dirty);
     }
 
     async fn handle_command(&mut self, cmd: Command, spawner: &LocalSpawner) {
@@ -228,6 +249,7 @@ impl ProjectRuntime {
                     .open_media(from, trace, progress, spawner)
                     .await
                     .context("Failed to open media");
+                self.publish_edit_state();
                 let _ = tx.send(result);
             }
             Command::Save { tx } => {
@@ -281,22 +303,18 @@ impl ProjectRuntime {
                         } else {
                             self.store.save_edits(&rel_path, &snapshot)
                         };
-                        if store_result.is_ok() {
-                            if let Some(opened) = &self.opened {
-                                let _ = opened.baseline_tx.force_send(snapshot);
-                            }
+                        if store_result.is_ok()
+                            && let Some(opened) = &mut self.opened
+                            && opened.rel_path == rel_path
+                        {
+                            opened.dirty = false;
+                            let _ = opened.baseline_tx.force_send(snapshot);
                         }
                         results.push(store_result);
                     }
                     Ok(None) => {}
                     Err(e) => results.push(Err(e)),
                 }
-
-                let edited = self.store.list_edited_media().unwrap_or_else(|e| {
-                    error!("Failed to list edited media: {e:#}");
-                    Vec::new()
-                });
-                self.media_manager.set_edited_media(edited);
 
                 // TODO: We need a more sesible method to choose covers
                 if let Some(cover) = self.cover_to_save.take() {
@@ -309,8 +327,7 @@ impl ProjectRuntime {
                 }
 
                 info!("Project {} saved!", self.root.display());
-                let dirty = results.iter().any(|res| matches!(res, Err(_)));
-                let _ = self.dirty_tx.force_send(dirty);
+                self.publish_edit_state();
                 let _ = tx.send(results);
             }
         }
@@ -377,10 +394,8 @@ impl ProjectRuntime {
             save_tx,
             baseline_tx,
             dirty_rx,
+            dirty: initially_dirty,
         });
-        let _ = self
-            .dirty_tx
-            .force_send(initially_dirty || !self.to_save.is_empty());
         Ok((session_client, scope_rx, monitor_rx))
     }
 

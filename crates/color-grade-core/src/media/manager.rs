@@ -34,6 +34,8 @@ pub struct MediaManager {
     media: HashMap<AbsolutePath, Arc<Media>>,
     /// Paths of media that have saved edits, resolved against `root`.
     edited: HashSet<PathBuf>,
+    /// Paths of media that have unsaved edits, resolved against `root`.
+    dirty: HashSet<PathBuf>,
     /// Sender for ui subscriber
     ui_tx: mpsc::UnboundedSender<Event>,
 }
@@ -139,17 +141,28 @@ impl MediaManager {
                 initial_scan_complete: false,
                 media: HashMap::new(),
                 edited: HashSet::new(),
+                dirty: HashSet::new(),
                 ui_tx,
             },
             MediaSubscription::new(ui_rx),
         ))
     }
 
-    pub fn set_edited_media(&mut self, rel_paths: impl IntoIterator<Item = ProjectRelPath>) {
-        self.edited = rel_paths
+    pub fn set_edit_state(
+        &mut self,
+        saved: impl IntoIterator<Item = ProjectRelPath>,
+        dirty: impl IntoIterator<Item = ProjectRelPath>,
+    ) {
+        let edited = saved
             .into_iter()
             .map(|rel_path| self.root.resolve(&rel_path))
             .collect();
+        let dirty = dirty
+            .into_iter()
+            .map(|rel_path| self.root.resolve(&rel_path))
+            .collect();
+        self.edited = edited;
+        self.dirty = dirty;
         self.sync_to_ui();
     }
 
@@ -261,21 +274,35 @@ impl MediaManager {
         }
     }
 
+    fn get_edit_status(&self, path: &Path) -> EditStatus {
+        EditStatus {
+            saved: self.edited.contains(path),
+            dirty: self.dirty.contains(path),
+        }
+    }
+
     fn sync_to_ui(&self) {
         let mut items: Vec<LibraryItem> = self
             .media
             .values()
             .map(|media| LibraryItem::Media {
                 media: media.clone(),
-                has_saved_edits: self.edited.contains(media.path.as_path()),
+                edits: self.get_edit_status(media.path.as_path()),
             })
             .collect();
-        if self.initial_scan_complete {
-            for path in &self.edited {
-                if !self.media.contains_key(path.as_path()) {
-                    items.push(LibraryItem::Missing { path: path.clone() });
-                }
+        for path in self.edited.union(&self.dirty) {
+            if self.media.contains_key(path.as_path()) {
+                continue;
             }
+            // Saved-only missing items wait for the initial scan to finish so
+            // they do not flash before the file has been discovered.
+            if !self.initial_scan_complete && !self.dirty.contains(path.as_path()) {
+                continue;
+            }
+            items.push(LibraryItem::Missing {
+                path: path.clone(),
+                edits: self.get_edit_status(path),
+            });
         }
         let event = Event::Sync(items);
         let _ = self.ui_tx.unbounded_send(event.clone());
@@ -319,21 +346,29 @@ fn recursive_scan(
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditStatus {
+    /// Whether the project store has saved edits for this media.
+    pub saved: bool,
+    /// Whether there are unsaved edits in a current or closing session.
+    pub dirty: bool,
+}
+
 #[derive(Clone)]
 pub enum LibraryItem {
     Media {
         media: Arc<Media>,
-        has_saved_edits: bool,
+        edits: EditStatus,
     },
-    /// Media with saved edits whose file is currently missing from disk.
-    Missing { path: PathBuf },
+    /// Media with edits whose file is currently missing from disk.
+    Missing { path: PathBuf, edits: EditStatus },
 }
 
 impl LibraryItem {
     pub fn path(&self) -> &Path {
         match self {
             LibraryItem::Media { media, .. } => media.path.as_path(),
-            LibraryItem::Missing { path } => path,
+            LibraryItem::Missing { path, .. } => path,
         }
     }
 
@@ -341,6 +376,12 @@ impl LibraryItem {
         match self {
             LibraryItem::Media { media, .. } => Some(media),
             LibraryItem::Missing { .. } => None,
+        }
+    }
+
+    pub fn edits(&self) -> EditStatus {
+        match self {
+            LibraryItem::Media { edits, .. } | LibraryItem::Missing { edits, .. } => *edits,
         }
     }
 }
