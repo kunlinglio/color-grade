@@ -4,8 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use color_grade_executor::{Task, ThreadPool};
-use image::ImageEncoder as _;
+use image::buffer::ConvertBuffer;
+use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 
+use crate::color::display_p3;
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media};
 use crate::path::AbsolutePath;
@@ -21,8 +23,24 @@ pub struct ExportResult {
 }
 
 pub enum ExportFormat {
-    JPEG,
-    PNG,
+    JPEG {
+        /// 1..=100
+        qualtiy: u8,
+    },
+    PNG {
+        precision: PNGPrecision,
+    },
+}
+
+impl Default for ExportFormat {
+    fn default() -> Self {
+        Self::JPEG { qualtiy: 90 }
+    }
+}
+
+pub enum PNGPrecision {
+    RGBA8,
+    RGBA16,
 }
 
 pub struct ExportTask {
@@ -107,7 +125,7 @@ impl ExportTask {
             .render_option
             .output_color_space
             .unwrap_or(*default_color_space);
-        let (_frame, rendered, tile_event) = backend.handle_render(
+        let (frame, _rendered, tile_event) = backend.handle_render(
             render_list,
             color_space,
             settings::MonitorOutputTransform::Exact,
@@ -116,34 +134,48 @@ impl ExportTask {
         );
         trace.mark_with_event("Render", tile_event);
         // Step 4: encoding
-        let mut src = rendered.to_image();
-        for pixel in src.pixels_mut() {
-            let [b, g, r, a] = pixel.0;
-            pixel.0 = [r, g, b, a];
-        }
         let mut file_buffer = Vec::new();
+        let (rgba_f32, (width, height)) = backend.export_frame(frame);
+        let src = ImageBuffer::<Rgba<f32>, _>::from_raw(width as u32, height as u32, rgba_f32)
+            .ok_or_else(|| anyhow::anyhow!("invalid export frame"))?;
         match format {
-            ExportFormat::JPEG => {
-                image::codecs::jpeg::JpegEncoder::new(&mut file_buffer).write_image(
-                    src.as_raw(),
-                    src.width(),
-                    src.height(),
-                    image::ExtendedColorType::Rgba8,
+            ExportFormat::JPEG { qualtiy } => {
+                assert!(*qualtiy >= 1 && *qualtiy <= 100);
+                let pixels: RgbImage = src.convert();
+                let mut encoder =
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file_buffer, *qualtiy);
+                encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                encoder.write_image(
+                    pixels.as_raw(),
+                    pixels.width(),
+                    pixels.height(),
+                    image::ExtendedColorType::Rgb8,
                 )?;
             }
-            ExportFormat::PNG => {
-                image::codecs::png::PngEncoder::new(&mut file_buffer).write_image(
-                    src.as_raw(),
-                    src.width(),
-                    src.height(),
-                    image::ExtendedColorType::Rgba8,
-                )?;
-            }
+            ExportFormat::PNG { precision } => match precision {
+                PNGPrecision::RGBA8 => {
+                    let pixels: RgbaImage = src.convert();
+                    let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
+                    encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                    encoder.write_image(
+                        pixels.as_raw(),
+                        pixels.width(),
+                        pixels.height(),
+                        image::ExtendedColorType::Rgba8,
+                    )?;
+                }
+                PNGPrecision::RGBA16 => {
+                    let pixels: ImageBuffer<Rgba<u16>, Vec<u16>> = src.convert();
+                    let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
+                    encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                    pixels.write_with_encoder(encoder)?;
+                }
+            },
         };
         // Step 5: write to disk
         let file_name = media.file_name();
         let export_path = folder.join(file_name);
-        let mut file = fs::File::create(&export_path)?;
+        let mut file = fs::File::create_new(&export_path)?;
         file.write_all(&file_buffer)?;
         Ok((AbsolutePath::canonicalize(export_path)?, trace))
     }

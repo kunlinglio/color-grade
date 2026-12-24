@@ -389,4 +389,9 @@ impl RenderBackend for CPUBackend {
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
         Arc::new(rendered)
     }
+
+    fn export_frame(&self, from: BackendFrame) -> (Vec<f32>, (usize, usize)) {
+        let frame = from.downcast::<cpu_kernel::CPUFrame>();
+        (frame.rgba.clone(), (frame.width, frame.height))
+    }
 }

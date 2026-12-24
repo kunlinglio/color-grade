@@ -59,6 +59,10 @@ pub trait RenderBackend: Send + Sync {
         from: Arc<DecodedImage>,
         monitor_output_transform: MonitorOutputTransform,
     ) -> Arc<RenderedFrame>;
+
+    /// Extract RGBA buffer from backend frame
+    /// Returns (RGBA_buffer, (width, height))
+    fn export_frame(&self, from: BackendFrame) -> (Vec<f32>, (usize, usize));
 }
 
 /// An opaque pointer to a frame buffer from backend.
