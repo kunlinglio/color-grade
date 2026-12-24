@@ -1,5 +1,24 @@
-use std::sync::{Arc, Weak};
 use std::time::Duration;
+
+pub struct ProgressNotifier {
+    cb: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Drop for ProgressNotifier {
+    fn drop(&mut self) {
+        (self.cb)()
+    }
+}
+
+impl ProgressNotifier {
+    pub fn new(cb: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { cb: Box::new(cb) }
+    }
+
+    pub fn notify(&self) {
+        (self.cb)()
+    }
+}
 
 /// A task whose progress the UI can read at any time.
 pub trait Progress: Send + Sync {
@@ -9,12 +28,5 @@ pub trait Progress: Send + Sync {
     /// This could be helpful with debouncing.
     /// None indicate delay is not needed.
     fn display_delay(&self) -> Option<Duration>;
-    fn weak(self: &Arc<Self>) -> Weak<dyn Progress>
-    where
-        Self: Sized + 'static,
-    {
-        // Downgrade before the trait object is in play, so `Self` stays concrete.
-        let weak = Arc::downgrade(self);
-        weak
-    }
+    fn on_change(&mut self, notifier: ProgressNotifier);
 }

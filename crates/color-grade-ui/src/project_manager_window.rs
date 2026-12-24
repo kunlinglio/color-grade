@@ -665,7 +665,7 @@ fn project_status_overlay(
 ) -> Option<AnyElement> {
     let (icon, color, detail) = match state {
         ProjectEntryState::Available { .. } => return None,
-        ProjectEntryState::Opened { path } => (
+        ProjectEntryState::Opened { path: _ } => (
             AppIcon::CardsFill,
             white().into(),
             format!("Project is currently opened"),

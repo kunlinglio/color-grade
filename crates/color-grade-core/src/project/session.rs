@@ -11,7 +11,7 @@ use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media, RawDecodeOptions};
 use crate::render::{
     BackendFrame, CPUColorPipeline, MediaTransform, OutputColorSpace, RenderBackend, RenderList,
-    RenderedFrame, ScopeGraph, Slot,
+    RenderedFrame, ScopeGraph,
 };
 use crate::settings::{MonitorOutputTransform, ProjectSettingsContext};
 use crate::task::{OneFlight, OneFlightReceiver};

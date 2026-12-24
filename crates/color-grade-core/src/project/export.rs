@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use color_grade_executor::{Task, ThreadPool};
 use image::ImageEncoder as _;
@@ -10,6 +11,7 @@ use crate::media::{DecodedImage, Media};
 use crate::path::AbsolutePath;
 use crate::render::{CPUColorPipeline, OutputColorSpace, RenderBackend, RenderList, new_backend};
 use crate::settings;
+use crate::task::{Progress, ProgressNotifier};
 
 use super::{SessionSnapshot, Workflow};
 
@@ -35,8 +37,11 @@ impl ExportTask {
         format: ExportFormat,
         default_color_space: OutputColorSpace,
         folder: AbsolutePath,
+        progress: Arc<ExportProgress>,
     ) -> Self {
         let task = thread_pool.clone().spawn(async move {
+            // TODO: make this trace begin and end in the ui's side
+            let mut trace = TraceEvent::new("Export task");
             let mut result = Vec::new();
             let backend = new_backend(thread_pool.clone(), &backend);
             for (media, snapshot) in medias.into_iter() {
@@ -49,8 +54,19 @@ impl ExportTask {
                     &default_color_space,
                     &folder,
                 );
-                result.push((media, res));
+                progress.finish_one();
+                match res {
+                    Ok((res, event)) => {
+                        trace.mark_with_event("Export one", event);
+                        result.push((media, Ok(res)));
+                    }
+                    Err(e) => {
+                        result.push((media, Err(e)));
+                    }
+                }
             }
+            trace.mark("Finish export all");
+            trace.print();
             ExportResult { res: result }
         });
         ExportTask {
@@ -66,7 +82,7 @@ impl ExportTask {
         thread_pool: &Arc<ThreadPool>,
         default_color_space: &OutputColorSpace,
         folder: &AbsolutePath,
-    ) -> anyhow::Result<AbsolutePath> {
+    ) -> anyhow::Result<(AbsolutePath, TraceEvent)> {
         let mut trace = TraceEvent::new("Export media");
         // Step 1: decode
         let options = snapshot.decode;
@@ -129,10 +145,48 @@ impl ExportTask {
         let export_path = folder.join(file_name);
         let mut file = fs::File::create(&export_path)?;
         file.write_all(&file_buffer)?;
-        Ok(AbsolutePath::canonicalize(export_path)?)
+        Ok((AbsolutePath::canonicalize(export_path)?, trace))
     }
 
     pub(super) async fn result(&mut self) -> ExportResult {
         (&mut self.background_task).await
+    }
+}
+
+pub struct ExportProgress {
+    total: usize,
+    finished: AtomicU64,
+    notifier: Option<ProgressNotifier>,
+}
+
+impl Progress for ExportProgress {
+    fn display_delay(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    fn fraction(&self) -> f32 {
+        self.finished.load(std::sync::atomic::Ordering::Relaxed) as f32 / self.total as f32
+    }
+
+    fn on_change(&mut self, notifier: ProgressNotifier) {
+        self.notifier = Some(notifier)
+    }
+}
+
+impl ExportProgress {
+    pub fn new(total: usize) -> Self {
+        assert_ne!(total, 0);
+        Self {
+            total,
+            finished: AtomicU64::new(0),
+            notifier: None,
+        }
+    }
+    pub fn finish_one(&self) {
+        self.finished
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(notifier) = &self.notifier {
+            notifier.notify();
+        }
     }
 }

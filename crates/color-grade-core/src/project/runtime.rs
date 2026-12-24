@@ -25,7 +25,7 @@ use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
 use crate::{render, settings};
 
-use super::export::{ExportFormat, ExportResult, ExportTask};
+use super::export::{ExportFormat, ExportProgress, ExportResult, ExportTask};
 use super::session::Session;
 use super::store::ProjectStore;
 use super::{OpenProgress, ProjectSummary, SessionSnapshot};
@@ -351,6 +351,7 @@ impl ProjectRuntime {
                 format,
                 folder,
                 res_tx,
+                progress,
             } => {
                 let task = ExportTask::new(
                     self.thread_pool.clone(),
@@ -360,6 +361,7 @@ impl ProjectRuntime {
                     self.settings
                         .resolve(|settings| &settings.default_output_color_space),
                     folder,
+                    progress,
                 );
                 self.export_task = Some((task, res_tx));
             }
@@ -509,6 +511,7 @@ impl ProjectRuntimeHandler {
         backend: settings::Backend,
         format: ExportFormat,
         folder: AbsolutePath,
+        progress: Arc<ExportProgress>,
     ) -> anyhow::Result<ExportResult> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
@@ -518,6 +521,7 @@ impl ProjectRuntimeHandler {
                 format,
                 folder,
                 res_tx: tx,
+                progress,
             })
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
         rx.await
@@ -546,6 +550,7 @@ enum Command {
         format: ExportFormat,
         folder: AbsolutePath,
         res_tx: oneshot::Sender<ExportResult>,
+        progress: Arc<ExportProgress>,
     },
     Save {
         tx: oneshot::Sender<Vec<anyhow::Result<()>>>,

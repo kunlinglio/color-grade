@@ -2,27 +2,10 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use futures::channel::mpsc::UnboundedReceiver;
 use gpui::*;
 
 use crate::get_theme;
-use color_grade_core::task::Progress;
-
-pub struct ProgressFactory<P: Progress> {
-    produce: Box<dyn Fn(&mut App) -> Arc<P>>,
-}
-
-impl<P: Progress> ProgressFactory<P> {
-    pub fn new(produce: impl Fn(&mut App) -> Arc<P> + 'static) -> Self {
-        Self {
-            produce: Box::new(produce),
-        }
-    }
-
-    pub fn create(&self, cx: &mut App) -> Arc<P> {
-        (self.produce)(cx)
-    }
-}
+use color_grade_core::task::{Progress, ProgressNotifier};
 
 enum Phase {
     /// Nothing on display.
@@ -38,21 +21,71 @@ enum Phase {
 pub struct ProgressBar {
     /// The stack of a seris of progress.
     /// Only the top one will be displayed.
-    stack: Vec<Weak<dyn Progress>>,
+    stack: Vec<(Task<()>, Weak<dyn Progress>)>,
     phase: Phase,
-
-    _listen_change_task: Task<()>,
 }
 
 impl ProgressBar {
-    pub fn new(mut change_rx: UnboundedReceiver<()>, cx: &mut Context<Self>) -> Self {
-        let _listen_change_task = cx.spawn(async move |this, cx| {
+    pub fn new() -> Self {
+        Self {
+            stack: Vec::new(),
+            phase: Phase::Idle,
+        }
+    }
+
+    pub fn track<P: Progress + 'static>(
+        &mut self,
+        mut progress: P,
+        cx: &mut Context<Self>,
+    ) -> Arc<P> {
+        let (tx, rx) = async_channel::bounded(1);
+        let notifier = ProgressNotifier::new(move || {
+            let _ = tx.try_send(());
+        });
+        progress.on_change(notifier);
+        let progress = Arc::new(progress);
+        let weak_progress = Arc::downgrade(&progress);
+        let weak_progress: Weak<dyn Progress> = weak_progress;
+
+        if let Some(delay) = progress.display_delay() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                log_if_err!(
+                    this.update(cx, |this, cx| {
+                        // The task may have ended during the delay.
+                        if weak_progress.upgrade().is_some() {
+                            this.push(weak_progress, rx, cx);
+                            cx.notify();
+                        }
+                    })
+                    .context("Failed to update ProgressBar when delay timeout")
+                );
+            })
+            .detach();
+        } else {
+            self.push(weak_progress, rx, cx);
+            cx.notify();
+        }
+        progress
+    }
+
+    /// Put a task on display.
+    fn push(
+        &mut self,
+        progress: Weak<dyn Progress>,
+        change_rx: async_channel::Receiver<()>,
+        cx: &mut Context<Self>,
+    ) {
+        self.phase = Phase::Running {
+            need_reset: !matches!(self.phase, Phase::Idle),
+        };
+        let listen_task = cx.spawn(async move |this, cx| {
             while let Ok(_) = change_rx.recv().await {
                 log_if_err!(
                     this.update(cx, |this, cx| {
                         // A task ends its progress by dropping its `Arc`, and the next change message pops it.
                         let mut ended = false;
-                        while this.stack.last().is_some_and(|p| p.upgrade().is_none()) {
+                        while this.stack.last().is_some_and(|p| p.1.upgrade().is_none()) {
                             this.stack.pop();
                             ended = true;
                         }
@@ -66,41 +99,7 @@ impl ProgressBar {
                 )
             }
         });
-        Self {
-            stack: Vec::new(),
-            phase: Phase::Idle,
-            _listen_change_task,
-        }
-    }
-
-    pub fn push(&mut self, progress: Weak<dyn Progress>, cx: &mut Context<Self>) {
-        if let Some(delay) = progress.upgrade().and_then(|p| p.display_delay()) {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(delay).await;
-                log_if_err!(
-                    this.update(cx, |this, cx| {
-                        // The task may have ended during the delay.
-                        if progress.upgrade().is_some() {
-                            this.enter(progress);
-                            cx.notify();
-                        }
-                    })
-                    .context("Failed to update ProgressBar when delay timeout")
-                );
-            })
-            .detach();
-        } else {
-            self.enter(progress);
-            cx.notify();
-        }
-    }
-
-    /// Put a task on display.
-    fn enter(&mut self, progress: Weak<dyn Progress>) {
-        self.phase = Phase::Running {
-            need_reset: !matches!(self.phase, Phase::Idle),
-        };
-        self.stack.push(progress);
+        self.stack.push((listen_task, progress));
     }
 
     /// Hold at full, then fade, then go back to idle.
@@ -125,7 +124,7 @@ impl ProgressBar {
     }
 
     fn fraction(&self) -> Option<f32> {
-        Some(self.stack.last()?.upgrade()?.fraction())
+        Some(self.stack.last()?.1.upgrade()?.fraction())
     }
 }
 

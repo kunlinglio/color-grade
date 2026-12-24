@@ -5,7 +5,7 @@ use atomic_enum::atomic_enum;
 use strum::EnumIter;
 use strum::IntoEnumIterator;
 
-use crate::task::Progress;
+use crate::task::{Progress, ProgressNotifier};
 
 #[atomic_enum]
 #[derive(PartialEq, EnumIter)]
@@ -42,16 +42,16 @@ pub struct OpenProgress {
     // Total tick count for this stage
     total_count: AtomicU32,
     count: AtomicU32,
-    cb: Box<dyn Fn() + Send + Sync>,
+    notifier: Option<ProgressNotifier>,
 }
 
 impl OpenProgress {
-    pub fn new(cb: Box<dyn Fn() + Send + Sync>) -> Self {
+    pub fn new() -> Self {
         Self {
-            cb,
             stage: AtomicOpenStage::new(OpenStage::Pending),
             total_count: AtomicU32::new(0),
             count: AtomicU32::new(0),
+            notifier: None,
         }
     }
 
@@ -59,18 +59,16 @@ impl OpenProgress {
         self.stage.store(stage, Ordering::Relaxed);
         self.total_count.store(total_count, Ordering::Relaxed);
         self.count.store(0, Ordering::Relaxed);
-        (self.cb)();
+        if let Some(notifier) = &self.notifier {
+            notifier.notify();
+        }
     }
 
     pub fn tick(&self) {
         self.count.fetch_add(1, Ordering::Relaxed);
-        (self.cb)();
-    }
-}
-
-impl Drop for OpenProgress {
-    fn drop(&mut self) {
-        (self.cb)();
+        if let Some(notifier) = &self.notifier {
+            notifier.notify();
+        }
     }
 }
 
@@ -89,5 +87,8 @@ impl Progress for OpenProgress {
         } else {
             init_fraction + weight * (count as f32 / total_count as f32)
         }
+    }
+    fn on_change(&mut self, notifier: ProgressNotifier) {
+        self.notifier = Some(notifier)
     }
 }

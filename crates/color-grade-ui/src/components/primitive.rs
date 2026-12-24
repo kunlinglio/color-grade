@@ -5,7 +5,6 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt;
 use gpui_base::input::{Input, InputEditorStyle, InputState};
-use uuid::Uuid;
 
 use crate::assets::AppIcon;
 use crate::get_theme;

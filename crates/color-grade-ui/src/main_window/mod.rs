@@ -9,7 +9,6 @@ use color_grade_core::diagnostics::format_error;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use futures::channel::mpsc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use gpui_base::StyledExt as _;
@@ -18,15 +17,14 @@ use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::media::{Media, MediaSubscription};
 use color_grade_core::path::ProjectRoot;
 use color_grade_core::project::{OpenProgress, ProjectRuntimeHandler};
-use color_grade_core::task::Progress;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::AppIcon;
 
 use super::app::ColorGradeApp;
 use super::components::{
-    Alert, Button, DialogLayer, DialogWindowExt as _, Dot, Icon, ProgressBar, ProgressFactory,
-    Text, TitleBar, h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
+    Alert, Button, DialogLayer, DialogWindowExt as _, Dot, Icon, ProgressBar, Text, TitleBar,
+    h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
 use super::{SettingsWindow, Theme, get_theme};
@@ -53,7 +51,6 @@ pub(crate) fn bind_keys(app: &mut App) {
 pub struct MainWindow {
     title: String,
     path: ProjectRoot,
-    open_progress_factory: ProgressFactory<OpenProgress>,
     // Views
     monitor: Entity<monitor::Monitor>,
     library: Entity<library::Library>,
@@ -93,30 +90,10 @@ impl MainWindow {
         })
         .detach();
 
-        let (progress_tx, progress_rx) = mpsc::unbounded();
-        let progress_bar = cx.new(|cx| ProgressBar::new(progress_rx, cx));
-        let open_progress_factory = ProgressFactory::new({
-            let progress_bar = progress_bar.clone();
-            move |cx| {
-                let tx = progress_tx.clone();
-                let progress = Arc::new(OpenProgress::new(Box::new(move || {
-                    log_if_err!(
-                        tx.unbounded_send(())
-                            .context("Failed to send change to ProgressBar")
-                    );
-                })));
-                progress_bar.update(cx, {
-                    let weak = progress.weak();
-                    move |this, cx| this.push(weak, cx)
-                });
-                progress
-            }
-        });
-
         let weak_this = cx.weak_entity();
-
         let settings = runtime.settings();
 
+        let progress_bar = cx.new(|_cx| ProgressBar::new());
         let monitor = cx.new(|cx| monitor::Monitor::new_empty(cx));
         let library =
             cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, settings, cx));
@@ -134,7 +111,6 @@ impl MainWindow {
             inspector,
             scopes,
             runtime,
-            open_progress_factory,
             editor: None,
             open_media_task: None,
             dirty: false,
@@ -187,7 +163,11 @@ impl MainWindow {
 
     fn open_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
         let runtime = self.runtime.clone();
-        let progress = self.open_progress_factory.create(cx);
+        let progress = {
+            let progress = OpenProgress::new();
+            self.progress_bar
+                .update(cx, |bar, cx| bar.track(progress, cx))
+        };
         self.open_media_task = Some(cx.spawn(async move |this, cx| {
             // Drop the old session's command channel so the runtime can open the
             // next media, while keeping panels showing the previous state.
