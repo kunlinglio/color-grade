@@ -1,8 +1,13 @@
 [package]
 name = "color-grade"
+description = "A desktop color grading application"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+
+[package.metadata.bundle]
+name = "Color Grade"
+identifier = "io.github.kunlinglio.color-grade"
 
 [features]
 hot-reload = ["color-grade-ui/hot-reload"]

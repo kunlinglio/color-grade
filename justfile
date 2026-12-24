@@ -6,11 +6,13 @@ list:
     @just --list
 
 # Run the executable with log and store inside project root
-run project="":
-    cargo run -- --global-store ./global_store --log-dir ./log {{
-        if project == "" { "" }
-        else { project }
-    }}
+run *args:
+    cargo run -- {{ args }} --global-store ./global_store --log-dir ./log 
+
+# Build an macOS app bundle.
+[macos]
+package-macos:
+    cargo bundle --release --format osx
 
 # Init git submodule and npm dev dependencies
 setup:

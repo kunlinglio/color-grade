@@ -1,6 +1,7 @@
 # Color Grade
 
 ## Build
+
 1. Install [just](https://github.com/casey/just).
     ```bash
     cargo install just
@@ -19,14 +20,34 @@
 To remove the build artifacts and the UI icon package's dependencies, run `just clean`.
 
 ## Run
-Open a project folder on startup (skip the Project Manager):
+
+**NOTE: Do not use `cargo run` to test the program, since it uses system dir to save log and global store in default.**
+
+- Run executable:
+    ```bash
+    just run
+    ```
+
+- Open a project folder on startup (skip the Project Manager):
+    ```bash
+    just run -- /path/to/project
+    ```
+
+- Run `just run -- --help` for all options.
+
+## Package for macOS (Experimental)
+
+After `just setup`, run these commands on macOS:
+
 ```bash
-cargo run -- /path/to/project
+cargo install cargo-bundle
+just package-macos
 ```
-Run `cargo run -- --help` for all options.
 
 ## Debug UI
+
 If you want to adjust and debug UI, you can active hot reload feature from GPUI based on dioxus.
+
 1. Install dioxus-cli
     ```bash
     cargo install dioxus
