@@ -61,7 +61,7 @@ pub struct ProjectRuntime {
     render_backend: Arc<dyn RenderBackend>,
     store: ProjectStore,
     settings: Arc<ProjectSettingsContext>,
-    export_task: Option<(ExportTask, oneshot::Sender<anyhow::Result<ExportResult>>)>,
+    export_task: Option<(ExportTask, oneshot::Sender<ExportResult>)>,
 
     // Services
     media_manager: MediaManager,
@@ -223,9 +223,6 @@ impl ProjectRuntime {
                     task.result().await
                 }.fuse() => {
                     let (_task, tx) = self.export_task.take().unwrap();
-                    if let Err(e) = &export_res {
-                        warn!("Export task failed {e:#}");
-                    }
                     let _ = tx.send(export_res);
                 },
                 _ = self.media_manager.handle_event().fuse() => {},
@@ -524,7 +521,7 @@ impl ProjectRuntimeHandler {
             })
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
         rx.await
-            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))
     }
 }
 
@@ -548,7 +545,7 @@ enum Command {
         backend: settings::Backend,
         format: ExportFormat,
         folder: AbsolutePath,
-        res_tx: oneshot::Sender<anyhow::Result<ExportResult>>,
+        res_tx: oneshot::Sender<ExportResult>,
     },
     Save {
         tx: oneshot::Sender<Vec<anyhow::Result<()>>>,

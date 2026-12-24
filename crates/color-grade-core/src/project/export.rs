@@ -2,9 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::sync::Arc;
 
-use anyhow::Context;
-use color_grade_executor::ThreadPool;
-use futures::channel::oneshot;
+use color_grade_executor::{Task, ThreadPool};
 use image::ImageEncoder as _;
 
 use crate::diagnostics::TraceEvent;
@@ -26,16 +24,7 @@ pub enum ExportFormat {
 }
 
 pub struct ExportTask {
-    quit_tx: Option<oneshot::Sender<()>>,
-    finish_rx: Option<oneshot::Receiver<ExportResult>>,
-}
-
-impl Drop for ExportTask {
-    fn drop(&mut self) {
-        if let Some(quit_tx) = self.quit_tx.take() {
-            let _ = quit_tx.send(());
-        }
-    }
+    background_task: Task<ExportResult>,
 }
 
 impl ExportTask {
@@ -47,9 +36,7 @@ impl ExportTask {
         default_color_space: OutputColorSpace,
         folder: AbsolutePath,
     ) -> Self {
-        let (quit_tx, mut quit_rx) = oneshot::channel();
-        let (finish_tx, finish_rx) = oneshot::channel();
-        thread_pool.clone().run(async move {
+        let task = thread_pool.clone().spawn(async move {
             let mut result = Vec::new();
             let backend = new_backend(thread_pool.clone(), &backend);
             for (media, snapshot) in medias.into_iter() {
@@ -63,16 +50,11 @@ impl ExportTask {
                     &folder,
                 );
                 result.push((media, res));
-                if let Ok(Some(_)) | Err(_) = quit_rx.try_recv() {
-                    warn!("Render task quit");
-                    return;
-                }
             }
-            let _ = finish_tx.send(ExportResult { res: result });
+            ExportResult { res: result }
         });
         ExportTask {
-            quit_tx: Some(quit_tx),
-            finish_rx: Some(finish_rx),
+            background_task: task,
         }
     }
 
@@ -150,11 +132,7 @@ impl ExportTask {
         Ok(AbsolutePath::canonicalize(export_path)?)
     }
 
-    pub(super) async fn result(&mut self) -> anyhow::Result<ExportResult> {
-        self.finish_rx
-            .as_mut()
-            .unwrap()
-            .await
-            .context("Export task quit")
+    pub(super) async fn result(&mut self) -> ExportResult {
+        (&mut self.background_task).await
     }
 }
