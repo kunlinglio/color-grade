@@ -934,6 +934,7 @@ dependencies = [
  "clap",
  "color-grade-core",
  "color-grade-ui",
+ "dirs",
  "heifer",
  "mimalloc",
  "ocio-rs",

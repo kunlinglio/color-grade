@@ -5,6 +5,13 @@ set shell := ["cmd.exe", "/C"]
 list:
     @just --list
 
+# Run the executable with log and store inside project root
+run project="":
+    cargo run -- --global-store ./global_store --log-dir ./log {{
+        if project == "" { "" }
+        else { project }
+    }}
+
 # Init git submodule and npm dev dependencies
 setup:
     git submodule update --init --recursive

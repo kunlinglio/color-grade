@@ -31,6 +31,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 color-grade-core = { path = "crates/color-grade-core" }
 color-grade-executor = { path = "crates/color-grade-executor" }
 color-grade-ui = { path = "crates/color-grade-ui" }
+dirs = "5.0.1"
 futures = "0.3.34"
 gpui = { package = "gpui-fast", version = "=0.1.24" }
 gpui-base = { version = "1.0.0", default-features = false, features = [
@@ -68,6 +69,7 @@ chrono.workspace = true
 clap.workspace = true
 color-grade-core.workspace = true
 color-grade-ui.workspace = true
+dirs.workspace = true
 heifer.workspace = true
 mimalloc.workspace = true
 ocio-rs.workspace = true
