@@ -164,18 +164,13 @@ impl Session {
     )> {
         let SessionSnapshot {
             transform,
-            decode,
+            decode: decode_options,
             workflow,
             render_option,
         } = from;
         let workflow = Workflow::from_snapshot(workflow)?;
 
         progress.begin(OpenStage::Decoding, 1);
-        let decode_options = if media.is_raw() {
-            Some(decode.unwrap_or_default())
-        } else {
-            None
-        };
         let decoded = Arc::new(
             DecodedImage::decode_from(&media, decode_options).with_context(|| {
                 format!("Failed to create Session from {}", media.path.display())
@@ -276,7 +271,7 @@ impl Session {
             baseline,
             dirty_tx,
             reported_dirty: None,
-            media,
+            media: media.clone(),
             workflow: workflow.clone(),
             transform,
             render_option,
@@ -300,6 +295,7 @@ impl Session {
         };
         let client = SessionClient {
             state: SessionClientState::Active(cmd_tx),
+            media,
             workflow,
             transform,
             decode_options,
@@ -478,7 +474,7 @@ impl Session {
                 mut trace,
             } => {
                 if new_media.kind != self.media.kind {
-                    self.decode_options = new_media.is_raw().then(RawDecodeOptions::default);
+                    self.decode_options = None;
                 }
                 self.media = new_media;
                 trace.mark("Queue in Session channel");
@@ -605,6 +601,7 @@ enum SessionClientState {
 
 pub struct SessionClient {
     state: SessionClientState,
+    media: Arc<Media>,
     /// A copy of workflow in Session.
     /// Although the workflow inside Session is the only source of truth,
     /// all edit of workflow are based on client, so this copy is aligned with workflow
@@ -632,7 +629,9 @@ impl SessionClient {
     }
 
     pub fn get_decode_options(&self) -> Option<RawDecodeOptions> {
-        self.decode_options
+        self.media
+            .is_raw()
+            .then(|| self.decode_options.unwrap_or_default())
     }
 
     pub fn get_render_option(&self) -> RenderOption {
@@ -678,9 +677,16 @@ impl SessionClient {
 
     pub fn reload_media(&mut self, media: Arc<Media>, mut trace: TraceEvent) -> anyhow::Result<()> {
         trace.mark("Reload Media Request");
-        if !self.send(Command::ReloadMedia { media, trace }) {
+        if !self.send(Command::ReloadMedia {
+            media: media.clone(),
+            trace,
+        }) {
             anyhow::bail!("Failed to reload media, because the Session has quit");
         }
+        if media.kind != self.media.kind {
+            self.decode_options = None;
+        }
+        self.media = media;
         Ok(())
     }
 
