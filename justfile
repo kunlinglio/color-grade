@@ -10,6 +10,14 @@ _default:
 run release="" *args:
     cargo run {{ release }} -- {{ args }} --global-store ./global_store --log-dir ./log
 
+# Build and run with the fast profile.
+run-fast *args:
+    cargo run --profile fast {{ if os() == "windows" {
+        "--config \"profile.fast.rustflags=['-Zunstable-options','--jobs-frontend=8','-C','linker=mold-link.exe']\""
+    } else {
+        ""
+    } }} -- --global-store ./global_store --log-dir ./log {{ trim_start_match(args, "-- ") }}
+
 # Build an macOS app bundle.
 [macos]
 package-macos:

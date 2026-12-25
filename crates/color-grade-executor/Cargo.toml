@@ -2,7 +2,6 @@
 name = "color-grade-executor"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 description = "A Threadpool implementation with futures, to make task stealing more powerful. This could improve reaction latency significantly in our usecases."
 publish = false
 

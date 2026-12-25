@@ -2,6 +2,8 @@
 
 ## Build
 
+Use the nightly toolchain pinned in `rust-toolchain.toml`.
+
 1. Install [just](https://github.com/casey/just).
     ```bash
     cargo install just
@@ -27,13 +29,13 @@ To remove the build artifacts and the UI icon package's dependencies, run `just 
     ```bash
     just run
     ```
-
 - Open a project folder on startup (skip the Project Manager):
     ```bash
     just run -- /path/to/project
     ```
-
-- Run `just run -- --help` for all options.
+- Use `just run --release` to run the Release build.
+- Use `just run-fast` to build with mold and run the `fast` profile.
+- Put application options after `--`, for example `just run -- --help`.
 
 ## Package for macOS (Experimental)
 

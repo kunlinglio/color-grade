@@ -1,9 +1,10 @@
+cargo-features = ["codegen-backend", "profile-rustflags"]
+
 [package]
 name = "color-grade"
 description = "A desktop color grading application"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
 
 [package.metadata.bundle]
 name = "Color Grade"
@@ -23,7 +24,6 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
 
 [workspace.dependencies]
 anyhow = "1.0.104"
@@ -86,12 +86,15 @@ ocio-rs.workspace = true
 [profile.dev]
 opt-level = 0
 panic = "abort"
+package."*".opt-level = 3
+package.libraw-sys.opt-level = 3
 
-[profile.dev.package."*"]
-opt-level = 3
-
-[profile.dev.package.libraw-sys]
-opt-level = 3
+[profile.fast]
+inherits = "dev"
+codegen-backend = "cranelift"
+rustflags = ["-Zunstable-options", "--jobs-frontend=8", "-C", "link-arg=-fuse-ld=mold"]
+package."*".codegen-backend = "llvm"
+package."*".rustflags = []
 
 [profile.release]
 opt-level = 3
