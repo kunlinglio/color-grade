@@ -1,13 +1,14 @@
 [windows]
 set shell := ["cmd.exe", "/C"]
 
-[private]
-list:
-    @just --list
+_default:
+    @echo "Color Grade development tools"
+    @just --list -u
 
 # Run the executable with log and store inside project root
-run *args:
-    cargo run -- {{ args }} --global-store ./global_store --log-dir ./log 
+[arg("release", long, value="--release")]
+run release="" *args:
+    cargo run {{ release }} -- {{ args }} --global-store ./global_store --log-dir ./log
 
 # Build an macOS app bundle.
 [macos]
