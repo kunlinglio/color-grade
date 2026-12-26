@@ -7,6 +7,7 @@ mod nodes;
 mod scopes;
 
 use color_grade_core::diagnostics::format_error;
+use export::Export;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -21,10 +22,11 @@ use color_grade_core::project::{OpenProgress, ProjectRuntimeHandler};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::AppIcon;
+use crate::components::{WindowRoot, open_window};
 
 use super::app::ColorGradeApp;
 use super::components::{
-    Alert, Button, DialogLayer, DialogWindowExt as _, Dot, Icon, ProgressBar, Text, TitleBar,
+    Alert, Button, DialogWindowExt as _, Dot, Icon, ProgressBar, Text, TitleBar,
     h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
@@ -59,6 +61,7 @@ pub struct MainWindow {
     inspector: Entity<inspector::Inspector>,
     scopes: Entity<scopes::Scopes>,
     progress_bar: Entity<ProgressBar>,
+    export: Entity<Export>,
 
     /// Handler for communicating with ProjectRuntime
     runtime: ProjectRuntimeHandler,
@@ -101,6 +104,10 @@ impl MainWindow {
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
+        let export = cx.new({
+            let progress_bar = progress_bar.downgrade();
+            |_cx| Export::new(progress_bar, runtime.clone())
+        });
 
         MainWindow {
             path,
@@ -111,6 +118,7 @@ impl MainWindow {
             nodes,
             inspector,
             scopes,
+            export,
             runtime,
             editor: None,
             open_media_task: None,
@@ -136,7 +144,7 @@ impl MainWindow {
         title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
-    ) -> Task<Result<WindowHandle<MainWindow>>> {
+    ) -> Task<Result<WindowHandle<WindowRoot>>> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
@@ -156,7 +164,7 @@ impl MainWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        let open_task = app.open_window(options, |_window, app| {
+        let open_task = open_window(app, options, |_window, app| {
             app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
         });
         open_task
@@ -217,7 +225,7 @@ impl MainWindow {
                     );
                     let _ = this.update_in(cx, move |main_window, window, cx| {
                         main_window.close_media(window, cx);
-                        window.show_alert(cx, move || {
+                        window.show_dialog(cx, move || {
                             Alert::new()
                                 .title("Failed to open media")
                                 .description(message.clone())
@@ -257,7 +265,7 @@ impl MainWindow {
             };
             let message = format!("Failed to save edits, caused by:\n{error}");
             let _ = this.update_in(cx, move |_, window, cx| {
-                window.show_alert(cx, move || {
+                window.show_dialog(cx, move || {
                     Alert::new()
                         .title("Failed to save edits")
                         .description(message.clone())
@@ -303,17 +311,26 @@ impl Render for MainWindow {
                     }),
             )
             .child(
-                div().flex().child(
-                    // Settings button
-                    Button::new("open-settings")
-                        .normal()
-                        .p_1()
-                        .tooltip("Settings")
-                        .child(Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary))
-                        .on_click(|_event, _window, cx| {
-                            SettingsWindow::open(cx);
-                        }),
-                ),
+                div()
+                    .gap_2()
+                    .flex()
+                    .child(
+                        // Export panel
+                        self.export.clone(),
+                    )
+                    .child(
+                        // Settings button
+                        Button::new("open-settings")
+                            .normal()
+                            .p_1()
+                            .tooltip("Settings")
+                            .child(
+                                Icon::new(AppIcon::Settings).text_color(theme.colors.text.primary),
+                            )
+                            .on_click(|_event, _window, cx| {
+                                SettingsWindow::open(cx);
+                            }),
+                    ),
             )
             .overlay(self.progress_bar.clone().into_any_element());
 
@@ -384,7 +401,6 @@ impl Render for MainWindow {
                         ),
                 ),
             )
-            .child(DialogLayer::new())
     }
 }
 

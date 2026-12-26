@@ -12,7 +12,7 @@ use strum::EnumIter;
 use ui::UITab;
 
 use crate::assets::AppIcon;
-use crate::components::{DialogLayer, Icon, TitleBar, VerticalSelect};
+use crate::components::{Icon, TitleBar, VerticalSelect, open_window};
 use crate::get_theme;
 
 use super::components::{SelectOption, Text};
@@ -72,6 +72,7 @@ impl SettingsWindow {
             about_tab: cx.new(|_| AboutTab::new()),
         }
     }
+
     pub fn open(app: &mut App) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
@@ -93,7 +94,7 @@ impl SettingsWindow {
             is_resizable: true,
             ..Default::default()
         };
-        let open_task = app.open_window(options, |_window: &mut Window, app| {
+        let open_task = open_window(app, options, |_window: &mut Window, app| {
             app.new(|cx| SettingsWindow::new(cx))
         });
         app.spawn(async move |_cx| {
@@ -106,7 +107,7 @@ impl SettingsWindow {
 }
 
 impl Render for SettingsWindow {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const TITLE_BAR_HEIGHT: f32 = 44.0;
 
         let theme = get_theme(cx);
@@ -175,6 +176,5 @@ impl Render for SettingsWindow {
                     .w_full()
                     .child(Text::new("Settings").title().ml_4()),
             )
-            .child(DialogLayer::new())
     }
 }

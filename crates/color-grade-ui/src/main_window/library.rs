@@ -256,7 +256,7 @@ impl Library {
                 // Missing: close and alert user
                 Some(LibraryItem::Missing { .. }) | None => {
                     let path = selected.path.display().to_string();
-                    window.show_alert(cx, move || {
+                    window.show_dialog(cx, move || {
                         Alert::new().title("Media missing").description(format!(
                             "{path} is no longer in the project folder. \n\
                             Its edits are kept and will be restored if the file comes back."
@@ -579,7 +579,7 @@ fn media_list(
                                      the file comes back.",
                                     path.display()
                                 );
-                                window.show_alert(app, move || {
+                                window.show_dialog(app, move || {
                                     Alert::new()
                                         .title("Media missing")
                                         .description(description.clone())

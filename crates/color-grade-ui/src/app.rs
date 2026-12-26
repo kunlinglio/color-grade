@@ -126,7 +126,7 @@ impl ColorGradeApp {
                                     // No window exists yet, so the error gets a window of its
                                     // own and the Project Manager opens once it is acknowledged.
                                     cx.update(|app| {
-                                        app.show_alert_window(|| {
+                                        app.show_dialog_window(|| {
                                             Alert::new()
                                                 .title("Failed to open project")
                                                 .description(message)

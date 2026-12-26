@@ -10,9 +10,9 @@ use gpui_base::StyledExt as _;
 
 use crate::assets::AppIcon;
 use crate::components::{
-    Button, CardGrid, ContextMenuLayer, ContextMenuWindowExt as _, DialogLayer,
-    DialogWindowExt as _, Icon, MediaCard, Menu, MenuItem, ResizeSensitive, ScrollArea, Text,
-    TitleBar, TooltipExt as _,
+    Button, CardGrid, ContextMenuLayer, ContextMenuWindowExt as _, DialogWindowExt as _, Icon,
+    MediaCard, Menu, MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _,
+    open_window,
 };
 use crate::{Theme, get_theme};
 
@@ -81,7 +81,7 @@ impl ProjectManagerWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        let open_task = app.open_window(options, |_window: &mut Window, app| {
+        let open_task = open_window(app, options, |_window: &mut Window, app| {
             app.new(|cx| ProjectManagerWindow::new(project_manager, cx))
         });
         app.spawn(async move |_cx| {
@@ -132,7 +132,7 @@ impl ProjectManagerWindow {
                         error!("Failed to list projects: {message}");
                         log_if_err!(
                             this.update_in(cx, |_this, window, cx| {
-                                window.show_alert(cx, move || {
+                                window.show_dialog(cx, move || {
                                     Alert::new()
                                         .title("Failed to list projects")
                                         .description(message.clone())
@@ -171,7 +171,7 @@ impl ProjectManagerWindow {
     ) {
         let _ = app.update_window(handle, move |_view, window, app| {
             window.defer(app, move |window, app| {
-                window.show_alert(app, move || {
+                window.show_dialog(app, move || {
                     Alert::new().title(title).description(message.clone())
                 });
             });
@@ -446,7 +446,6 @@ impl Render for ProjectManagerWindow {
                     ),
             )
             .child(ContextMenuLayer::new())
-            .child(DialogLayer::new())
     }
 }
 
@@ -619,7 +618,7 @@ fn render_card(
                     if let Some((title, message)) = &unavailable {
                         let title = *title;
                         let message = message.clone();
-                        window.show_alert(app, move || {
+                        window.show_dialog(app, move || {
                             Alert::new().title(title).description(message)
                         });
                         return;
