@@ -2,6 +2,7 @@ mod editor;
 mod export;
 mod inspector;
 mod library;
+mod media_pool;
 mod monitor;
 mod nodes;
 mod scopes;

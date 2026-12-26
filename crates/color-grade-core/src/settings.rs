@@ -185,6 +185,7 @@ pub struct Settings {
     pub thread_pool_size: SettingField<usize, AfterRestart>,
     #[serde(rename = "performance.thumbnailLRUSize")]
     pub thumbnail_lru_size: SettingField<ThumbnailLruSize, AfterReloadProject>,
+    /// 0..=4
     #[serde(rename = "performance.thumbnailPrefetchRatio")]
     pub thumbnail_prefetch_ratio: SettingField<f32, AfterReloadProject>,
     #[serde(rename = "performance.backend")]

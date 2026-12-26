@@ -1,25 +1,22 @@
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use color_grade_core::settings::ProjectSettingsContext;
-use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
 use crate::assets::{AppIcon, TextureAsset};
 use crate::components::{
-    Alert, CardGrid, DialogWindowExt as _, Icon, Loading, MediaCard, PopupButton, ResizeSensitive,
-    ScrollArea, SelectOption, Text, TooltipExt as _,
+    Alert, DialogWindowExt as _, Icon, MediaCard, PopupButton, SelectOption, Text, TooltipExt as _,
 };
 use crate::get_theme;
 use crate::main_window::Editor;
 use color_grade_core::media::{self, LibraryItem, Media, MediaSubscription};
-use color_grade_core::thumbnail::{ThumbnailManagerClient, ThumbnailSize};
+use color_grade_core::thumbnail::ThumbnailManagerClient;
 
+use super::media_pool::{MediaPool, MediaPoolConfig};
 use super::{MainWindow, panel_header};
 
 /// Thumbnail width / height.
@@ -49,16 +46,9 @@ impl SelectOption for MediaSortBy {
     }
 }
 
-/// A sorted list for storing media in a specific order.
-#[derive(Clone)]
-struct MediaList {
-    list: Vec<LibraryItem>,
-    sort_by: MediaSortBy,
-}
-
-impl MediaList {
-    fn compare_factory(sort_by: &MediaSortBy) -> fn(&LibraryItem, &LibraryItem) -> Ordering {
-        match sort_by {
+impl MediaSortBy {
+    fn compare_media(&self) -> fn(&LibraryItem, &LibraryItem) -> Ordering {
+        match self {
             MediaSortBy::Hash => |left, right| match (left.media(), right.media()) {
                 (Some(left_media), Some(right_media)) => left_media.hash.cmp(&right_media.hash),
                 (Some(_), None) => Ordering::Less,
@@ -69,55 +59,14 @@ impl MediaList {
             MediaSortBy::Path => |a, b| a.path().cmp(b.path()),
         }
     }
-
-    fn new(mut list: Vec<LibraryItem>, sort_by: MediaSortBy) -> Self {
-        list.sort_by(Self::compare_factory(&sort_by));
-        Self { list, sort_by }
-    }
-
-    fn change_sort_by(&mut self, new: MediaSortBy) {
-        if self.sort_by == new {
-            return;
-        }
-        self.sort_by = new;
-        self.list.sort_by(MediaList::compare_factory(&new));
-    }
-
-    fn replace(&mut self, by: Vec<LibraryItem>) {
-        self.list = by;
-        self.list.sort_by(Self::compare_factory(&self.sort_by));
-    }
-}
-
-#[derive(Clone)]
-enum ThumbnailState {
-    Loading {
-        size: ThumbnailSize,
-        _task: Rc<Task<()>>,
-    },
-    Loaded(Arc<RenderImage>),
-    Failed,
 }
 
 pub struct Library {
-    media_list: MediaList,
+    pool: Entity<MediaPool>,
     sort_popup: Entity<PopupButton<MediaSortBy>>,
-    /// path -> thumb
-    /// NOTE: Use Media it self as key for thumbnail,
-    ///     If there are two same media in different directory, they should be showed as two media,
-    ///     so we cannot use hash as key.
-    ///     Here we cached GPU texture instead of CPU buffer "Thumbnail" to avoid expensive copy.
-    thumbnails: HashMap<Arc<Media>, ThumbnailState>,
+    sort_by: MediaSortBy,
     father: WeakEntity<MainWindow>,
-    client: Option<ThumbnailManagerClient>,
-    list_scroll_handle: UniformListScrollHandle,
-    thumbnail_size: ThumbnailSize,
-    width: Pixels,
-    /// Prefetched thumbs = ratio * number of visible thumbs.
-    prefetch_ratio: f32,
-
     editor: Option<Entity<Editor>>,
-
     _listen_media_task: Task<()>,
 }
 
@@ -130,14 +79,6 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> Self {
         let _listen_media_task = cx.spawn(async move |this, cx| {
-            // Begin scanning media
-            let updated = this.update(cx, |library, _cx| {
-                library.client = Some(thumb_client);
-            });
-            if updated.is_err() {
-                // The library has dropped
-                return;
-            }
             while let Some(media::Event::Sync(list)) = media_sub.get().await {
                 let need_close_selected = this
                     .update_in(cx, |library, window, cx| {
@@ -154,6 +95,34 @@ impl Library {
                 }
             }
         });
+
+        let prefetch_ratio = settings
+            .resolve(|settings| &settings.thumbnail_prefetch_ratio)
+            .clamp(0.0, 4.0);
+        let config = MediaPoolConfig {
+            card_size: Size {
+                width: px(176.),
+                height: px(160.),
+            },
+            min_horizontal_gap: px(4.),
+            vertical_gap: px(4.),
+            thumb_ratio: THUMB_RATIO,
+            prefetch_ratio,
+        };
+        let pool = cx.new(|_cx| MediaPool::new("library-media-pool", config, thumb_client));
+        let sort_by = MediaSortBy::Path;
+        Self::apply_sort(&pool, sort_by, cx);
+        let weak_this = cx.weak_entity();
+        pool.update(cx, |pool, cx| {
+            let render_this = weak_this.clone();
+            pool.set_render_card(
+                move |card, entry, _selected, app| {
+                    render_library_card(card, entry, render_this.clone(), app)
+                },
+                cx,
+            );
+        });
+
         let this = cx.weak_entity();
         let sort_popup = cx.new(|cx| {
             let mut button = PopupButton::new("library-sort-by")
@@ -161,32 +130,47 @@ impl Library {
                 .tooltip("Sort by")
                 .on_select_changed(move |sort_by, _window, app| {
                     log_if_err!(this.update(app, |this, cx| {
-                        this.change_sort_by(sort_by);
-                        cx.notify();
+                        this.change_sort_by(sort_by, cx);
                     }));
                 });
             button.set_selected(Some(MediaSortBy::Path), cx);
             button
         });
-        let prefetch_ratio = settings
-            .resolve(|settings| &settings.thumbnail_prefetch_ratio)
-            .clamp(0.0, 4.0);
         Library {
-            media_list: MediaList::new(Vec::new(), MediaSortBy::Path),
+            pool,
             sort_popup,
-            thumbnails: HashMap::new(),
+            sort_by,
             father,
-            client: None,
-            list_scroll_handle: UniformListScrollHandle::new(),
-            thumbnail_size: ThumbnailSize::Px256,
-            width: px(200.),
-            prefetch_ratio,
             editor: None,
             _listen_media_task,
         }
     }
 
+    fn apply_sort(pool: &Entity<MediaPool>, sort_by: MediaSortBy, cx: &mut App) {
+        let compare = sort_by.compare_media();
+        pool.update(cx, |pool, cx| {
+            pool.set_comparator(move |a, b| compare(a, b), cx);
+        });
+    }
+
+    fn change_sort_by(&mut self, sort_by: MediaSortBy, cx: &mut Context<Self>) {
+        if self.sort_by == sort_by {
+            return;
+        }
+        self.sort_by = sort_by;
+        Self::apply_sort(&self.pool, sort_by, cx);
+    }
+
     pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
+        let selected_path = editor
+            .read(cx)
+            .get_selected_media()
+            .path
+            .as_path()
+            .to_path_buf();
+        self.pool.update(cx, |pool, cx| {
+            pool.set_selected(Some(&selected_path), cx);
+        });
         self.editor = Some(editor);
         cx.notify();
     }
@@ -207,40 +191,18 @@ impl Library {
             .as_ref()
             .map(|editor| editor.read(cx).get_selected_media());
         let dirty = list.iter().any(|entry| entry.edits().dirty);
+        let found_selected = old_selected.as_ref().and_then(|selected| {
+            list.iter()
+                .find(|entry| entry.path() == selected.path.as_path())
+                .cloned()
+        });
 
-        self.media_list.replace(list);
-
-        // Drop GPU thumbnails for media that left the list
-        let present: HashSet<Arc<Media>> = self
-            .media_list
-            .list
-            .iter()
-            .filter_map(|entry| entry.media().cloned())
-            .collect();
-        let stale: Vec<_> = self
-            .thumbnails
-            .keys()
-            .filter(|media| !present.contains(*media))
-            .cloned()
-            .collect();
-        for media in stale {
-            if let Some(ThumbnailState::Loaded(image)) = self.thumbnails.remove(&media) {
-                log_if_err!(
-                    window
-                        .drop_image(image)
-                        .context("Failed to drop stale thumbnail texture in Library")
-                );
-            }
-        }
+        self.pool
+            .update(cx, |pool, cx| pool.set_items(list, window, cx));
 
         let mut need_close_selected = false;
         if let Some(selected) = old_selected {
-            let found = self
-                .media_list
-                .list
-                .iter()
-                .find(|entry| entry.path() == selected.path.as_path());
-            match found {
+            match found_selected {
                 // Still valid: only trigger reload media
                 Some(LibraryItem::Media { media: updated, .. }) => {
                     if updated.as_ref() != selected.as_ref() {
@@ -277,106 +239,6 @@ impl Library {
         need_close_selected
     }
 
-    fn fetch_thumbs(
-        &mut self,
-        new_visible: HashSet<Arc<Media>>,
-        cx: &mut Context<Self>,
-        window: &mut Window,
-    ) {
-        let added: Vec<_> = new_visible
-            .iter()
-            .filter(|key| !self.thumbnails.contains_key(*key))
-            .cloned()
-            .collect();
-
-        let removed: Vec<_> = self
-            .thumbnails
-            .keys()
-            .filter(|key| !new_visible.contains(*key))
-            .cloned()
-            .collect();
-        let client = self.client.clone().unwrap();
-        let size = self.thumbnail_size;
-        for media in added.into_iter() {
-            let client = client.clone();
-            let task_media = media.clone();
-            let task = cx.spawn(async move |this, cx| {
-                let thumb = client.request(task_media.clone(), size).await;
-                log_if_err!(
-                    this.update(cx, |this, cx| {
-                        let Some(slot) = this.thumbnails.get_mut(&task_media) else {
-                            return;
-                        };
-                        if !matches!(*slot, ThumbnailState::Loading { size: current, .. } if current == size)
-                        {
-                            // Avoid cover other state
-                            return;
-                        }
-                        *slot = match thumb {
-                            Some(thumb) => {
-                                ThumbnailState::Loaded(Arc::new(RenderImage::new(vec![
-                                    image::Frame::new(thumb.frame.to_image()),
-                                ])))
-                            }
-                            None => ThumbnailState::Failed,
-                        };
-                        cx.notify();
-                    })
-                    .context("Failed to store fetched thumbnail into Library")
-                );
-            });
-            self.thumbnails.insert(
-                media,
-                ThumbnailState::Loading {
-                    size,
-                    _task: Rc::new(task),
-                },
-            );
-        }
-        for media in removed.into_iter() {
-            if let Some(old) = self.thumbnails.remove(&media) {
-                match old {
-                    ThumbnailState::Loaded(old) => {
-                        log_if_err!(
-                            window
-                                .drop_image(old)
-                                .context("Failed to drop old thumbnail texture in Library")
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    fn change_sort_by(&mut self, new: MediaSortBy) {
-        self.media_list.change_sort_by(new);
-    }
-
-    fn _change_thumbnail_size(
-        &mut self,
-        new: ThumbnailSize,
-        cx: &mut Context<Self>,
-        window: &mut Window,
-    ) {
-        if self.thumbnail_size == new {
-            return;
-        }
-
-        self.thumbnail_size = new;
-        for (_, state) in self.thumbnails.drain() {
-            // TODO: Avoid show loading item when fetching new thumbs
-            if let ThumbnailState::Loaded(image) = state {
-                log_if_err!(
-                    window
-                        .drop_image(image)
-                        .context("Failed to drop old thumbnail texture in Library")
-                );
-            }
-        }
-        cx.notify();
-    }
-
     fn select_media(&mut self, new: Arc<Media>, cx: &mut Context<Self>) {
         if let Some(editor) = &self.editor {
             let old = editor.read(cx).get_selected_media();
@@ -394,13 +256,7 @@ impl Library {
 }
 
 impl Render for Library {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let medias_len = self.media_list.list.len();
-        let selected_media = self
-            .editor
-            .as_ref()
-            .map(|editor| editor.read(cx).get_selected_media());
-        let this = cx.weak_entity();
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .v_flex()
             .size_full()
@@ -409,195 +265,66 @@ impl Render for Library {
                     .child(Text::new("Library").title())
                     .child(self.sort_popup.clone()),
             )
-            .child(
-                ResizeSensitive::new()
-                    .size_full()
-                    .on_resize({
-                        let this = this.clone();
-                        move |bounds, _window, app| {
-                            let width = bounds.size.width;
-                            log_if_err!(
-                                this.update(app, |library, cx| {
-                                    if library.width != width {
-                                        library.width = width;
-                                        cx.notify();
-                                    }
-                                })
-                                .context("Failed to update Library panel width")
-                            );
-                        }
-                    })
-                    .child(media_list(
-                        medias_len,
-                        selected_media,
-                        this,
-                        self.list_scroll_handle.clone(),
-                        self.width,
-                        self.prefetch_ratio,
-                    )),
-            )
+            .child(self.pool.clone())
     }
 }
 
-fn media_list(
-    medias_len: usize,
-    selected_media: Option<Arc<Media>>,
+fn render_library_card(
+    card: MediaCard,
+    entry: &LibraryItem,
     this: WeakEntity<Library>,
-    scroll_handle: UniformListScrollHandle,
-    width: Pixels,
-    prefetch_ratio: f32,
-) -> AnyElement {
-    const MEDIA_CARD_SIZE: Size<Pixels> = Size {
-        width: px(176.),
-        height: px(160.),
-    };
-    const MEDIA_GRID_GAP: Pixels = px(4.);
-
-    ScrollArea::new(scroll_handle.clone())
-        .id("library-scrollbar")
-        .size_full()
-        .keep_view_center(move |width, _window, _cx| {
-            CardGrid::cal_content_height(
-                MEDIA_CARD_SIZE,
-                MEDIA_GRID_GAP,
-                MEDIA_GRID_GAP,
-                width,
-                medias_len,
+    app: &mut App,
+) -> MediaCard {
+    let theme = get_theme(app);
+    match entry {
+        LibraryItem::Media { media, edits } => {
+            let mut card = card;
+            if edits.saved {
+                card = card.overlay(
+                    div()
+                        .id("grading-edits-saved")
+                        .absolute()
+                        .top(px(3.))
+                        .left(px(3.))
+                        .p_1()
+                        .rounded(theme.radii.medium)
+                        .shadow_lg()
+                        .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
+                        .child(img(TextureAsset::ColorWheelRing.texture()).size(px(14.)))
+                        .tooltip_text("Has saved edits"),
+                );
+            }
+            let media = media.clone();
+            card.on_click(move |_event, _window, app| {
+                let media = media.clone();
+                log_if_err!(
+                    this.update(app, |library, cx| {
+                        library.select_media(media, cx);
+                    })
+                    .context("Failed to select media in Library")
+                );
+            })
+        }
+        LibraryItem::Missing { path, .. } => {
+            let path = path.clone();
+            card.thumbnail_placeholder(
+                Icon::new(AppIcon::ImageExclamationPoint)
+                    .text_color(theme.colors.text.secondary)
+                    .size(px(32.)),
             )
-        })
-        .child(
-            CardGrid::new("library-grid")
-                .width(width)
-                .card_size(MEDIA_CARD_SIZE)
-                .min_horizontal_gap(MEDIA_GRID_GAP)
-                .vertical_gap(MEDIA_GRID_GAP)
-                .item_count(medias_len)
-                .track_scroll(&scroll_handle)
-                .on_visible_range({
-                    let this = this.clone();
-                    move |range, window, app| {
-                        let prefetch = this
-                            .read_with(app, |library, _| {
-                                let total = library.media_list.list.len();
-                                let start = range.start.min(total);
-                                let end = range.end.min(total);
-                                let margin =
-                                    ((end - start) as f32 * prefetch_ratio * 0.5).round() as usize;
-                                (start.saturating_sub(margin)..(end + margin).min(total))
-                                    .filter_map(|i| library.media_list.list.get(i))
-                                    .filter_map(|entry| entry.media().cloned())
-                                    .collect::<HashSet<_>>()
-                            })
-                            .unwrap();
-                        let this = this.clone();
-                        window.defer(app, move |window, app| {
-                            log_if_err!(
-                                this.update(app, |library, cx| {
-                                    library.fetch_thumbs(prefetch, cx, window);
-                                })
-                                .context("Failed to fetch thumbnails for Library")
-                            );
-                        });
-                    }
-                })
-                .render_item(move |index, _window, app| {
-                    let Some((entry, thumb, is_selected)) = this
-                        .read_with(app, |library, _| {
-                            let entry = library.media_list.list.get(index)?.clone();
-                            let thumb = entry
-                                .media()
-                                .and_then(|media| library.thumbnails.get(media).cloned());
-                            // Use path rather than media to avoid select state change when media updated
-                            let is_selected = selected_media
-                                .as_ref()
-                                .is_some_and(|selected| selected.path.as_path() == entry.path());
-                            Some((entry, thumb, is_selected))
-                        })
-                        .ok()
-                        .flatten()
-                    else {
-                        return div().into_any_element();
-                    };
-
-                    let path = entry.path().to_path_buf();
-                    let title = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.display().to_string());
-                    let theme = get_theme(app);
-                    let mut card = MediaCard::new(
-                        SharedString::from(format!("library-{}", path.display())),
-                        MEDIA_CARD_SIZE,
-                        THUMB_RATIO,
-                    )
-                    .subtitle(title.clone())
-                    .tooltip(title)
-                    .selected(is_selected)
-                    .when(entry.edits().dirty, |card| card.dotted());
-
-                    match entry {
-                        LibraryItem::Media { media, edits } => {
-                            card = match thumb {
-                                Some(ThumbnailState::Loaded(image)) => card.thumbnail(Some(image)),
-                                Some(ThumbnailState::Failed) => card,
-                                Some(ThumbnailState::Loading { .. }) | None => {
-                                    card.thumbnail_placeholder(Loading::new().size(px(32.)))
-                                }
-                            };
-                            if edits.saved {
-                                card = card.overlay(
-                                    div()
-                                        .id("grading-edits-saved")
-                                        .absolute()
-                                        .top(px(3.))
-                                        .left(px(3.))
-                                        .p_1()
-                                        .rounded(theme.radii.medium)
-                                        .shadow_lg()
-                                        .hover(|style| {
-                                            style.bg(theme.colors.interactive.hover.alpha(0.5))
-                                        })
-                                        .child(
-                                            img(TextureAsset::ColorWheelRing.texture())
-                                                .size(px(14.)),
-                                        )
-                                        .tooltip_text("Has saved edits"),
-                                );
-                            }
-                            let this = this.clone();
-                            card.on_click(move |_event, _window, app| {
-                                let media = media.clone();
-                                log_if_err!(
-                                    this.update(app, |library, cx| {
-                                        library.select_media(media, cx);
-                                    })
-                                    .context("Failed to select media in Library")
-                                );
-                            })
-                            .into_any_element()
-                        }
-                        LibraryItem::Missing { path, .. } => card
-                            .thumbnail_placeholder(
-                                Icon::new(AppIcon::ImageExclamationPoint)
-                                    .text_color(theme.colors.text.secondary)
-                                    .size(px(32.)),
-                            )
-                            .on_click(move |_event, window, app| {
-                                let description = format!(
-                                    "{} is missing from the project folder. \n\
-                                     Its edits are kept and will be restored if \
-                                     the file comes back.",
-                                    path.display()
-                                );
-                                window.show_dialog(app, move || {
-                                    Alert::new()
-                                        .title("Media missing")
-                                        .description(description.clone())
-                                });
-                            })
-                            .into_any_element(),
-                    }
-                }),
-        )
-        .into_any_element()
+            .on_click(move |_event, window, app| {
+                let description = format!(
+                    "{} is missing from the project folder. \n\
+                     Its edits are kept and will be restored if \
+                     the file comes back.",
+                    path.display()
+                );
+                window.show_dialog(app, move || {
+                    Alert::new()
+                        .title("Media missing")
+                        .description(description.clone())
+                });
+            })
+        }
+    }
 }

@@ -62,7 +62,7 @@ impl DialogQueue {
         Self {
             dialogs: VecDeque::new(),
             layer: cx.new(|_cx| {
-                Overlay::new(move |cx| {
+                Overlay::new(move |_window, cx| {
                     log_if_err!(
                         weak_this
                             .update(cx, |this, cx| {
