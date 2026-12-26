@@ -12,7 +12,7 @@ use crate::get_theme;
 
 pub trait Overlayable: 'static + Sized {
     fn id(&self) -> ElementId;
-    fn render_window(&self, cx: &mut App) -> AnyElement;
+    fn render_window(&self, window: &mut Window, cx: &mut App) -> AnyElement;
     /// This will be called when user click outside background.
     /// You can decide whether you want to respond this click.
     /// If you prefer do noting, return false;
@@ -95,7 +95,7 @@ impl<T: Overlayable> Render for Overlay<T> {
         let id = content.id();
         let theme = get_theme(cx);
         let panel = div()
-            .child(content.render_window(cx))
+            .child(content.render_window(window, cx))
             .rounded(theme.radii.panel)
             .overflow_hidden()
             .shadow_lg()

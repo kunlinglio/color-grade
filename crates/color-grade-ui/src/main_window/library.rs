@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -90,7 +91,10 @@ impl MediaList {
 
 #[derive(Clone)]
 enum ThumbnailState {
-    Loading(ThumbnailSize),
+    Loading {
+        size: ThumbnailSize,
+        _task: Rc<Task<()>>,
+    },
     Loaded(Arc<RenderImage>),
     Failed,
 }
@@ -294,17 +298,17 @@ impl Library {
         let client = self.client.clone().unwrap();
         let size = self.thumbnail_size;
         for media in added.into_iter() {
-            self.thumbnails
-                .insert(media.clone(), ThumbnailState::Loading(size));
             let client = client.clone();
-            cx.spawn(async move |this, cx| {
-                let thumb = client.request(media.clone(), size).await;
+            let task_media = media.clone();
+            let task = cx.spawn(async move |this, cx| {
+                let thumb = client.request(task_media.clone(), size).await;
                 log_if_err!(
                     this.update(cx, |this, cx| {
-                        let Some(slot) = this.thumbnails.get_mut(&media) else {
+                        let Some(slot) = this.thumbnails.get_mut(&task_media) else {
                             return;
                         };
-                        if !matches!(*slot, ThumbnailState::Loading(current) if current == size) {
+                        if !matches!(*slot, ThumbnailState::Loading { size: current, .. } if current == size)
+                        {
                             // Avoid cover other state
                             return;
                         }
@@ -320,8 +324,14 @@ impl Library {
                     })
                     .context("Failed to store fetched thumbnail into Library")
                 );
-            })
-            .detach();
+            });
+            self.thumbnails.insert(
+                media,
+                ThumbnailState::Loading {
+                    size,
+                    _task: Rc::new(task),
+                },
+            );
         }
         for media in removed.into_iter() {
             if let Some(old) = self.thumbnails.remove(&media) {
@@ -530,7 +540,7 @@ fn media_list(
                             card = match thumb {
                                 Some(ThumbnailState::Loaded(image)) => card.thumbnail(Some(image)),
                                 Some(ThumbnailState::Failed) => card,
-                                Some(ThumbnailState::Loading(_)) | None => {
+                                Some(ThumbnailState::Loading { .. }) | None => {
                                     card.thumbnail_placeholder(Loading::new().size(px(32.)))
                                 }
                             };

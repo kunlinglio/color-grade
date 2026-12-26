@@ -15,7 +15,7 @@ use uuid::Uuid;
 use color_grade_executor::ThreadPool;
 
 use crate::diagnostics::TraceEvent;
-use crate::media::MediaSubscription;
+use crate::media::{LibraryItem, MediaSubscription};
 use crate::media::{Media, MediaManager};
 use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::project::session::SessionClient;
@@ -345,6 +345,10 @@ impl ProjectRuntime {
                 self.publish_edit_state();
                 let _ = tx.send(results);
             }
+            Command::ListMedias { tx } => {
+                let items = self.media_manager.list_media();
+                let _ = tx.send(items);
+            }
             Command::Export {
                 medias,
                 backend,
@@ -505,6 +509,15 @@ impl ProjectRuntimeHandler {
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?)
     }
 
+    pub async fn list_media(&self) -> anyhow::Result<Vec<LibraryItem>> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd_sender
+            .unbounded_send(Command::ListMedias { tx })
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
+        rx.await
+            .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))
+    }
+
     pub async fn export(
         &self,
         medias: Vec<(Arc<Media>, SessionSnapshot)>,
@@ -543,6 +556,9 @@ enum Command {
         >,
         trace: TraceEvent,
         progress: Arc<OpenProgress>,
+    },
+    ListMedias {
+        tx: oneshot::Sender<Vec<LibraryItem>>,
     },
     Export {
         medias: Vec<(Arc<Media>, SessionSnapshot)>,

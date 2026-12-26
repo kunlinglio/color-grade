@@ -282,6 +282,12 @@ impl MediaManager {
     }
 
     fn sync_to_ui(&self) {
+        let items = self.list_media();
+        let event = Event::Sync(items);
+        let _ = self.ui_tx.unbounded_send(event.clone());
+    }
+
+    pub fn list_media(&self) -> Vec<LibraryItem> {
         let mut items: Vec<LibraryItem> = self
             .media
             .values()
@@ -304,8 +310,7 @@ impl MediaManager {
                 edits: self.get_edit_status(path),
             });
         }
-        let event = Event::Sync(items);
-        let _ = self.ui_tx.unbounded_send(event.clone());
+        items
     }
 }
 

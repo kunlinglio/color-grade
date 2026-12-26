@@ -9,6 +9,7 @@ mod scopes;
 use color_grade_core::diagnostics::format_error;
 use export::Export;
 use std::sync::Arc;
+use uuid::Uuid;
 
 use anyhow::Context as _;
 use gpui::prelude::FluentBuilder as _;
@@ -79,6 +80,7 @@ impl MainWindow {
     fn new(
         cx: &mut Context<Self>,
         title: String,
+        project_uuid: Uuid,
         runtime: ProjectRuntimeHandler,
         project_path: ProjectRoot,
         media_sub: MediaSubscription,
@@ -99,14 +101,15 @@ impl MainWindow {
 
         let progress_bar = cx.new(|_cx| ProgressBar::new());
         let monitor = cx.new(|cx| monitor::Monitor::new_empty(cx));
-        let library =
-            cx.new(|cx| library::Library::new(media_sub, thumb_client, weak_this, settings, cx));
+        let library = cx.new(|cx| {
+            library::Library::new(media_sub, thumb_client.clone(), weak_this, settings, cx)
+        });
         let nodes = cx.new(|cx| nodes::Nodes::new_empty(cx));
         let inspector = cx.new(|_cx| inspector::Inspector::new_empty());
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
         let export = cx.new({
             let progress_bar = progress_bar.downgrade();
-            |_cx| Export::new(progress_bar, runtime.clone())
+            |cx| Export::new(project_uuid, progress_bar, runtime.clone(), thumb_client, cx)
         });
 
         MainWindow {
@@ -141,6 +144,7 @@ impl MainWindow {
         app: &mut App,
         runtime: ProjectRuntimeHandler,
         project_path: ProjectRoot,
+        project_uuid: Uuid,
         title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
@@ -164,8 +168,18 @@ impl MainWindow {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        let open_task = open_window(app, options, |_window, app| {
-            app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
+        let open_task = open_window(app, options, move |_window, app| {
+            app.new(|cx| {
+                MainWindow::new(
+                    cx,
+                    title,
+                    project_uuid,
+                    runtime,
+                    project_path,
+                    media_sub,
+                    thumb_client,
+                )
+            })
         });
         open_task
     }
@@ -339,6 +353,7 @@ impl Render for MainWindow {
             .size_full()
             .bg(theme.colors.background.canvas)
             .key_context("MainWindow")
+            // Title bar
             .child(title_bar)
             // Body
             .child(
@@ -401,6 +416,7 @@ impl Render for MainWindow {
                         ),
                 ),
             )
+            .child(self.export.read(cx).layer())
     }
 }
 

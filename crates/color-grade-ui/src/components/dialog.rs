@@ -30,7 +30,7 @@ impl Overlayable for DialogWindow {
         false
     }
 
-    fn render_window(&self, cx: &mut App) -> AnyElement {
+    fn render_window(&self, _window: &mut Window, cx: &mut App) -> AnyElement {
         self.render_content(cx)
             .w(DIALOG_SIZE.width)
             .h(DIALOG_SIZE.height)

@@ -10,9 +10,8 @@ use gpui_base::StyledExt as _;
 
 use crate::assets::AppIcon;
 use crate::components::{
-    Button, CardGrid, ContextMenuWindowExt as _, DialogWindowExt as _, Icon,
-    MediaCard, Menu, MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _,
-    open_window,
+    Button, CardGrid, ContextMenuWindowExt as _, DialogWindowExt as _, Icon, MediaCard, Menu,
+    MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _, open_window,
 };
 use crate::{Theme, get_theme};
 
@@ -238,9 +237,18 @@ async fn open_project_and_replace(
     cx: &mut AsyncApp,
 ) {
     match manager.open_project(project_path.clone()).await {
-        Ok((path, title, handler, media_sub, thumb_client)) => {
-            let open_task = cx
-                .update(|app| MainWindow::open(app, handler, path, title, media_sub, thumb_client));
+        Ok((path, title, project_uuid, handler, media_sub, thumb_client)) => {
+            let open_task = cx.update(|app| {
+                MainWindow::open(
+                    app,
+                    handler,
+                    path,
+                    project_uuid,
+                    title,
+                    media_sub,
+                    thumb_client,
+                )
+            });
             match open_task.await {
                 Ok(_) => {
                     // close the project manager after the main window exists

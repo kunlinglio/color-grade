@@ -151,7 +151,7 @@ impl ProjectManager {
                 let result = self.open_project(path);
                 // The caller may have gone away while the project was
                 // opening; close it instead of leaking the runtime.
-                if let Err(Ok((path, _, _, _, _))) = reply.send(result) {
+                if let Err(Ok((path, _, _, _, _, _))) = reply.send(result) {
                     self.close_project(&path);
                 }
             }
@@ -178,6 +178,7 @@ impl ProjectManager {
     ) -> anyhow::Result<(
         ProjectRoot,
         String,
+        Uuid,
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
@@ -202,7 +203,14 @@ impl ProjectManager {
         // the name will sync to project manager db later, so we do not need to write back here
         self.opened
             .insert(root.to_string_lossy().into_owned(), thread);
-        Ok((root, summary.name, handler, media_sub, thumb_client))
+        Ok((
+            root,
+            summary.name,
+            summary.uuid,
+            handler,
+            media_sub,
+            thumb_client,
+        ))
     }
 
     fn close_project(&mut self, path: &Path) {
@@ -318,6 +326,7 @@ impl ProjectManagerHandler {
     ) -> anyhow::Result<(
         ProjectRoot,
         String,
+        Uuid,
         ProjectRuntimeHandler,
         MediaSubscription,
         ThumbnailManagerClient,
@@ -389,6 +398,7 @@ enum Command {
             anyhow::Result<(
                 ProjectRoot,
                 String,
+                Uuid,
                 ProjectRuntimeHandler,
                 MediaSubscription,
                 ThumbnailManagerClient,
