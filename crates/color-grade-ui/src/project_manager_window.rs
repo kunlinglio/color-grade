@@ -10,7 +10,7 @@ use gpui_base::StyledExt as _;
 
 use crate::assets::AppIcon;
 use crate::components::{
-    Button, CardGrid, ContextMenuLayer, ContextMenuWindowExt as _, DialogWindowExt as _, Icon,
+    Button, CardGrid, ContextMenuWindowExt as _, DialogWindowExt as _, Icon,
     MediaCard, Menu, MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _,
     open_window,
 };
@@ -445,7 +445,6 @@ impl Render for ProjectManagerWindow {
                             })),
                     ),
             )
-            .child(ContextMenuLayer::new())
     }
 }
 
@@ -534,10 +533,10 @@ fn render_card(
                     let position = click.up.position;
                     let this = this.clone();
                     let manager = manager.clone();
-                    window.open_context_menu(app, position, move |handle, _window, _cx| {
+                    window.open_context_menu(app, position, move |close, _window, _cx| {
                         let this = this.clone();
                         let manager = manager.clone();
-                        let handle = handle.clone();
+                        let close = close.clone();
                         Menu::new("project-context-menu")
                             .width(px(100.))
                             .child(
@@ -547,7 +546,7 @@ fn render_card(
                                 )
                                 .center()
                                 .on_click(move |_event, window, app| {
-                                    handle.close(app);
+                                    close(window, app);
                                     let this = this.clone();
                                     let manager = manager.clone();
                                     let handle = window.window_handle();

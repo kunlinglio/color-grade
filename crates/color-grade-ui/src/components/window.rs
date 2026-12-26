@@ -4,10 +4,12 @@ use gpui::{
 };
 
 use super::DialogQueue;
+use super::context_menu::ContextMenuForWindow;
 
 pub struct WindowRoot {
     view: AnyView,
     pub(super) dialog_queue: Entity<DialogQueue>,
+    pub(super) context_menu: Entity<ContextMenuForWindow>,
 }
 
 impl WindowRoot {
@@ -15,6 +17,7 @@ impl WindowRoot {
         Self {
             view: view.into(),
             dialog_queue: cx.new(|cx| DialogQueue::new(cx)),
+            context_menu: cx.new(|_| ContextMenuForWindow::default()),
         }
     }
 }
@@ -30,6 +33,7 @@ impl Render for WindowRoot {
             .size_full()
             .child(self.view.clone())
             .child(self.dialog_queue.read(cx).layer())
+            .child(self.context_menu.clone())
     }
 }
 
