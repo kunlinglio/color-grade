@@ -3,7 +3,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, SharedString, Size, StatefulInteractiveElement, Styled,
-    Task, WeakEntity, Window, div, px,
+    Task, WeakEntity, Window, div, img, px,
 };
 use uuid::Uuid;
 
@@ -11,8 +11,10 @@ use color_grade_core::media::LibraryItem;
 use color_grade_core::project::ProjectRuntimeHandler;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
+use crate::assets::TextureAsset;
 use crate::components::{
-    Button, CheckBox, Loading, MediaCard, Overlay, Overlayable, ProgressBar, Text, Warn,
+    Button, CheckBox, Loading, MediaCard, Overlay, Overlayable, ProgressBar, Text, TooltipExt as _,
+    Warn,
 };
 use crate::get_theme;
 
@@ -245,12 +247,29 @@ fn render_export_card(
     item: &LibraryItem,
     is_selected: bool,
     pool: WeakEntity<MediaPool>,
-    _app: &mut App,
+    app: &mut App,
 ) -> MediaCard {
-    let LibraryItem::Media { media, .. } = item else {
+    let LibraryItem::Media { media, edits } = item else {
         return card;
     };
     let path = media.path.as_path().to_path_buf();
+    let mut card = card;
+    if edits.saved {
+        let theme = get_theme(app);
+        card = card.overlay(
+            div()
+                .id("export-grading-edits-saved")
+                .absolute()
+                .top(px(3.))
+                .left(px(3.))
+                .p_1()
+                .rounded(theme.radii.medium)
+                .shadow_lg()
+                .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
+                .child(img(TextureAsset::ColorWheelRing.texture()).size(px(14.)))
+                .tooltip_text("Has saved edits"),
+        );
+    }
     let overlay_pool = pool.clone();
     let overlay_path = path.clone();
     let card = card.overlay(
