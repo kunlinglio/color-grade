@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
@@ -25,7 +26,7 @@ pub struct ExportResult {
 pub struct ExportOptions {
     pub backend: settings::Backend,
     pub format: ExportFormat,
-    pub folder: AbsolutePath,
+    pub folder: PathBuf,
 }
 
 pub enum ExportFormat {
@@ -70,8 +71,21 @@ impl ExportTask {
             // TODO: make this trace begin and end in the ui's side
             let mut trace = TraceEvent::new("Export task");
             let mut result = Vec::new();
+            let folder_error = match fs::create_dir_all(&folder) {
+                Ok(()) if folder.is_dir() => None,
+                Ok(()) => Some(format!("{} is not a directory", folder.display())),
+                Err(e) => Some(format!(
+                    "Failed to create export folder {}: {e}",
+                    folder.display()
+                )),
+            };
             let backend = new_backend(thread_pool.clone(), &backend);
             for (media, snapshot) in medias.into_iter() {
+                if let Some(message) = &folder_error {
+                    progress.finish_one();
+                    result.push((media, Err(anyhow::anyhow!("{message}"))));
+                    continue;
+                }
                 let res = Self::render_media(
                     &media,
                     &format,
@@ -108,7 +122,7 @@ impl ExportTask {
         backend: &Arc<dyn RenderBackend>,
         thread_pool: &Arc<ThreadPool>,
         default_color_space: &OutputColorSpace,
-        folder: &AbsolutePath,
+        folder: &Path,
     ) -> anyhow::Result<(AbsolutePath, TraceEvent)> {
         let mut trace = TraceEvent::new("Export media");
         // Step 1: decode

@@ -1,5 +1,6 @@
+use std::path::PathBuf;
+
 use anyhow::Context as _;
-use color_grade_core::path::AbsolutePath;
 use color_grade_core::settings::{self};
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -78,7 +79,7 @@ impl ExportWindow {
     pub(super) fn new(
         project_runtime: ProjectRuntimeHandler,
         thumb_client: ThumbnailManagerClient,
-        default_export_path: AbsolutePath,
+        default_export_path: PathBuf,
         current_backend: settings::Backend,
         cx: &mut Context<Self>,
     ) -> Self {

@@ -1,21 +1,20 @@
 mod window;
 pub use window::ExportWindowOverlay;
 
+use std::path::PathBuf;
+
 use anyhow::Context as _;
 use gpui::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, div,
 };
 
-use color_grade_core::diagnostics::format_error;
-use color_grade_core::path::{AbsolutePath, ProjectRoot};
+use color_grade_core::path::ProjectRoot;
 use color_grade_core::project::ProjectRuntimeHandler;
 use color_grade_core::settings::{self, ProjectSettingsContext};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 use window::ExportWindow;
 
-use crate::components::{
-    Alert, Button, DialogWindowExt, Loading, Overlay, ProgressBar, Text, Warn,
-};
+use crate::components::{Button, Loading, Overlay, ProgressBar, Text, Warn};
 
 pub(super) struct Export {
     project_root: ProjectRoot,
@@ -79,7 +78,7 @@ impl Export {
         self.overlay_layer.clone()
     }
 
-    fn open_export_window(&mut self, cx: &mut Context<Self>, default_export_path: AbsolutePath) {
+    fn open_export_window(&mut self, cx: &mut Context<Self>, default_export_path: PathBuf) {
         if !matches!(self.state, ExportState::Stale) {
             warn!(concat!(
                 "Export is not in stale state, ",
@@ -140,21 +139,8 @@ impl Render for Export {
                     .child(Text::new("Export"))
                     .on_click({
                         let root = self.project_root.clone();
-                        move |_event, window, cx| {
-                            let default_export_path =
-                                match AbsolutePath::canonicalize(root.join("output")) {
-                                    Ok(default_export_path) => default_export_path,
-                                    Err(e) => {
-                                        let e = anyhow::anyhow!(e)
-                                            .context("Failed to get default export folder");
-                                        window.show_dialog(cx, || {
-                                            Alert::new()
-                                                .title("Failed to open export window")
-                                                .description(format_error(&e))
-                                        });
-                                        return;
-                                    }
-                                };
+                        move |_event, _window, cx| {
+                            let default_export_path = root.join("output");
                             log_if_err!(
                                 weak_this
                                     .update(cx, |this, cx| {
