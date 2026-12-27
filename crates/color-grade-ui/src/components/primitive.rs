@@ -76,7 +76,8 @@ impl RenderOnce for Text {
                     .font_medium(),
                 Some(TextPreset::Hint) => div
                     .text_color(theme.colors.text.hint)
-                    .text_size(theme.typography.hint),
+                    .text_size(theme.typography.hint)
+                    .line_height(relative(1.0)),
             })
             .refine_style(&self.style)
     }
