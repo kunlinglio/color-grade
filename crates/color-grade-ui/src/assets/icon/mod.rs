@@ -48,6 +48,7 @@ define_icons! {
         ChevronsUpDown => "chevrons-up-down",
         CircleDot => "circle-dot",
         CircleDotDashed => "circle-dot-dashed",
+        CircleX => "circle-x",
         FolderOpen => "folder-open",
         Gauge => "gauge",
         ImageExclamationPoint => "image-exclamation-point",

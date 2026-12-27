@@ -1,8 +1,7 @@
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use anyhow::Context as _;
-use color_grade_core::settings::{self};
+use color_grade_core::diagnostics::format_error;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
@@ -13,17 +12,22 @@ use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
 use color_grade_core::media::LibraryItem;
-use color_grade_core::project::{ExportFormat, ExportOptions, PNGPrecision, ProjectRuntimeHandler};
+use color_grade_core::project::{
+    ExportFormat, ExportOptions, ExportProgress, PNGPrecision, ProjectRuntimeHandler,
+};
+use color_grade_core::settings;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::TextureAsset;
 use crate::components::{
-    Button, CheckBox, HorizontalSelect, Loading, MediaCard, Overlayable, PopupButton, SelectOption,
-    SliderRange, SliderWithField, Text, TooltipExt as _,
+    Alert, Button, CheckBox, DialogWindowExt, HorizontalSelect, Loading, MediaCard, Overlayable,
+    PopupButton, ProgressBar, SelectOption, SliderRange, SliderWithField, Text, TooltipExt as _,
 };
 use crate::get_theme;
 
 use crate::main_window::media_pool::{MediaPool, MediaPoolConfig};
+
+use super::Export;
 
 #[derive(EnumIter, PartialEq, Clone, Copy)]
 enum ExportBackend {
@@ -134,6 +138,8 @@ pub(super) struct ExportWindow {
     state: ItemLoadState,
     media_pool: Entity<MediaPool>,
     options: ExportOptions,
+    project_runtime: ProjectRuntimeHandler,
+    progress_bar: WeakEntity<ProgressBar>,
 
     backend_popup: Entity<PopupButton<ExportBackend>>,
     format_popup: Entity<PopupButton<ExportFormatOption>>,
@@ -144,7 +150,7 @@ pub(super) struct ExportWindow {
     jpeg_quality: u8,
     png_precision: PngPrecisionOption,
     jpeg_quality_slider: Entity<SliderWithField>,
-    close: Rc<dyn Fn(&mut Window, &mut App)>,
+    father: WeakEntity<Export>,
 }
 
 enum ItemLoadState {
@@ -155,10 +161,11 @@ enum ItemLoadState {
 impl ExportWindow {
     pub(super) fn new(
         project_runtime: ProjectRuntimeHandler,
+        progress_bar: WeakEntity<ProgressBar>,
         thumb_client: ThumbnailManagerClient,
         default_export_path: PathBuf,
         current_backend: settings::Backend,
-        close: Rc<dyn Fn(&mut Window, &mut App)>,
+        father: WeakEntity<Export>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -288,9 +295,9 @@ impl ExportWindow {
         let task = cx.spawn(async move |this, cx| {
             let items = runtime.list_media().await.unwrap_or_default();
             log_if_err!(
-                this.update_in(cx, |this, window, cx| {
+                this.update(cx, |this, cx| {
                     this.media_pool
-                        .update(cx, |pool, cx| pool.set_items(items, window, cx));
+                        .update(cx, |pool, cx| pool.set_items(items, cx));
                     this.state = ItemLoadState::Loaded;
                     cx.notify();
                 })
@@ -299,6 +306,8 @@ impl ExportWindow {
         });
         Self {
             state: ItemLoadState::Loading { _task: task },
+            project_runtime,
+            progress_bar,
             media_pool,
             options,
             backend_popup,
@@ -307,7 +316,7 @@ impl ExportWindow {
             jpeg_quality,
             png_precision,
             jpeg_quality_slider,
-            close,
+            father,
         }
     }
 
@@ -322,9 +331,50 @@ impl ExportWindow {
         };
     }
 
-    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.media_pool
-            .update(cx, |pool, cx| pool.clear(window, cx))
+    fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected =
+            self.media_pool
+                .read(cx)
+                .get_selected_media(|library_item| match library_item {
+                    LibraryItem::Media { media, .. } => Some(media.clone()),
+                    LibraryItem::Missing { .. } => None,
+                });
+        let total = selected.len();
+        if total == 0 {
+            window.show_dialog(cx, || {
+                Alert::new()
+                    .title("Failed create export task")
+                    .description("0 media has been selected")
+            });
+            return;
+        }
+        let progress = match self.progress_bar.update(cx, |progress_bas, cx| {
+            let progress = ExportProgress::new(total);
+            progress_bas.track(progress, cx)
+        }) {
+            Ok(progress) => progress,
+            Err(e) => {
+                window.show_dialog(cx, || {
+                    Alert::new()
+                        .title("Failed create export task")
+                        .description(format_error(&e))
+                });
+                return;
+            }
+        };
+        let task = cx.spawn({
+            let project_runtime = self.project_runtime.clone();
+            let options = self.options.clone();
+            async move |_this, _app| project_runtime.export(selected, options, progress).await
+        });
+        log_if_err!(
+            self.father
+                .update(cx, |this, cx| {
+                    this.submit_task(cx, task);
+                    cx.notify();
+                })
+                .context("failed to submit task to export")
+        );
     }
 }
 
@@ -456,8 +506,17 @@ impl Render for ExportWindow {
                                     .px_3()
                                     .child(Text::new("Cancel"))
                                     .on_click({
-                                        let close = self.close.clone();
-                                        move |_event, window, app| close(window, app)
+                                        let father = self.father.clone();
+                                        move |_event, _window, app| {
+                                            log_if_err!(
+                                                father
+                                                    .update(app, |this, cx| {
+                                                        this.close_window(cx);
+                                                        cx.notify();
+                                                    })
+                                                    .context("failed to close export window")
+                                            );
+                                        }
                                     }),
                             )
                             .child(
@@ -465,7 +524,28 @@ impl Render for ExportWindow {
                                     .primary()
                                     .px_3()
                                     .child(Text::new("Export"))
-                                    .on_click(|_event, _window, _app| {}),
+                                    .on_click({
+                                        let weak_this = weak_this.clone();
+                                        let father = self.father.clone();
+                                        move |_event, window, cx| {
+                                            log_if_err!(
+                                                weak_this
+                                                    .update(cx, |this, cx| {
+                                                        this.export(window, cx);
+                                                        cx.notify();
+                                                    })
+                                                    .context("failed to create export task")
+                                            );
+                                            log_if_err!(
+                                                father
+                                                    .update(cx, |this, cx| {
+                                                        this.close_window(cx);
+                                                        cx.notify();
+                                                    })
+                                                    .context("failed to close export window")
+                                            );
+                                        }
+                                    }),
                             ),
                     ),
             )

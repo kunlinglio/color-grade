@@ -102,22 +102,17 @@ impl ProjectManagerWindow {
                 match result {
                     Ok(entry) => {
                         log_if_err!(
-                            this.update_in(cx, |this, window, cx| {
+                            this.update(cx, |this, cx| {
                                 let ProjectManagerWindowState::Loading { items } = &mut this.state
                                 else {
                                     panic!("project manager window is not in correct state")
                                 };
                                 let new_item = ProjectItem::new(entry);
-                                if let Some(slot) = items
-                                    .iter_mut()
-                                    .find(|item| item.entry.uuid == new_item.entry.uuid)
+                                let uuid = new_item.entry.uuid;
+                                if let Some(slot) =
+                                    items.iter_mut().find(|item| item.entry.uuid == uuid)
                                 {
-                                    let old_item = std::mem::replace(slot, new_item);
-                                    if let Some(old_cover) = old_item.cover {
-                                        log_if_err!(window.drop_image(old_cover).context(
-                                            "failed to drop old cover thumbnail in ProjectManagerWindow"
-                                        ));
-                                    }
+                                    *slot = new_item;
                                 } else {
                                     items.push(new_item);
                                 }
@@ -177,25 +172,13 @@ impl ProjectManagerWindow {
         });
     }
 
-    fn remove_project_entry(
-        &mut self,
-        uuid: uuid::Uuid,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn remove_project_entry(&mut self, uuid: uuid::Uuid, cx: &mut Context<Self>) {
         let items = match &mut self.state {
             ProjectManagerWindowState::Loaded { items } => items,
             ProjectManagerWindowState::Loading { items } => items,
         };
         if let Some(index) = items.iter().position(|item| item.entry.uuid == uuid) {
-            let removed = items.remove(index);
-            if let Some(cover) = removed.cover {
-                log_if_err!(
-                    window
-                        .drop_image(cover)
-                        .context("Failed to drop removed project cover in ProjectManagerWindow")
-                );
-            }
+            items.remove(index);
         }
         if self.selected == Some(uuid) {
             self.selected = None;
@@ -237,18 +220,9 @@ async fn open_project_and_replace(
     cx: &mut AsyncApp,
 ) {
     match manager.open_project(project_path.clone()).await {
-        Ok((path, title, project_uuid, handler, media_sub, thumb_client)) => {
-            let open_task = cx.update(|app| {
-                MainWindow::open(
-                    app,
-                    handler,
-                    path,
-                    project_uuid,
-                    title,
-                    media_sub,
-                    thumb_client,
-                )
-            });
+        Ok((path, title, handler, media_sub, thumb_client)) => {
+            let open_task = cx
+                .update(|app| MainWindow::open(app, handler, path, title, media_sub, thumb_client));
             match open_task.await {
                 Ok(_) => {
                     // close the project manager after the main window exists
@@ -561,14 +535,9 @@ fn render_card(
                                     app.spawn(async move |cx| {
                                         match manager.remove_project(uuid).await {
                                             Ok(()) => {
-                                                if let Err(e) = this.update_in(
-                                                    cx,
-                                                    |this, window, cx| {
-                                                        this.remove_project_entry(
-                                                            uuid, window, cx,
-                                                        );
-                                                    },
-                                                ) {
+                                                if let Err(e) = this.update(cx, |this, cx| {
+                                                    this.remove_project_entry(uuid, cx);
+                                                }) {
                                                     error!(
                                                         "Failed to update ProjectManagerWindow after removing project: {e:#}"
                                                     );

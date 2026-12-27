@@ -161,19 +161,8 @@ impl Monitor {
         }
     }
 
-    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let previous = std::mem::replace(&mut self.state, MonitorState::Inactive);
-        if let MonitorState::Active {
-            frame_state: FrameState::Ready { frame, .. },
-            ..
-        } = previous
-        {
-            log_if_err!(
-                window
-                    .drop_image(frame)
-                    .context("Failed to drop frame texture in Monitor")
-            );
-        }
+    pub(super) fn close(&mut self, cx: &mut Context<Self>) {
+        self.state = MonitorState::Inactive;
         cx.notify();
     }
 
@@ -183,7 +172,6 @@ impl Monitor {
         editor: Entity<Editor>,
         backend: Backend,
         cx: &mut Context<Self>,
-        window: &mut Window,
     ) {
         self.backend = backend;
         let _listen_frame_task = cx.spawn(async move |this, cx| {
@@ -195,8 +183,8 @@ impl Monitor {
                     .unwrap_or("unknown")
                     .to_owned();
                 log_if_err!(
-                    this.update_in(cx, |monitor, window, cx| {
-                        monitor.apply_buffer(window, frame, output_transform);
+                    this.update(cx, |monitor, cx| {
+                        monitor.apply_buffer(frame, output_transform);
                         trace.mark("Apply frame to monitor state");
                         monitor.set_render_latency(trace.total());
                         trace.print();
@@ -211,35 +199,16 @@ impl Monitor {
         self.output_space_popup.update(cx, |button, cx| {
             button.set_selected(Some(output_space), cx);
         });
-        let previous = std::mem::replace(
-            &mut self.state,
-            MonitorState::Active {
-                _listen_frame_task,
-                editor,
-                frame_state: FrameState::loading(),
-                latency_history: VecDeque::with_capacity(LATENCY_HISTORY_LEN),
-            },
-        );
-        if let MonitorState::Active {
-            frame_state: FrameState::Ready { frame, .. },
-            ..
-        } = previous
-        {
-            log_if_err!(
-                window
-                    .drop_image(frame)
-                    .context("Failed to drop old frame texture in Monitor")
-            );
+        self.state = MonitorState::Active {
+            _listen_frame_task,
+            editor,
+            frame_state: FrameState::loading(),
+            latency_history: VecDeque::with_capacity(LATENCY_HISTORY_LEN),
         };
         cx.notify();
     }
 
-    fn apply_buffer(
-        &mut self,
-        window: &mut Window,
-        new_frame: Arc<RenderedFrame>,
-        output_transform: String,
-    ) {
+    fn apply_buffer(&mut self, new_frame: Arc<RenderedFrame>, output_transform: String) {
         let size = new_frame.size();
         let new_frame = Arc::new(RenderImage::new(vec![image::Frame::new(
             new_frame.to_image(),
@@ -254,15 +223,7 @@ impl Monitor {
             ..
         } = frame_state
         {
-            let previous = std::mem::replace(frame, new_frame);
-            // `RenderImage::new` assigns a fresh id every frame, and `paint_image`
-            // uploads it to the window's sprite atlas, which never evicts tiles.
-            // Drop the previous image's tile or every rendered frame leaks GPU memory.
-            log_if_err!(
-                window
-                    .drop_image(previous)
-                    .context("Failed to drop old frame texture in Monitor")
-            );
+            *frame = new_frame;
             *frame_size = size;
             *frame_output_transform = output_transform;
         } else {

@@ -63,7 +63,7 @@ impl MediaSortBy {
 }
 
 pub struct Library {
-    pool: Entity<MediaPool>,
+    media_pool: Entity<MediaPool>,
     sort_popup: Entity<PopupButton<MediaSortBy>>,
     sort_by: MediaSortBy,
     father: WeakEntity<MainWindow>,
@@ -89,9 +89,7 @@ impl Library {
                 if need_close_selected {
                     let father = this.update(cx, |library, _cx| library.father.clone()).ok();
                     if let Some(father) = father {
-                        let _ = father.update_in(cx, |main_window, window, cx| {
-                            main_window.close_media(window, cx)
-                        });
+                        let _ = father.update(cx, |main_window, cx| main_window.close_media(cx));
                     }
                 }
             }
@@ -110,11 +108,11 @@ impl Library {
             thumb_ratio: THUMB_RATIO,
             prefetch_ratio,
         };
-        let pool = cx.new(|_cx| MediaPool::new("library-media-pool", config, thumb_client));
+        let media_pool = cx.new(|_cx| MediaPool::new("library-media-pool", config, thumb_client));
         let sort_by = MediaSortBy::Path;
-        Self::apply_sort(&pool, sort_by, cx);
+        Self::apply_sort(&media_pool, sort_by, cx);
         let weak_this = cx.weak_entity();
-        pool.update(cx, |pool, cx| {
+        media_pool.update(cx, |pool, cx| {
             let render_this = weak_this.clone();
             pool.set_render_card(
                 move |card, entry, _selected, app| {
@@ -138,7 +136,7 @@ impl Library {
             button
         });
         Library {
-            pool,
+            media_pool,
             sort_popup,
             sort_by,
             father,
@@ -159,7 +157,7 @@ impl Library {
             return;
         }
         self.sort_by = sort_by;
-        Self::apply_sort(&self.pool, sort_by, cx);
+        Self::apply_sort(&self.media_pool, sort_by, cx);
     }
 
     pub fn open(&mut self, editor: Entity<Editor>, cx: &mut Context<Self>) {
@@ -169,7 +167,7 @@ impl Library {
             .path
             .as_path()
             .to_path_buf();
-        self.pool.update(cx, |pool, cx| {
+        self.media_pool.update(cx, |pool, cx| {
             pool.set_selected(Some(&selected_path), cx);
         });
         self.editor = Some(editor);
@@ -198,8 +196,8 @@ impl Library {
                 .cloned()
         });
 
-        self.pool
-            .update(cx, |pool, cx| pool.set_items(list, window, cx));
+        self.media_pool
+            .update(cx, |pool, cx| pool.set_items(list, cx));
 
         let mut need_close_selected = false;
         if let Some(selected) = old_selected {
@@ -266,7 +264,7 @@ impl Render for Library {
                     .child(Text::new("Library").title())
                     .child(self.sort_popup.clone()),
             )
-            .child(self.pool.clone())
+            .child(self.media_pool.clone())
     }
 }
 

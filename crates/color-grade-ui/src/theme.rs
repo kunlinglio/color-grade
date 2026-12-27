@@ -119,6 +119,7 @@ pub struct InteractiveColors {
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct StatusColors {
+    pub ok: Rgba,
     pub warning: Rgba,
     pub error: Rgba,
 }
@@ -151,6 +152,7 @@ impl ColorTheme {
                 inverse_active: rgb(0xd4d4d4),
             },
             status: StatusColors {
+                ok: rgb(0x22c55e),
                 warning: rgb(0xee9900),
                 error: rgb(0xdc2626),
             },
@@ -185,6 +187,7 @@ impl ColorTheme {
                 selected_hover_and_active: rgb(0xd2d2d2),
             },
             status: StatusColors {
+                ok: rgb(0x22c55e),
                 warning: rgb(0xee9900),
                 error: rgb(0xdc2626),
             },

@@ -10,7 +10,6 @@ mod scopes;
 use color_grade_core::diagnostics::format_error;
 use export::Export;
 use std::sync::Arc;
-use uuid::Uuid;
 
 use anyhow::Context as _;
 use gpui::prelude::FluentBuilder as _;
@@ -81,7 +80,6 @@ impl MainWindow {
     fn new(
         cx: &mut Context<Self>,
         title: String,
-        project_uuid: Uuid,
         runtime: ProjectRuntimeHandler,
         project_path: ProjectRoot,
         media_sub: MediaSubscription,
@@ -154,7 +152,6 @@ impl MainWindow {
         app: &mut App,
         runtime: ProjectRuntimeHandler,
         project_path: ProjectRoot,
-        project_uuid: Uuid,
         title: String,
         media_sub: MediaSubscription,
         thumb_client: ThumbnailManagerClient,
@@ -179,17 +176,7 @@ impl MainWindow {
             ..Default::default()
         };
         let open_task = open_window(app, options, move |_window, app| {
-            app.new(|cx| {
-                MainWindow::new(
-                    cx,
-                    title,
-                    project_uuid,
-                    runtime,
-                    project_path,
-                    media_sub,
-                    thumb_client,
-                )
-            })
+            app.new(|cx| MainWindow::new(cx, title, runtime, project_path, media_sub, thumb_client))
         });
         open_task
     }
@@ -225,7 +212,7 @@ impl MainWindow {
                                 .settings()
                                 .resolve(|settings| &settings.backend);
                             main_window.monitor.update(cx, |monitor, cx| {
-                                monitor.open(monitor_rx, editor.clone(), backend, cx, window);
+                                monitor.open(monitor_rx, editor.clone(), backend, cx);
                             });
                             main_window.scopes.update(cx, |scopes, cx| {
                                 scopes.open(scope_rx, editor.clone(), cx, window);
@@ -248,7 +235,7 @@ impl MainWindow {
                         format_error(&e)
                     );
                     let _ = this.update_in(cx, move |main_window, window, cx| {
-                        main_window.close_media(window, cx);
+                        main_window.close_media(cx);
                         window.show_dialog(cx, move || {
                             Alert::new()
                                 .title("Failed to open media")
@@ -260,11 +247,11 @@ impl MainWindow {
         }));
     }
 
-    pub(super) fn close_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_media(&mut self, cx: &mut Context<Self>) {
         self.editor = None;
         self.inspector.update(cx, |panel, cx| panel.close(cx));
-        self.monitor.update(cx, |panel, cx| panel.close(window, cx));
-        self.scopes.update(cx, |panel, cx| panel.close(window, cx));
+        self.monitor.update(cx, |panel, cx| panel.close(cx));
+        self.scopes.update(cx, |panel, cx| panel.close(cx));
         self.nodes.update(cx, |panel, cx| panel.close(cx));
         self.library.update(cx, |panel, cx| panel.close(cx));
         cx.notify();

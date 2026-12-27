@@ -127,12 +127,7 @@ impl MediaPool {
         cx.notify();
     }
 
-    pub(super) fn set_items(
-        &mut self,
-        items: Vec<LibraryItem>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn set_items(&mut self, items: Vec<LibraryItem>, cx: &mut Context<Self>) {
         self.list.set_items(items);
 
         let present: HashSet<Arc<Media>> = self
@@ -141,21 +136,7 @@ impl MediaPool {
             .iter()
             .filter_map(|entry| entry.media().cloned())
             .collect();
-        let stale: Vec<_> = self
-            .thumbnails
-            .keys()
-            .filter(|media| !present.contains(*media))
-            .cloned()
-            .collect();
-        for media in stale {
-            if let Some(ThumbnailState::Loaded(image)) = self.thumbnails.remove(&media) {
-                log_if_err!(
-                    window
-                        .drop_image(image)
-                        .context("Failed to drop stale thumbnail texture in MediaPool")
-                );
-            }
-        }
+        self.thumbnails.retain(|media, _| present.contains(media));
         cx.notify();
     }
 
@@ -199,6 +180,20 @@ impl MediaPool {
         cx.notify();
     }
 
+    pub(super) fn get_selected_media<T>(
+        &self,
+        filter: impl Fn(&LibraryItem) -> Option<T>,
+    ) -> Vec<T> {
+        self.list
+            .all
+            .iter()
+            .filter_map(|library_item| {
+                self.selected.get(library_item.path())?;
+                filter(library_item)
+            })
+            .collect()
+    }
+
     pub(super) fn toggle_selected(&mut self, path: &Path, cx: &mut Context<Self>) {
         if !self.selected.remove(path) {
             self.selected.insert(path.to_path_buf());
@@ -207,37 +202,13 @@ impl MediaPool {
     }
 
     /// Drops all cached thumbnails and clears the selection.
-    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for (_, state) in self.thumbnails.drain() {
-            if let ThumbnailState::Loaded(image) = state {
-                log_if_err!(
-                    window
-                        .drop_image(image)
-                        .context("Failed to drop thumbnail texture in MediaPool")
-                );
-            }
-        }
-        self.selected.clear();
-        cx.notify();
-    }
 
-    fn fetch_thumbs(
-        &mut self,
-        new_visible: HashSet<Arc<Media>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn fetch_thumbs(&mut self, new_visible: HashSet<Arc<Media>>, cx: &mut Context<Self>) {
         const THUMBNAIL_SIZE: ThumbnailSize = ThumbnailSize::Px256;
 
         let added: Vec<_> = new_visible
             .iter()
             .filter(|key| !self.thumbnails.contains_key(*key))
-            .cloned()
-            .collect();
-        let removed: Vec<_> = self
-            .thumbnails
-            .keys()
-            .filter(|key| !new_visible.contains(*key))
             .cloned()
             .collect();
 
@@ -275,15 +246,8 @@ impl MediaPool {
             );
         }
 
-        for media in removed {
-            if let Some(ThumbnailState::Loaded(old)) = self.thumbnails.remove(&media) {
-                log_if_err!(
-                    window
-                        .drop_image(old)
-                        .context("Failed to drop old thumbnail texture in MediaPool")
-                );
-            }
-        }
+        self.thumbnails
+            .retain(|media, _| new_visible.contains(media));
     }
 }
 
@@ -361,10 +325,10 @@ impl Render for MediaPool {
                                         })
                                         .unwrap_or_default();
                                     let this = this.clone();
-                                    window.defer(app, move |window, app| {
+                                    window.defer(app, move |_window, app| {
                                         log_if_err!(
                                             this.update(app, |pool, cx| {
-                                                pool.fetch_thumbs(prefetch, window, cx);
+                                                pool.fetch_thumbs(prefetch, cx);
                                             })
                                             .context("Failed to fetch thumbnails for MediaPool")
                                         );

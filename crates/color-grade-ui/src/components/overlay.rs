@@ -22,7 +22,7 @@ pub trait Overlayable: 'static + Sized {
 
 pub struct Overlay<T: Overlayable> {
     state: OverlayState<T>,
-    on_stale: Rc<dyn Fn(&mut Window, &mut App)>,
+    did_stale: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 enum OverlayState<T: Overlayable> {
@@ -39,7 +39,7 @@ impl<T: Overlayable> Overlay<T> {
     pub fn new(on_stale: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         Self {
             state: Stale,
-            on_stale: Rc::new(on_stale),
+            did_stale: Rc::new(on_stale),
         }
     }
 
@@ -67,7 +67,7 @@ impl<T: Overlayable> Overlay<T> {
                 .await;
             this.update_in(cx, |this, window, cx| {
                 this.state = OverlayState::Stale;
-                let on_stale = this.on_stale.clone();
+                let on_stale = this.did_stale.clone();
                 window.defer(cx, move |window, cx| on_stale(window, cx));
                 cx.notify();
             })

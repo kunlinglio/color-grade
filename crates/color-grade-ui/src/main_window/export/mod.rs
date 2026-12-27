@@ -1,22 +1,27 @@
 mod window;
+use color_grade_core::diagnostics::format_error;
 pub use window::ExportWindowOverlay;
 
 use std::path::PathBuf;
-use std::rc::Rc;
 
 use anyhow::Context as _;
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity,
-    Window, div,
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, SharedString, Styled, Task,
+    WeakEntity, Window, div, px,
 };
 
 use color_grade_core::path::ProjectRoot;
-use color_grade_core::project::ProjectRuntimeHandler;
+use color_grade_core::project::{ExportResult, ProjectRuntimeHandler};
 use color_grade_core::settings::{self, ProjectSettingsContext};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 use window::ExportWindow;
 
-use crate::components::{Button, Loading, Overlay, ProgressBar, Text, Warn};
+use crate::assets::AppIcon;
+use crate::components::{
+    Alert, Button, DialogWindowExt, Icon, Loading, Overlay, ProgressBar, Text,
+};
+use crate::get_theme;
 
 pub(super) struct Export {
     project_root: ProjectRoot,
@@ -30,9 +35,15 @@ pub(super) struct Export {
 }
 
 enum ExportState {
-    Stale,
-    Exporting,
-    WindowUp { window: Entity<ExportWindow> },
+    Stale {
+        last_status: Option<anyhow::Result<ExportResult>>,
+    },
+    Exporting {
+        _listen_task: Task<()>,
+    },
+    WindowUp {
+        _window: Entity<ExportWindow>,
+    },
 }
 
 impl Export {
@@ -47,22 +58,16 @@ impl Export {
         let weak_this = cx.weak_entity();
         let current_backend = settings.resolve(|settings| &settings.backend);
         Self {
-            state: ExportState::Stale,
+            state: ExportState::Stale { last_status: None },
             project_root,
             current_backend,
             overlay_layer: cx.new(|_cx| {
                 Overlay::new(move |_window, cx| {
                     log_if_err!(
                         weak_this
-                            .update_in(cx, |this, window, cx| {
-                                if let ExportState::WindowUp {
-                                    window: export_window,
-                                } = &mut this.state
-                                {
-                                    export_window.update(cx, |export_window, cx| {
-                                        export_window.clear(window, cx)
-                                    });
-                                    this.state = ExportState::Stale;
+                            .update(cx, |this, cx| {
+                                if let ExportState::WindowUp { _window: _ } = &mut this.state {
+                                    this.state = ExportState::Stale { last_status: None };
                                     cx.notify();
                                 }
                             })
@@ -86,43 +91,66 @@ impl Export {
         cx: &mut Context<Self>,
         default_export_path: PathBuf,
     ) {
-        if !matches!(self.state, ExportState::Stale) {
+        if !matches!(self.state, ExportState::Stale { .. }) {
             warn!(concat!(
                 "Export is not in stale state, ",
                 "ignore open window request"
             ));
             return;
         }
-        let weak_overlay = self.overlay_layer.downgrade();
-        let close: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
-            log_if_err!(
-                weak_overlay
-                    .update(cx, |overlay, cx| overlay.close(cx))
-                    .context("Failed to close export overlay")
-            );
-        });
         let window = cx.new({
             let runtime = self.project_runtime.clone();
             let thumb_client = self.thumb_client.clone();
+            let weak_this = cx.weak_entity();
+            let progress_bar = self.progress_bar.clone();
             |cx| {
                 ExportWindow::new(
                     runtime,
+                    progress_bar,
                     thumb_client,
                     default_export_path,
                     self.current_backend,
-                    close,
+                    weak_this,
                     window,
                     cx,
                 )
             }
         });
         self.state = ExportState::WindowUp {
-            window: window.clone(),
+            _window: window.clone(),
         };
         self.overlay_layer.update(cx, |overlay, cx| {
             overlay.open(ExportWindowOverlay::new(window));
             cx.notify();
         });
+    }
+
+    // Methods for [`ExportWindow`]
+    fn submit_task(
+        &mut self,
+        cx: &mut Context<Self>,
+        export_task: Task<anyhow::Result<ExportResult>>,
+    ) {
+        let _listen_task = cx.spawn(async move |this, cx| {
+            let res = export_task.await;
+            log_if_err!(
+                this.update(cx, |this, cx| {
+                    this.state = ExportState::Stale {
+                        last_status: Some(res),
+                    };
+                    cx.notify();
+                })
+                .context("failed to write export result backe to export")
+            );
+        });
+        self.state = ExportState::Exporting { _listen_task }
+    }
+
+    fn close_window(&mut self, cx: &mut Context<Self>) {
+        self.overlay_layer.update(cx, |this, cx| {
+            this.close(cx);
+            cx.notify();
+        })
     }
 }
 
@@ -133,41 +161,132 @@ impl Render for Export {
         cx: &mut gpui::prelude::Context<Self>,
     ) -> impl IntoElement {
         let weak_this = cx.weak_entity();
+        let theme = get_theme(cx);
         // Render the small panel on the main window title bar
-        div()
-            .flex()
-            .items_center()
-            .child(match &self.state {
-                ExportState::Stale => div().into_any_element(),
-                ExportState::Exporting => div()
-                    .items_center()
-                    .child(Loading::new())
-                    .child(Text::new("exporting..."))
-                    .into_any_element(),
-                ExportState::WindowUp { .. } => {
-                    Warn::new("What to show on titlebar when window up is not implemented!")
-                        .into_any_element()
-                }
-            })
-            .child(
-                Button::new("export")
-                    .p_1()
-                    .primary()
-                    .child(Text::new("Export"))
-                    .on_click({
-                        let root = self.project_root.clone();
-                        move |_event, window, cx| {
-                            let default_export_path = root.join("output");
-                            log_if_err!(
-                                weak_this
-                                    .update(cx, |this, cx| {
-                                        this.open_export_window(window, cx, default_export_path);
-                                        cx.notify();
-                                    })
-                                    .context("Failed to create export window")
+        div().flex().items_center().child(match &self.state {
+            ExportState::Stale { last_status } => div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .map(|container| match last_status {
+                    None => container,
+                    Some(Err(e)) => {
+                        let description: SharedString = format_error(e).into();
+                        container.child(
+                            Button::new("export-error-status")
+                                .p_1()
+                                .gap_2()
+                                .normal()
+                                .child(
+                                    Icon::new(AppIcon::CircleX)
+                                        .text_color(theme.colors.status.error),
+                                )
+                                .child(Text::new("Export Failed").hint())
+                                .on_click(move |_event, window, cx| {
+                                    let description = description.clone();
+                                    window.show_dialog(cx, move || {
+                                        Alert::new()
+                                            .title("Failed to export medias")
+                                            .description(description)
+                                    });
+                                }),
+                        )
+                    }
+                    Some(Ok(res)) => {
+                        let succssed = res.res.iter().filter(|(_, res)| res.is_ok()).count();
+                        let all = res.res.iter().len();
+                        if succssed == all {
+                            container
+                                .child(Icon::new(AppIcon::Check).text_color(theme.colors.status.ok))
+                                .child(Text::new(format!("{all} Medias has exported")).hint())
+                        } else {
+                            let description: SharedString = res
+                                .res
+                                .iter()
+                                .filter_map(|(media, res)| {
+                                    let err = res.as_ref().err()?;
+                                    Some(format!("{}:\n    {}\n", media.path, format_error(err)))
+                                })
+                                .collect::<String>()
+                                .into();
+                            container.child(Icon::new(AppIcon::CircleX)).child(
+                                Button::new("export-error-status")
+                                    .p_1()
+                                    .normal()
+                                    .gap_2()
+                                    .child(
+                                        Icon::new(AppIcon::CircleX)
+                                            .text_color(theme.colors.status.error),
+                                    )
+                                    .child(
+                                        Text::new(format!("Export Failed ({succssed}/{all})",))
+                                            .hint(),
+                                    )
+                                    .on_click(move |_event, window, cx| {
+                                        let description = description.clone();
+                                        window.show_dialog(cx, move || {
+                                            Alert::new()
+                                                .title("Failed to export medias")
+                                                .description(description)
+                                        });
+                                    }),
                             )
                         }
-                    }),
-            )
+                    }
+                })
+                .child(
+                    Button::new("export")
+                        .p_1p5()
+                        .primary()
+                        .child(Text::new("Export"))
+                        .on_click({
+                            let root = self.project_root.clone();
+                            move |_event, window, cx| {
+                                let default_export_path = root.join("output");
+                                log_if_err!(
+                                    weak_this
+                                        .update(cx, |this, cx| {
+                                            this.open_export_window(
+                                                window,
+                                                cx,
+                                                default_export_path,
+                                            );
+                                            cx.notify();
+                                        })
+                                        .context("Failed to create export window")
+                                )
+                            }
+                        }),
+                )
+                .into_any_element(),
+            ExportState::Exporting { .. } => div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .child(Loading::new().size(px(12.)))
+                .child(Text::new("Exporting...").hint())
+                .child(
+                    Button::new("cancel")
+                        .p_1p5()
+                        .normal()
+                        .bg(theme.colors.background.surface)
+                        .child(Text::new("Cancel"))
+                        .on_click({
+                            let weak_this = weak_this.clone();
+                            move |_event, _window, cx| {
+                                log_if_err!(
+                                    weak_this
+                                        .update(cx, |this, cx| {
+                                            this.state = ExportState::Stale { last_status: None };
+                                            cx.notify();
+                                        })
+                                        .context("Failed to cancel export task")
+                                )
+                            }
+                        }),
+                )
+                .into_any_element(),
+            ExportState::WindowUp { .. } => div().into_any_element(),
+        })
     }
 }

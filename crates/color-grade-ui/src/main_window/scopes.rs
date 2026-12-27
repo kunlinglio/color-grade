@@ -82,23 +82,12 @@ impl Scopes {
         }
     }
 
-    pub(super) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close(&mut self, cx: &mut Context<Self>) {
         self.state = ScopeState::Inactive;
-        for image in [
-            self.waveform.take(),
-            self.vectorscope.take(),
-            self.y_histogram.take(),
-            self.rgb_histogram.take(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            log_if_err!(
-                window
-                    .drop_image(image)
-                    .context("Failed to drop scope texture in Scopes")
-            );
-        }
+        self.waveform = None;
+        self.vectorscope = None;
+        self.y_histogram = None;
+        self.rgb_histogram = None;
         cx.notify();
     }
 
@@ -113,8 +102,8 @@ impl Scopes {
             while let Ok((graph, mut trace)) = scope_receiver.recv().await {
                 trace.mark("Queue in scope channel and UI task queue");
                 log_if_err!(
-                    this.update_in(cx, move |scopes, window, cx| {
-                        scopes.apply(graph, window);
+                    this.update(cx, move |scopes, cx| {
+                        scopes.apply(graph);
                         trace.mark("Apply scope graph to Scopes");
                         trace.print();
                         cx.notify();
@@ -133,44 +122,11 @@ impl Scopes {
         cx.notify();
     }
 
-    fn apply(&mut self, graph: ScopeGraph, window: &mut Window) {
-        if let Some(previous) = self.waveform.replace(to_render_image(&graph.waveform)) {
-            log_if_err!(
-                window
-                    .drop_image(previous)
-                    .context("Failed to drop old scope texture in Scopes")
-            );
-        };
-        if let Some(previous) = self
-            .vectorscope
-            .replace(to_render_image(&graph.vectorscope))
-        {
-            log_if_err!(
-                window
-                    .drop_image(previous)
-                    .context("Failed to drop old scope texture in Scopes")
-            );
-        };
-        if let Some(previous) = self
-            .y_histogram
-            .replace(to_render_image(&graph.y_histogram))
-        {
-            log_if_err!(
-                window
-                    .drop_image(previous)
-                    .context("Failed to drop old scope texture in Scopes")
-            );
-        };
-        if let Some(previous) = self
-            .rgb_histogram
-            .replace(to_render_image(&graph.rgb_histogram))
-        {
-            log_if_err!(
-                window
-                    .drop_image(previous)
-                    .context("Failed to drop old scope texture in Scopes")
-            );
-        };
+    fn apply(&mut self, graph: ScopeGraph) {
+        self.waveform = Some(to_render_image(&graph.waveform));
+        self.vectorscope = Some(to_render_image(&graph.vectorscope));
+        self.y_histogram = Some(to_render_image(&graph.y_histogram));
+        self.rgb_histogram = Some(to_render_image(&graph.rgb_histogram));
     }
 
     fn request_update_gram(&mut self, new_w: usize, new_h: usize, cx: &mut Context<Self>) {

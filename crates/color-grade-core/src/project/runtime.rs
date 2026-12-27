@@ -331,6 +331,7 @@ impl ProjectRuntime {
                     Err(e) => results.push(Err(e)),
                 }
 
+                // Save project cover
                 // TODO: We need a more sesible method to choose covers
                 if let Some(cover) = self.cover_to_save.take() {
                     if let Err(e) = self.cover_tx.unbounded_send(ProjectCover {
@@ -355,9 +356,67 @@ impl ProjectRuntime {
                 res_tx,
                 progress,
             } => {
+                // Resolve the latest snapshot for each media:
+                // opened session (live) > pending edits in memory > saved edits in store.
+                let opened_snapshot = 'opened: {
+                    let Some(opened) = &self.opened else {
+                        break 'opened Ok(None);
+                    };
+                    let rel_path = opened.rel_path.clone();
+                    let (snap_tx, snap_rx) = oneshot::channel();
+                    if let Err(e) = opened.save_tx.force_send(snap_tx) {
+                        break 'opened Err(anyhow::anyhow!(
+                            "Failed to send snapshot command to session: {e}"
+                        ));
+                    }
+                    match snap_rx.await {
+                        Ok(snapshot) => Ok(Some((rel_path, snapshot))),
+                        Err(_) => Err(anyhow::anyhow!("Session quit before replying snapshot")),
+                    }
+                };
+                let opened_snapshot = match opened_snapshot {
+                    Ok(snapshot) => snapshot,
+                    Err(e) => {
+                        error!("Failed to request snapshot from opened session for export: {e:#}");
+                        None
+                    }
+                };
+                let mut medias_with_snapshots = Vec::with_capacity(medias.len());
+                for media in medias {
+                    let snapshot = match self.rel_from_root(&media.path) {
+                        Ok(rel_path) => {
+                            if let Some((opened_rel_path, snapshot)) = &opened_snapshot
+                                && *opened_rel_path == rel_path
+                            {
+                                snapshot.clone()
+                            } else if let Some(snapshot) = self.to_save.get(&rel_path) {
+                                snapshot.clone()
+                            } else {
+                                match self.store.load_edits(&rel_path) {
+                                    Ok(snapshot) => snapshot,
+                                    Err(e) => {
+                                        error!(
+                                            "Failed to load edits for export media {}: {e:#}",
+                                            media.path.display()
+                                        );
+                                        SessionSnapshot::default()
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            error!(
+                                "Failed to locate export media {} in project root: {e:#}",
+                                media.path.display()
+                            );
+                            SessionSnapshot::default()
+                        }
+                    };
+                    medias_with_snapshots.push((media, snapshot));
+                }
                 let task = ExportTask::new(
                     self.thread_pool.clone(),
-                    medias,
+                    medias_with_snapshots,
                     options,
                     self.settings
                         .resolve(|settings| &settings.default_output_color_space),
@@ -516,7 +575,7 @@ impl ProjectRuntimeHandler {
 
     pub async fn export(
         &self,
-        medias: Vec<(Arc<Media>, SessionSnapshot)>,
+        medias: Vec<Arc<Media>>,
         options: ExportOptions,
         progress: Arc<ExportProgress>,
     ) -> anyhow::Result<ExportResult> {
@@ -553,7 +612,7 @@ enum Command {
         tx: oneshot::Sender<Vec<LibraryItem>>,
     },
     Export {
-        medias: Vec<(Arc<Media>, SessionSnapshot)>,
+        medias: Vec<Arc<Media>>,
         options: ExportOptions,
         res_tx: oneshot::Sender<ExportResult>,
         progress: Arc<ExportProgress>,

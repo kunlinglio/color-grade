@@ -20,15 +20,17 @@ use super::{SessionSnapshot, Workflow};
 
 #[derive(Debug)]
 pub struct ExportResult {
-    res: Vec<(Arc<Media>, anyhow::Result<AbsolutePath>)>,
+    pub res: Vec<(Arc<Media>, anyhow::Result<AbsolutePath>)>,
 }
 
+#[derive(Clone)]
 pub struct ExportOptions {
     pub backend: settings::Backend,
     pub format: ExportFormat,
     pub folder: PathBuf,
 }
 
+#[derive(Clone)]
 pub enum ExportFormat {
     JPEG {
         /// 1..=100
@@ -57,6 +59,7 @@ impl Default for ExportFormat {
     }
 }
 
+#[derive(Clone)]
 pub enum PNGPrecision {
     RGBA8,
     RGBA16,
