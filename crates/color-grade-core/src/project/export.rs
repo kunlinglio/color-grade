@@ -39,9 +39,21 @@ pub enum ExportFormat {
     },
 }
 
+impl ExportFormat {
+    pub fn default_jpeg() -> Self {
+        Self::JPEG { qualtiy: 90 }
+    }
+
+    pub fn default_png() -> Self {
+        Self::PNG {
+            precision: PNGPrecision::RGBA8,
+        }
+    }
+}
+
 impl Default for ExportFormat {
     fn default() -> Self {
-        Self::JPEG { qualtiy: 90 }
+        Self::default_jpeg()
     }
 }
 

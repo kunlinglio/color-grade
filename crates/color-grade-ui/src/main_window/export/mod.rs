@@ -2,10 +2,12 @@ mod window;
 pub use window::ExportWindowOverlay;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use anyhow::Context as _;
 use gpui::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity, div,
+    App, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, WeakEntity,
+    Window, div,
 };
 
 use color_grade_core::path::ProjectRoot;
@@ -78,7 +80,12 @@ impl Export {
         self.overlay_layer.clone()
     }
 
-    fn open_export_window(&mut self, cx: &mut Context<Self>, default_export_path: PathBuf) {
+    fn open_export_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        default_export_path: PathBuf,
+    ) {
         if !matches!(self.state, ExportState::Stale) {
             warn!(concat!(
                 "Export is not in stale state, ",
@@ -86,6 +93,14 @@ impl Export {
             ));
             return;
         }
+        let weak_overlay = self.overlay_layer.downgrade();
+        let close: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_window, cx| {
+            log_if_err!(
+                weak_overlay
+                    .update(cx, |overlay, cx| overlay.close(cx))
+                    .context("Failed to close export overlay")
+            );
+        });
         let window = cx.new({
             let runtime = self.project_runtime.clone();
             let thumb_client = self.thumb_client.clone();
@@ -95,6 +110,8 @@ impl Export {
                     thumb_client,
                     default_export_path,
                     self.current_backend,
+                    close,
+                    window,
                     cx,
                 )
             }
@@ -139,12 +156,12 @@ impl Render for Export {
                     .child(Text::new("Export"))
                     .on_click({
                         let root = self.project_root.clone();
-                        move |_event, _window, cx| {
+                        move |_event, window, cx| {
                             let default_export_path = root.join("output");
                             log_if_err!(
                                 weak_this
                                     .update(cx, |this, cx| {
-                                        this.open_export_window(cx, default_export_path);
+                                        this.open_export_window(window, cx, default_export_path);
                                         cx.notify();
                                     })
                                     .context("Failed to create export window")

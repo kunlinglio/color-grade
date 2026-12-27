@@ -1,37 +1,29 @@
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use anyhow::Context as _;
 use color_grade_core::settings::{self};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, Render, SharedString, Size, StatefulInteractiveElement, Styled,
-    Task, WeakEntity, Window, div, img, px,
+    MouseButton, ParentElement, PathPromptOptions, Render, SharedString, Size,
+    StatefulInteractiveElement, Styled, Task, WeakEntity, Window, div, img, px,
 };
+use gpui_base::StyledExt as _;
 use strum::EnumIter;
 
 use color_grade_core::media::LibraryItem;
-use color_grade_core::project::{ExportFormat, ExportOptions, ProjectRuntimeHandler};
+use color_grade_core::project::{ExportFormat, ExportOptions, PNGPrecision, ProjectRuntimeHandler};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::TextureAsset;
 use crate::components::{
-    CheckBox, Loading, MediaCard, Overlayable, SelectOption, Text, TooltipExt as _,
+    Button, CheckBox, HorizontalSelect, Loading, MediaCard, Overlayable, PopupButton, SelectOption,
+    SliderRange, SliderWithField, Text, TooltipExt as _,
 };
 use crate::get_theme;
 
 use crate::main_window::media_pool::{MediaPool, MediaPoolConfig};
-
-pub(super) struct ExportWindow {
-    state: ItemLoadState,
-    media_pool: Entity<MediaPool>,
-    options: ExportOptions,
-}
-
-enum ItemLoadState {
-    Loading { _task: Task<()> },
-    Loaded,
-}
 
 #[derive(EnumIter, PartialEq, Clone, Copy)]
 enum ExportBackend {
@@ -57,7 +49,10 @@ impl ExportBackend {
 
 impl SelectOption for ExportBackend {
     fn id(self) -> &'static str {
-        "export-backend-option"
+        match self {
+            ExportBackend::Scalar => "export-backend-scalar",
+            ExportBackend::CPU => "export-backend-cpu",
+        }
     }
 
     fn display(self, _app: &App) -> impl IntoElement {
@@ -75,14 +70,182 @@ impl SelectOption for ExportBackend {
     }
 }
 
+#[derive(EnumIter, PartialEq, Clone, Copy)]
+enum ExportFormatOption {
+    Jpeg,
+    Png,
+}
+
+impl SelectOption for ExportFormatOption {
+    fn id(self) -> &'static str {
+        match self {
+            ExportFormatOption::Jpeg => "export-format-jpeg",
+            ExportFormatOption::Png => "export-format-png",
+        }
+    }
+
+    fn display(self, _app: &App) -> impl IntoElement {
+        match self {
+            ExportFormatOption::Jpeg => Text::new("JPEG").content(),
+            ExportFormatOption::Png => Text::new("PNG").content(),
+        }
+    }
+}
+
+#[derive(EnumIter, PartialEq, Clone, Copy)]
+enum PngPrecisionOption {
+    Rgba8,
+    Rgba16,
+}
+
+impl PngPrecisionOption {
+    fn from_core(precision: &PNGPrecision) -> Self {
+        match precision {
+            PNGPrecision::RGBA8 => PngPrecisionOption::Rgba8,
+            PNGPrecision::RGBA16 => PngPrecisionOption::Rgba16,
+        }
+    }
+
+    fn to_core(self) -> PNGPrecision {
+        match self {
+            PngPrecisionOption::Rgba8 => PNGPrecision::RGBA8,
+            PngPrecisionOption::Rgba16 => PNGPrecision::RGBA16,
+        }
+    }
+}
+
+impl SelectOption for PngPrecisionOption {
+    fn id(self) -> &'static str {
+        match self {
+            PngPrecisionOption::Rgba8 => "export-png-rgba8",
+            PngPrecisionOption::Rgba16 => "export-png-rgba16",
+        }
+    }
+
+    fn display(self, _app: &App) -> impl IntoElement {
+        match self {
+            PngPrecisionOption::Rgba8 => Text::new("8-bit").content(),
+            PngPrecisionOption::Rgba16 => Text::new("16-bit").content(),
+        }
+    }
+}
+
+pub(super) struct ExportWindow {
+    state: ItemLoadState,
+    media_pool: Entity<MediaPool>,
+    options: ExportOptions,
+
+    backend_popup: Entity<PopupButton<ExportBackend>>,
+    format_popup: Entity<PopupButton<ExportFormatOption>>,
+    // We had to maintain multiple states for export format,
+    // because we want to keep user settings when switch export
+    // format. That's a necessary tradeoff.
+    format: ExportFormatOption,
+    jpeg_quality: u8,
+    png_precision: PngPrecisionOption,
+    jpeg_quality_slider: Entity<SliderWithField>,
+    close: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+enum ItemLoadState {
+    Loading { _task: Task<()> },
+    Loaded,
+}
+
 impl ExportWindow {
     pub(super) fn new(
         project_runtime: ProjectRuntimeHandler,
         thumb_client: ThumbnailManagerClient,
         default_export_path: PathBuf,
         current_backend: settings::Backend,
+        close: Rc<dyn Fn(&mut Window, &mut App)>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let weak_this = cx.weak_entity();
+        let options = ExportOptions {
+            backend: current_backend,
+            format: ExportFormat::default(),
+            folder: default_export_path,
+        };
+        let format = match &options.format {
+            ExportFormat::JPEG { .. } => ExportFormatOption::Jpeg,
+            ExportFormat::PNG { .. } => ExportFormatOption::Png,
+        };
+        let jpeg_quality = match ExportFormat::default_jpeg() {
+            ExportFormat::JPEG { qualtiy } => qualtiy,
+            ExportFormat::PNG { .. } => unreachable!("default_jpeg must be a JPEG format"),
+        };
+        let png_precision = match ExportFormat::default_png() {
+            ExportFormat::PNG { precision } => PngPrecisionOption::from_core(&precision),
+            ExportFormat::JPEG { .. } => unreachable!("default_png must be a PNG format"),
+        };
+
+        let backend_popup = cx.new(|cx| {
+            let weak_this = weak_this.clone();
+            let mut button = PopupButton::new("export-backend")
+                .min_width(px(140.))
+                .tooltip("Export backend")
+                .on_select_changed(move |backend: ExportBackend, _window, app| {
+                    log_if_err!(
+                        weak_this
+                            .update(app, |this, cx| {
+                                this.options.backend = backend.to_settings();
+                                cx.notify();
+                            })
+                            .context("Failed to update export backend")
+                    );
+                });
+            button.set_selected(Some(ExportBackend::from_settings(&current_backend)), cx);
+            button
+        });
+
+        let format_popup = cx.new(|cx| {
+            let weak_this = weak_this.clone();
+            let mut button = PopupButton::new("export-format")
+                .min_width(px(140.))
+                .tooltip("Export format")
+                .on_select_changed(move |format: ExportFormatOption, _window, app| {
+                    log_if_err!(
+                        weak_this
+                            .update(app, |this, cx| {
+                                this.format = format;
+                                this.sync_format();
+                                cx.notify();
+                            })
+                            .context("Failed to update export format")
+                    );
+                });
+            button.set_selected(Some(ExportFormatOption::Jpeg), cx);
+            button
+        });
+
+        let jpeg_quality_slider = cx.new(|cx| {
+            let weak_this = weak_this.clone();
+            SliderWithField::new(
+                "Quality",
+                jpeg_quality as f32,
+                SliderRange {
+                    min: 1.0,
+                    max: 100.0,
+                    step: 1.0,
+                },
+                move |value, _window, app| {
+                    log_if_err!(
+                        weak_this
+                            .update(app, |this, cx| {
+                                this.jpeg_quality = value.round().clamp(1.0, 100.0) as u8;
+                                this.sync_format();
+                                cx.notify();
+                            })
+                            .context("Failed to update JPEG quality")
+                    );
+                },
+                window,
+                cx,
+            )
+        });
+
         // construct media pool
         let prefetch_ratio = project_runtime
             .settings()
@@ -137,12 +300,26 @@ impl ExportWindow {
         Self {
             state: ItemLoadState::Loading { _task: task },
             media_pool,
-            options: ExportOptions {
-                backend: current_backend,
-                format: ExportFormat::default(),
-                folder: default_export_path,
-            },
+            options,
+            backend_popup,
+            format_popup,
+            format,
+            jpeg_quality,
+            png_precision,
+            jpeg_quality_slider,
+            close,
         }
+    }
+
+    fn sync_format(&mut self) {
+        self.options.format = match self.format {
+            ExportFormatOption::Jpeg => ExportFormat::JPEG {
+                qualtiy: self.jpeg_quality,
+            },
+            ExportFormatOption::Png => ExportFormat::PNG {
+                precision: self.png_precision.to_core(),
+            },
+        };
     }
 
     pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -158,6 +335,7 @@ impl Render for ExportWindow {
         let h = (window_size.height.as_f32() * 0.8).max(600.0);
         let r_panel_w = (w * 0.3).clamp(300.0, 600.0);
         let theme = get_theme(cx);
+        let weak_this = cx.weak_entity();
 
         div()
             .w(px(w))
@@ -194,18 +372,115 @@ impl Render for ExportWindow {
                     .h_full()
                     .bg(theme.colors.background.surface)
                     .rounded(theme.radii.panel - px(4.))
+                    .v_flex()
+                    .p_3()
+                    .gap_3()
+                    .child(Text::new("Export").title())
+                    .child(option_row("Backend", self.backend_popup.clone()))
+                    .child(option_row("Format", self.format_popup.clone()))
+                    .map(|panel| match self.format {
+                        ExportFormatOption::Jpeg => panel.child(self.jpeg_quality_slider.clone()),
+                        ExportFormatOption::Png => {
+                            let weak_this = weak_this.clone();
+                            panel.child(option_row(
+                                "Precision",
+                                HorizontalSelect::<PngPrecisionOption>::new()
+                                    .select(self.png_precision)
+                                    .on_select(move |precision, _window, app| {
+                                        log_if_err!(
+                                            weak_this
+                                                .update(app, |this, cx| {
+                                                    this.png_precision = precision;
+                                                    this.sync_format();
+                                                    cx.notify();
+                                                })
+                                                .context("Failed to update PNG precision")
+                                        );
+                                    }),
+                            ))
+                        }
+                    })
+                    .child({
+                        let folder = self.options.folder.display().to_string();
+                        let weak_this = weak_this.clone();
+                        option_row(
+                            "Export Folder",
+                            Button::new("export-folder")
+                                .normal()
+                                .p_1()
+                                .items_center()
+                                .tooltip(folder.clone())
+                                .child(Text::new(folder).hint())
+                                .on_click(move |_event, _window, app| {
+                                    let rx = app.prompt_for_paths(PathPromptOptions {
+                                        files: false,
+                                        directories: true,
+                                        multiple: false,
+                                        prompt: Some("Choose export folder".into()),
+                                    });
+                                    let weak_this = weak_this.clone();
+                                    app.spawn(async move |cx| match rx.await {
+                                        Ok(Ok(Some(paths))) => {
+                                            let Some(path) = paths.into_iter().next() else {
+                                                return;
+                                            };
+                                            log_if_err!(
+                                                weak_this
+                                                    .update(cx, |this, cx| {
+                                                        this.options.folder = path;
+                                                        cx.notify();
+                                                    })
+                                                    .context("Failed to update export folder")
+                                            );
+                                        }
+                                        Ok(Ok(None)) => {}
+                                        Ok(Err(e)) => {
+                                            warn!("Failed to choose export folder: {e:#}")
+                                        }
+                                        Err(_) => {}
+                                    })
+                                    .detach();
+                                }),
+                        )
+                    })
+                    .child(div().flex_1())
                     .child(
                         div()
                             .w_full()
                             .flex()
-                            .justify_between()
-                            .gap_2()
-                            .py_1()
-                            .child(Text::new("Backend").content()),
-                        // .child(PopupButton::new("export-option")),
+                            .justify_end()
+                            .gap_4()
+                            .child(
+                                Button::new("export-cancel")
+                                    .normal()
+                                    .px_3()
+                                    .child(Text::new("Cancel"))
+                                    .on_click({
+                                        let close = self.close.clone();
+                                        move |_event, window, app| close(window, app)
+                                    }),
+                            )
+                            .child(
+                                Button::new("export-start")
+                                    .primary()
+                                    .px_3()
+                                    .child(Text::new("Export"))
+                                    .on_click(|_event, _window, _app| {}),
+                            ),
                     ),
             )
     }
+}
+
+fn option_row(label: &'static str, control: impl IntoElement) -> impl IntoElement {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(Text::new(label).content())
+        .child(control)
 }
 
 fn render_export_card(
