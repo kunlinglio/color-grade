@@ -5,6 +5,7 @@ mod runtime;
 mod session;
 mod store;
 mod workflow;
+pub use export::{ExportFormat, ExportOptions};
 pub use open_progress::{OpenProgress, OpenStage};
 pub use runtime::{ProjectCover, ProjectRuntime, ProjectRuntimeHandler, ProjectRuntimeThread};
 pub use session::{RenderOption, SessionClient, SessionSnapshot};

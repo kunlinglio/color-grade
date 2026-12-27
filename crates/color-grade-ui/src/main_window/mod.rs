@@ -110,7 +110,16 @@ impl MainWindow {
         let scopes = cx.new(|_cx| scopes::Scopes::new_empty());
         let export = cx.new({
             let progress_bar = progress_bar.downgrade();
-            |cx| Export::new(project_uuid, progress_bar, runtime.clone(), thumb_client, cx)
+            |cx| {
+                Export::new(
+                    project_path,
+                    settings.clone(),
+                    progress_bar,
+                    runtime.clone(),
+                    thumb_client,
+                    cx,
+                )
+            }
         });
 
         MainWindow {

@@ -19,13 +19,13 @@ use crate::media::{LibraryItem, MediaSubscription};
 use crate::media::{Media, MediaManager};
 use crate::path::{AbsolutePath, ProjectRelPath, ProjectRoot};
 use crate::project::session::SessionClient;
+use crate::render;
 use crate::render::{RenderBackend, RenderedFrame, ScopeGraph};
 use crate::settings::ProjectSettingsContext;
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
-use crate::{render, settings};
 
-use super::export::{ExportFormat, ExportProgress, ExportResult, ExportTask};
+use super::export::{ExportOptions, ExportProgress, ExportResult, ExportTask};
 use super::session::Session;
 use super::store::ProjectStore;
 use super::{OpenProgress, ProjectSummary, SessionSnapshot};
@@ -351,20 +351,16 @@ impl ProjectRuntime {
             }
             Command::Export {
                 medias,
-                backend,
-                format,
-                folder,
+                options,
                 res_tx,
                 progress,
             } => {
                 let task = ExportTask::new(
                     self.thread_pool.clone(),
                     medias,
-                    backend,
-                    format,
+                    options,
                     self.settings
                         .resolve(|settings| &settings.default_output_color_space),
-                    folder,
                     progress,
                 );
                 self.export_task = Some((task, res_tx));
@@ -521,18 +517,14 @@ impl ProjectRuntimeHandler {
     pub async fn export(
         &self,
         medias: Vec<(Arc<Media>, SessionSnapshot)>,
-        backend: settings::Backend,
-        format: ExportFormat,
-        folder: AbsolutePath,
+        options: ExportOptions,
         progress: Arc<ExportProgress>,
     ) -> anyhow::Result<ExportResult> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::Export {
                 medias,
-                backend,
-                format,
-                folder,
+                options,
                 res_tx: tx,
                 progress,
             })
@@ -562,9 +554,7 @@ enum Command {
     },
     Export {
         medias: Vec<(Arc<Media>, SessionSnapshot)>,
-        backend: settings::Backend,
-        format: ExportFormat,
-        folder: AbsolutePath,
+        options: ExportOptions,
         res_tx: oneshot::Sender<ExportResult>,
         progress: Arc<ExportProgress>,
     },

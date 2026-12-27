@@ -22,6 +22,12 @@ pub struct ExportResult {
     res: Vec<(Arc<Media>, anyhow::Result<AbsolutePath>)>,
 }
 
+pub struct ExportOptions {
+    pub backend: settings::Backend,
+    pub format: ExportFormat,
+    pub folder: AbsolutePath,
+}
+
 pub enum ExportFormat {
     JPEG {
         /// 1..=100
@@ -51,12 +57,15 @@ impl ExportTask {
     pub(super) fn new(
         thread_pool: Arc<ThreadPool>,
         medias: Vec<(Arc<Media>, SessionSnapshot)>,
-        backend: settings::Backend,
-        format: ExportFormat,
+        options: ExportOptions,
         default_color_space: OutputColorSpace,
-        folder: AbsolutePath,
         progress: Arc<ExportProgress>,
     ) -> Self {
+        let ExportOptions {
+            backend,
+            format,
+            folder,
+        } = options;
         let task = thread_pool.clone().spawn(async move {
             // TODO: make this trace begin and end in the ui's side
             let mut trace = TraceEvent::new("Export task");

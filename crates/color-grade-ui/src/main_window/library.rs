@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use color_grade_core::settings::ProjectSettingsContext;
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
@@ -278,9 +279,9 @@ fn render_library_card(
     let theme = get_theme(app);
     match entry {
         LibraryItem::Media { media, edits } => {
-            let mut card = card;
-            if edits.saved {
-                card = card.overlay(
+            let media = media.clone();
+            card.when(edits.saved, |card| {
+                card.overlay(
                     div()
                         .id("grading-edits-saved")
                         .absolute()
@@ -292,10 +293,9 @@ fn render_library_card(
                         .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
                         .child(img(TextureAsset::ColorWheelRing.texture()).size(px(14.)))
                         .tooltip_text("Has saved edits"),
-                );
-            }
-            let media = media.clone();
-            card.on_click(move |_event, _window, app| {
+                )
+            })
+            .on_click(move |_event, _window, app| {
                 let media = media.clone();
                 log_if_err!(
                     this.update(app, |library, cx| {

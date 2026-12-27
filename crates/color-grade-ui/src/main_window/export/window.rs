@@ -1,172 +1,30 @@
 use anyhow::Context as _;
+use color_grade_core::path::AbsolutePath;
+use color_grade_core::settings::{self};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, SharedString, Size, StatefulInteractiveElement, Styled,
     Task, WeakEntity, Window, div, img, px,
 };
-use uuid::Uuid;
+use strum::EnumIter;
 
 use color_grade_core::media::LibraryItem;
-use color_grade_core::project::ProjectRuntimeHandler;
+use color_grade_core::project::{ExportFormat, ExportOptions, ProjectRuntimeHandler};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::TextureAsset;
 use crate::components::{
-    Button, CheckBox, Loading, MediaCard, Overlay, Overlayable, ProgressBar, Text, TooltipExt as _,
-    Warn,
+    CheckBox, Loading, MediaCard, Overlayable, SelectOption, Text, TooltipExt as _,
 };
 use crate::get_theme;
 
-use super::media_pool::{MediaPool, MediaPoolConfig};
-
-pub(super) struct Export {
-    state: ExportState,
-
-    overlay_layer: Entity<Overlay<ExportWindowOverlay>>,
-    project_runtime: ProjectRuntimeHandler,
-    pool: Entity<MediaPool>,
-    progress_bar: WeakEntity<ProgressBar>,
-}
-
-enum ExportState {
-    Stale,
-    Exporting,
-    WindowUp,
-}
-
-impl Export {
-    pub(super) fn new(
-        project_uuid: Uuid,
-        progress_bar: WeakEntity<ProgressBar>,
-        project_runtime: ProjectRuntimeHandler,
-        thumb_client: ThumbnailManagerClient,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let prefetch_ratio = project_runtime
-            .settings()
-            .resolve(|settings| &settings.thumbnail_prefetch_ratio)
-            .clamp(0.0, 4.0);
-        let config = MediaPoolConfig {
-            card_size: Size {
-                width: px(130.),
-                height: px(120.),
-            },
-            min_horizontal_gap: px(2.),
-            vertical_gap: px(2.),
-            thumb_ratio: 4.0 / 3.0,
-            prefetch_ratio,
-        };
-        let pool = cx.new(|_cx| {
-            MediaPool::new(
-                format!("{project_uuid}-export-media-pool"),
-                config,
-                thumb_client,
-            )
-        });
-        let weak_pool = pool.downgrade();
-        pool.update(cx, |pool, cx| {
-            pool.set_filter(|item| matches!(item, LibraryItem::Media { .. }), cx);
-            pool.set_render_card(
-                move |card, item, is_selected, app| {
-                    render_export_card(card, item, is_selected, weak_pool.clone(), app)
-                },
-                cx,
-            );
-        });
-
-        let weak_this = cx.weak_entity();
-        let weak_pool = pool.downgrade();
-        Self {
-            state: ExportState::Stale,
-            overlay_layer: cx.new(|_cx| {
-                Overlay::new(move |window, cx| {
-                    log_if_err!(
-                        weak_this
-                            .update(cx, |this, cx| {
-                                if matches!(this.state, ExportState::WindowUp) {
-                                    this.state = ExportState::Stale;
-                                    cx.notify();
-                                }
-                            })
-                            .context("failed to notify export overlay layer is stale")
-                    );
-                    log_if_err!(
-                        weak_pool
-                            .update(cx, |pool, cx| pool.clear(window, cx))
-                            .context("failed to clear export media pool")
-                    );
-                })
-            }),
-            progress_bar,
-            project_runtime,
-            pool,
-        }
-    }
-
-    pub(super) fn layer(&self) -> Entity<Overlay<ExportWindowOverlay>> {
-        self.overlay_layer.clone()
-    }
-}
-
-impl Render for Export {
-    fn render(
-        &mut self,
-        _window: &mut gpui::Window,
-        cx: &mut gpui::prelude::Context<Self>,
-    ) -> impl IntoElement {
-        let weak_this = cx.weak_entity();
-        // Render the small panel on the main window title bar
-        div()
-            .flex()
-            .items_center()
-            .child(match &self.state {
-                ExportState::Stale => div().into_any_element(),
-                ExportState::Exporting => div()
-                    .items_center()
-                    .child(Loading::new())
-                    .child(Text::new("exporting..."))
-                    .into_any_element(),
-                ExportState::WindowUp => {
-                    Warn::new("What to show on titlebar when window up is not implemented!")
-                        .into_any_element()
-                }
-            })
-            .child(
-                Button::new("export")
-                    .p_1()
-                    .primary()
-                    .child(Text::new("Export"))
-                    .on_click(move |_event, _window, cx| {
-                        log_if_err!(
-                            weak_this
-                                .update(cx, |this, cx| {
-                                    if !matches!(this.state, ExportState::Stale) {
-                                        warn!("Export is not in stale state, ignore open window request");
-                                        return;
-                                    }
-                                    let runtime = this.project_runtime.clone();
-                                    let pool = this.pool.clone();
-                                    let window = cx.new(|cx| {
-                                        ExportWindow::new(runtime, pool, cx)
-                                    });
-                                    this.overlay_layer.update(cx, |overlay, cx| {
-                                        overlay.open(ExportWindowOverlay(window));
-                                        cx.notify();
-                                    });
-                                    this.state = ExportState::WindowUp;
-                                    cx.notify();
-                                })
-                                .context("Failed to create export window")
-                        )
-                    }),
-            )
-    }
-}
+use crate::main_window::media_pool::{MediaPool, MediaPoolConfig};
 
 pub(super) struct ExportWindow {
     state: ItemLoadState,
-    pool: Entity<MediaPool>,
+    media_pool: Entity<MediaPool>,
+    options: ExportOptions,
 }
 
 enum ItemLoadState {
@@ -174,18 +32,100 @@ enum ItemLoadState {
     Loaded,
 }
 
+#[derive(EnumIter, PartialEq, Clone, Copy)]
+enum ExportBackend {
+    Scalar,
+    CPU,
+}
+
+impl ExportBackend {
+    fn from_settings(settings: &settings::Backend) -> Self {
+        match settings {
+            settings::Backend::CPUBackend => ExportBackend::CPU,
+            settings::Backend::ScalarBackend => ExportBackend::Scalar,
+        }
+    }
+
+    fn to_settings(&self) -> settings::Backend {
+        match self {
+            ExportBackend::CPU => settings::Backend::CPUBackend,
+            ExportBackend::Scalar => settings::Backend::ScalarBackend,
+        }
+    }
+}
+
+impl SelectOption for ExportBackend {
+    fn id(self) -> &'static str {
+        "export-backend-option"
+    }
+
+    fn display(self, _app: &App) -> impl IntoElement {
+        match self {
+            ExportBackend::CPU => Text::new("CPU Backend").content(),
+            ExportBackend::Scalar => Text::new("Scalar Backend").content(),
+        }
+    }
+
+    fn tooltip(self) -> Option<&'static str> {
+        match self {
+            ExportBackend::CPU => Some("Use CPU Backend"),
+            ExportBackend::Scalar => Some("Scalar Backend"),
+        }
+    }
+}
+
 impl ExportWindow {
-    fn new(
+    pub(super) fn new(
         project_runtime: ProjectRuntimeHandler,
-        pool: Entity<MediaPool>,
+        thumb_client: ThumbnailManagerClient,
+        default_export_path: AbsolutePath,
+        current_backend: settings::Backend,
         cx: &mut Context<Self>,
     ) -> Self {
+        // construct media pool
+        let prefetch_ratio = project_runtime
+            .settings()
+            .resolve(|settings| &settings.thumbnail_prefetch_ratio)
+            .clamp(0.0, 4.0);
+        let config = MediaPoolConfig {
+            card_size: Size {
+                width: px(150.),
+                height: px(140.),
+            },
+            min_horizontal_gap: px(2.),
+            vertical_gap: px(2.),
+            thumb_ratio: 4.0 / 3.0,
+            prefetch_ratio,
+        };
+        let media_pool = cx.new(|_cx| MediaPool::new("export-media-pool", config, thumb_client));
+        let weak_pool = media_pool.downgrade();
+        media_pool.update(cx, |pool, cx| {
+            pool.set_filter(|item| matches!(item, LibraryItem::Media { .. }), cx);
+            // make edit medias in the top
+            pool.set_comparator(
+                |item_1, item_2| {
+                    let edit_1 = item_1.edits();
+                    let edited_1 = edit_1.dirty || edit_1.saved;
+                    let edit_2 = item_2.edits();
+                    let edited_2 = edit_2.dirty || edit_2.saved;
+                    edited_2.cmp(&edited_1)
+                },
+                cx,
+            );
+            pool.set_render_card(
+                move |card, item, is_selected, app| {
+                    render_export_card(card, item, is_selected, weak_pool.clone(), app)
+                },
+                cx,
+            );
+        });
+        // construct loading task
         let runtime = project_runtime.clone();
         let task = cx.spawn(async move |this, cx| {
             let items = runtime.list_media().await.unwrap_or_default();
             log_if_err!(
                 this.update_in(cx, |this, window, cx| {
-                    this.pool
+                    this.media_pool
                         .update(cx, |pool, cx| pool.set_items(items, window, cx));
                     this.state = ItemLoadState::Loaded;
                     cx.notify();
@@ -195,8 +135,18 @@ impl ExportWindow {
         });
         Self {
             state: ItemLoadState::Loading { _task: task },
-            pool,
+            media_pool,
+            options: ExportOptions {
+                backend: current_backend,
+                format: ExportFormat::default(),
+                folder: default_export_path,
+            },
         }
+    }
+
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.media_pool
+            .update(cx, |pool, cx| pool.clear(window, cx))
     }
 }
 
@@ -205,12 +155,17 @@ impl Render for ExportWindow {
         let window_size = window.viewport_size();
         let w = (window_size.width.as_f32() * 0.8).max(800.0);
         let h = (window_size.height.as_f32() * 0.8).max(600.0);
+        let r_panel_w = (w * 0.3).clamp(300.0, 600.0);
         let theme = get_theme(cx);
 
         div()
             .w(px(w))
             .h(px(h))
+            .p_1()
             .bg(theme.colors.background.canvas)
+            // .border(theme.divider_width)
+            // .border_color(theme.colors.border.subtle)
+            .rounded(theme.radii.panel)
             .flex()
             .child(
                 // left media pool
@@ -228,16 +183,26 @@ impl Render for ExportWindow {
                             .justify_center()
                             .child(Loading::new().size(px(20.)))
                             .into_any_element(),
-                        ItemLoadState::Loaded => self.pool.clone().into_any_element(),
+                        ItemLoadState::Loaded => self.media_pool.clone().into_any_element(),
                     }),
             )
             .child(
                 // right settings
                 div()
-                    .w(px(300.0))
+                    .w(px(r_panel_w))
                     .h_full()
                     .bg(theme.colors.background.surface)
-                    .rounded(theme.radii.panel),
+                    .rounded(theme.radii.panel - px(4.))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_between()
+                            .gap_2()
+                            .py_1()
+                            .child(Text::new("Backend").content()),
+                        // .child(PopupButton::new("export-option")),
+                    ),
             )
     }
 }
@@ -253,10 +218,9 @@ fn render_export_card(
         return card;
     };
     let path = media.path.as_path().to_path_buf();
-    let mut card = card;
-    if edits.saved {
+    card.when(edits.saved, |card| {
         let theme = get_theme(app);
-        card = card.overlay(
+        card.overlay(
             div()
                 .id("export-grading-edits-saved")
                 .absolute()
@@ -268,11 +232,11 @@ fn render_export_card(
                 .hover(|style| style.bg(theme.colors.interactive.hover.alpha(0.5)))
                 .child(img(TextureAsset::ColorWheelRing.texture()).size(px(14.)))
                 .tooltip_text("Has saved edits"),
-        );
-    }
-    let overlay_pool = pool.clone();
-    let overlay_path = path.clone();
-    let card = card.overlay(
+        )
+    })
+    .overlay({
+        let overlay_pool = pool.clone();
+        let overlay_path = path.clone();
         div()
             .id(SharedString::from(format!(
                 "export-media-select-wrap-{}",
@@ -300,9 +264,9 @@ fn render_export_card(
                             .context("Failed to update export media selection")
                     );
                 }),
-            ),
-    );
-    card.on_click({
+            )
+    })
+    .on_click({
         let pool = pool;
         move |_event, _window, app| {
             let path = path.clone();
@@ -314,11 +278,20 @@ fn render_export_card(
     })
 }
 
-pub(super) struct ExportWindowOverlay(Entity<ExportWindow>);
+/// A thin wrapper to make entity overlayable
+pub struct ExportWindowOverlay {
+    window: Entity<ExportWindow>,
+}
+
+impl ExportWindowOverlay {
+    pub(super) fn new(window: Entity<ExportWindow>) -> Self {
+        Self { window }
+    }
+}
 
 impl Overlayable for ExportWindowOverlay {
     fn id(&self) -> ElementId {
-        ElementId::View(self.0.entity_id())
+        ElementId::View(self.window.entity_id())
     }
 
     fn dismiss(&self) -> bool {
@@ -326,6 +299,6 @@ impl Overlayable for ExportWindowOverlay {
     }
 
     fn render_window(&self, _window: &mut Window, _cx: &mut App) -> AnyElement {
-        self.0.clone().into_any_element()
+        self.window.clone().into_any_element()
     }
 }
