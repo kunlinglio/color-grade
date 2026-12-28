@@ -83,7 +83,7 @@ pub struct ExportTask {
 impl ExportTask {
     pub(super) fn new(
         thread_pool: Arc<ThreadPool>,
-        medias: Vec<(Arc<Media>, SessionSnapshot)>,
+        medias: Vec<(Arc<Media>, anyhow::Result<SessionSnapshot>)>,
         options: ExportOptions,
         default_color_space: OutputColorSpace,
         progress: Arc<ExportProgress>,
@@ -105,20 +105,20 @@ impl ExportTask {
             let source_paths: HashSet<_> =
                 medias.iter().map(|(media, _)| media.path.clone()).collect();
             for (media, snapshot) in medias.into_iter() {
-                if let Some(message) = &folder_error {
-                    progress.finish_one();
-                    result.push((media, Err(anyhow::anyhow!("{message}"))));
-                    continue;
-                }
-                let res = Self::render_media(
-                    &media,
-                    snapshot,
-                    &backend,
-                    &thread_pool,
-                    &options,
-                    default_color_space,
-                    &source_paths,
-                );
+                let res = snapshot.and_then(|snapshot| {
+                    if let Some(message) = &folder_error {
+                        return Err(anyhow::anyhow!("{message}"));
+                    }
+                    Self::render_media(
+                        &media,
+                        snapshot,
+                        &backend,
+                        &thread_pool,
+                        &options,
+                        default_color_space,
+                        &source_paths,
+                    )
+                });
                 progress.finish_one();
                 match res {
                     Ok((res, event)) => {

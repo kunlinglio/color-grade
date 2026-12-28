@@ -358,62 +358,45 @@ impl ProjectRuntime {
             } => {
                 // Resolve the latest snapshot for each media:
                 // opened session (live) > pending edits in memory > saved edits in store.
-                let opened_snapshot = 'opened: {
-                    let Some(opened) = &self.opened else {
-                        break 'opened Ok(None);
-                    };
-                    let rel_path = opened.rel_path.clone();
+                let opened = self.opened.as_ref().filter(|opened| {
+                    let path = self.root.resolve(&opened.rel_path);
+                    medias.iter().any(|media| media.path.as_path() == path)
+                });
+                let opened_snapshot = if let Some(opened) = opened {
                     let (snap_tx, snap_rx) = oneshot::channel();
-                    if let Err(e) = opened.save_tx.force_send(snap_tx) {
-                        break 'opened Err(anyhow::anyhow!(
-                            "Failed to send snapshot command to session: {e}"
-                        ));
-                    }
-                    match snap_rx.await {
-                        Ok(snapshot) => Ok(Some((rel_path, snapshot))),
-                        Err(_) => Err(anyhow::anyhow!("Session quit before replying snapshot")),
-                    }
-                };
-                let opened_snapshot = match opened_snapshot {
-                    Ok(snapshot) => snapshot,
-                    Err(e) => {
-                        error!("Failed to request snapshot from opened session for export: {e:#}");
-                        None
-                    }
-                };
-                let mut medias_with_snapshots = Vec::with_capacity(medias.len());
-                for media in medias {
-                    let snapshot = match self.rel_from_root(&media.path) {
-                        Ok(rel_path) => {
-                            if let Some((opened_rel_path, snapshot)) = &opened_snapshot
-                                && *opened_rel_path == rel_path
-                            {
-                                snapshot.clone()
-                            } else if let Some(snapshot) = self.to_save.get(&rel_path) {
-                                snapshot.clone()
-                            } else {
-                                match self.store.load_edits(&rel_path) {
-                                    Ok(snapshot) => snapshot,
-                                    Err(e) => {
-                                        error!(
-                                            "Failed to load edits for export media {}: {e:#}",
-                                            media.path.display()
-                                        );
-                                        SessionSnapshot::default()
-                                    }
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            error!(
-                                "Failed to locate export media {} in project root: {e:#}",
-                                media.path.display()
-                            );
-                            SessionSnapshot::default()
-                        }
+                    let snapshot = if opened.save_tx.force_send(snap_tx).is_err() {
+                        Err("The opened session stopped accepting snapshot requests")
+                    } else {
+                        snap_rx
+                            .await
+                            .map_err(|_| "The opened session quit before returning its snapshot")
                     };
-                    medias_with_snapshots.push((media, snapshot));
-                }
+                    Some((opened.rel_path.clone(), snapshot))
+                } else {
+                    None
+                };
+                let medias_with_snapshots = medias
+                    .into_iter()
+                    .map(|media| {
+                        let snapshot = self
+                            .rel_from_root(&media.path)
+                            .and_then(|rel_path| {
+                                if let Some((opened_rel_path, snapshot)) = &opened_snapshot
+                                    && *opened_rel_path == rel_path
+                                {
+                                    snapshot.clone().map_err(anyhow::Error::msg)
+                                } else if let Some(snapshot) = self.to_save.get(&rel_path) {
+                                    Ok(snapshot.clone())
+                                } else {
+                                    self.store.load_edits(&rel_path)
+                                }
+                            })
+                            .with_context(|| {
+                                format!("Failed to resolve edits for export of {}", media.path)
+                            });
+                        (media, snapshot)
+                    })
+                    .collect();
                 let task = ExportTask::new(
                     self.thread_pool.clone(),
                     medias_with_snapshots,

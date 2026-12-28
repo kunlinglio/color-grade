@@ -106,7 +106,10 @@ impl ProjectStore {
             None => SessionSnapshot::default(),
             Some((payload, version)) => {
                 // TODO: Handle migrate
-                assert_eq!(version, EDITS_PAYLOAD_VERSION);
+                anyhow::ensure!(
+                    version == EDITS_PAYLOAD_VERSION,
+                    "Unsupported edits payload version {version} (expected {EDITS_PAYLOAD_VERSION})"
+                );
                 serde_json::from_str(&payload)?
             }
         };
