@@ -250,9 +250,8 @@ impl Session {
                 async move {
                     let (from, width, height, render_option, mut trace) = request;
                     trace.mark("Queue in OneFlight");
-                    let (graph, detail) = render_backend
-                        .handle_scope(from, width, height, render_option)
-                        .await;
+                    let (graph, detail) =
+                        render_backend.handle_scope(from, width, height, render_option);
                     trace.mark_with_event("Render scopes", detail);
                     (graph, trace)
                 }

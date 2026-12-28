@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
-use async_trait::async_trait;
 
 use color_grade_executor::ThreadPool;
 use color_grade_executor::prelude::*;
@@ -171,7 +170,6 @@ fn get_slot<'a>(remains: &'a RemainsSlot, mut_index: usize, index: usize) -> &'a
     }
 }
 
-#[async_trait]
 impl RenderBackend for CPUBackend {
     fn prepare_source(
         &self,
@@ -305,7 +303,7 @@ impl RenderBackend for CPUBackend {
         )
     }
 
-    async fn handle_scope(
+    fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,
@@ -346,12 +344,13 @@ impl RenderBackend for CPUBackend {
         let (
             ((waveform, waveform_event), (vectorscope, vectorscope_event)),
             ((y_histogram, rgb_histogram), histogram_event),
-        ) = pool
-            .join(
+        ) = self.thread_pool.run(async move {
+            pool.join(
                 async move { pair_pool.join(waveform, vectorscope).await },
                 histogram,
             )
-            .await;
+            .await
+        });
         let mut slowest = [waveform_event, vectorscope_event, histogram_event]
             .into_iter()
             .max_by_key(|event| event.total())

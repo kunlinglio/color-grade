@@ -28,7 +28,6 @@ rust-version = "1.100"
 [workspace.dependencies]
 anyhow = "1.0.104"
 async-task = "4.8.0"
-async-trait = "0.1.92"
 async-channel = "2.5.0"
 atomic_enum = "0.3.0"
 chrono = "0.4.45"

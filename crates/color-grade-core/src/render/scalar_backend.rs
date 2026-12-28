@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
-use async_trait::async_trait;
 
 use color_grade_executor::ThreadPool;
 
@@ -178,7 +177,6 @@ fn write_slot(
     Ok(())
 }
 
-#[async_trait]
 impl RenderBackend for ScalarBackend {
     fn prepare_source(
         &self,
@@ -265,7 +263,7 @@ impl RenderBackend for ScalarBackend {
         (BackendFrame::new(buffer), Arc::new(rendered), detail)
     }
 
-    async fn handle_scope(
+    fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,

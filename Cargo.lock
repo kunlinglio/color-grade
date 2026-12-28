@@ -946,7 +946,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel",
- "async-trait",
  "atomic_enum",
  "chrono",
  "color-grade-executor",
