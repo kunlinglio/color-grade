@@ -42,12 +42,16 @@ pub(crate) fn bind_keys(app: &mut App) {
     app.on_action(|_: &Save, cx: &mut App| {
         let Some(window) = cx
             .active_window()
-            .and_then(|window| window.downcast::<MainWindow>())
+            .and_then(|window| window.downcast::<WindowRoot>())
         else {
             return;
         };
         cx.defer(move |cx| {
-            let _ = window.update(cx, |main_window, _window, cx| main_window.save(cx));
+            let _ = window.update(cx, |root, _window, cx| {
+                if let Some(main_window) = root.content::<MainWindow>() {
+                    main_window.update(cx, |this, cx| this.save(cx));
+                }
+            });
         });
     });
 }

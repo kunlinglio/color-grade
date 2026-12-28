@@ -20,6 +20,10 @@ impl WindowRoot {
             context_menu: cx.new(|_| ContextMenuForWindow::default()),
         }
     }
+
+    pub(crate) fn content<V: 'static>(&self) -> Option<Entity<V>> {
+        self.view.clone().downcast().ok()
+    }
 }
 
 impl Render for WindowRoot {
