@@ -172,12 +172,14 @@ impl MediaPool {
         selected: bool,
         cx: &mut Context<Self>,
     ) {
-        if selected {
-            self.selected.insert(path.to_path_buf());
+        let changed = if selected {
+            self.selected.insert(path.to_path_buf())
         } else {
-            self.selected.remove(path);
+            self.selected.remove(path)
+        };
+        if changed {
+            cx.notify();
         }
-        cx.notify();
     }
 
     pub(super) fn get_selected_media<T>(

@@ -328,7 +328,7 @@ impl Render for MainWindow {
             )
             .child(
                 div()
-                    .gap_2()
+                    .gap_5()
                     .flex()
                     .child(
                         // Export panel

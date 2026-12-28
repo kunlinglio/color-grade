@@ -5,8 +5,8 @@ use color_grade_core::diagnostics::format_error;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, PathPromptOptions, Render, SharedString, Size,
-    StatefulInteractiveElement, Styled, Task, WeakEntity, Window, div, img, px,
+    ParentElement, PathPromptOptions, Render, SharedString, Size, StatefulInteractiveElement,
+    Styled, Task, WeakEntity, Window, div, img, px,
 };
 use gpui_base::StyledExt as _;
 use strum::EnumIter;
@@ -61,8 +61,8 @@ impl SelectOption for ExportBackend {
 
     fn display(self, _app: &App) -> impl IntoElement {
         match self {
-            ExportBackend::CPU => Text::new("CPU Backend").content(),
-            ExportBackend::Scalar => Text::new("Scalar Backend").content(),
+            ExportBackend::CPU => Text::new("CPU").content(),
+            ExportBackend::Scalar => Text::new("Scalar").content(),
         }
     }
 
@@ -192,7 +192,7 @@ impl ExportWindow {
         let backend_popup = cx.new(|cx| {
             let weak_this = weak_this.clone();
             let mut button = PopupButton::new("export-backend")
-                .min_width(px(140.))
+                .min_width(px(00.))
                 .tooltip("Export backend")
                 .on_select_changed(move |backend: ExportBackend, _window, app| {
                     log_if_err!(
@@ -211,7 +211,7 @@ impl ExportWindow {
         let format_popup = cx.new(|cx| {
             let weak_this = weak_this.clone();
             let mut button = PopupButton::new("export-format")
-                .min_width(px(140.))
+                .min_width(px(90.))
                 .tooltip("Export format")
                 .on_select_changed(move |format: ExportFormatOption, _window, app| {
                     log_if_err!(
@@ -621,7 +621,6 @@ fn render_export_card(
             .top(px(3.))
             .right(px(3.))
             // To avoid double toggle
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 CheckBox::new(SharedString::from(format!(
@@ -630,21 +629,32 @@ fn render_export_card(
                 )))
                 .when(is_selected, |checkbox| checkbox.select())
                 .on_change(move |checked, _window, app| {
-                    let path = overlay_path.clone();
+                    if app.has_active_drag() {
+                        return;
+                    }
                     log_if_err!(
                         overlay_pool
                             .update(app, |pool, cx| {
-                                pool.set_selected_flag(&path, checked, cx);
+                                pool.set_selected_flag(&overlay_path, checked, cx);
                             })
                             .context("Failed to update export media selection")
                     );
                 }),
             )
     })
+    .on_sweep({
+        let pool = pool.clone();
+        let path = path.clone();
+        move |_, app| {
+            log_if_err!(
+                pool.update(app, |pool, cx| pool.toggle_selected(&path, cx))
+                    .context("Failed to toggle export media selection while sweeping")
+            );
+        }
+    })
     .on_click({
         let pool = pool;
         move |_event, _window, app| {
-            let path = path.clone();
             log_if_err!(
                 pool.update(app, |pool, cx| pool.toggle_selected(&path, cx))
                     .context("Failed to toggle export media selection")

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -135,10 +136,76 @@ pub struct MediaCard {
     selected: bool,
     dotted: bool,
     tooltip: Option<Tooltip>,
+    on_sweep: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_double_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     on_aux_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     style: StyleRefinement,
+}
+
+#[derive(Clone, Copy, Default)]
+enum SweepVisit {
+    #[default]
+    Outside,
+    Pressed(Point<Pixels>),
+    Swept,
+}
+
+fn sweep_hitbox(
+    visit: Entity<Cell<SweepVisit>>,
+    on_sweep: Rc<dyn Fn(&mut Window, &mut App)>,
+) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event({
+                let visit = visit.clone();
+                let hitbox = hitbox.clone();
+                move |event: &MouseDownEvent, phase, window, app| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    if event.button == MouseButton::Left {
+                        visit.read(app).set(if hitbox.is_hovered(window) {
+                            SweepVisit::Pressed(event.position)
+                        } else {
+                            SweepVisit::Outside
+                        });
+                    }
+                }
+            });
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, app| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let visit = visit.read(app);
+                if !event.dragging() {
+                    visit.set(SweepVisit::Outside);
+                    return;
+                }
+
+                let hovered = hitbox.is_hovered(window);
+                let should_sweep = match visit.get() {
+                    SweepVisit::Outside => hovered,
+                    SweepVisit::Pressed(origin) => (event.position - origin).magnitude() > 4.0,
+                    SweepVisit::Swept => false,
+                };
+
+                if should_sweep {
+                    visit.set(if hovered {
+                        SweepVisit::Swept
+                    } else {
+                        SweepVisit::Outside
+                    });
+                    on_sweep(window, app);
+                } else if !hovered && matches!(visit.get(), SweepVisit::Swept) {
+                    visit.set(SweepVisit::Outside);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 impl MediaCard {
@@ -155,6 +222,7 @@ impl MediaCard {
             selected: false,
             dotted: false,
             tooltip: None,
+            on_sweep: None,
             on_click: None,
             on_double_click: None,
             on_aux_click: None,
@@ -202,6 +270,11 @@ impl MediaCard {
         self
     }
 
+    pub fn on_sweep(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_sweep = Some(Rc::new(handler));
+        self
+    }
+
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -234,7 +307,7 @@ impl Styled for MediaCard {
 }
 
 impl RenderOnce for MediaCard {
-    fn render(self, _window: &mut Window, app: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, app: &mut App) -> impl IntoElement {
         const PADDING: f32 = 6.0;
 
         let theme = get_theme(app);
@@ -250,6 +323,7 @@ impl RenderOnce for MediaCard {
             selected,
             dotted,
             tooltip,
+            on_sweep,
             on_click,
             on_double_click,
             on_aux_click,
@@ -339,7 +413,7 @@ impl RenderOnce for MediaCard {
             });
 
         div()
-            .id(id)
+            .id(id.clone())
             .relative()
             .w(size.width)
             .h(size.height)
@@ -358,6 +432,15 @@ impl RenderOnce for MediaCard {
             })
             .when(dotted, |card| card.child(Dot::new().offset(-3.0)))
             .refine_style(&style)
+            .when_some(on_sweep, {
+                let id = id.clone();
+                move |card, on_sweep| {
+                    let visit = window.use_keyed_state((id, "sweep-visit"), app, |_, _| {
+                        Cell::new(SweepVisit::Outside)
+                    });
+                    card.child(sweep_hitbox(visit, on_sweep))
+                }
+            })
             .child(thumb)
             .child(footer)
             .when_some(on_click, |card, on_click| {
