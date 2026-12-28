@@ -8,7 +8,7 @@ use gpui_base::slider::{Slider as BaseSlider, SliderIndicator, SliderThumb, Slid
 use gpui_base::slider::{SliderEvent, SliderState, SliderValue};
 
 use crate::components::{Text, TextInput};
-use crate::get_theme;
+use crate::theme::get_theme;
 
 #[derive(IntoElement)]
 pub struct Slider {

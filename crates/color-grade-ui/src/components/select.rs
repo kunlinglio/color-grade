@@ -7,7 +7,7 @@ use strum::IntoEnumIterator;
 
 use crate::assets::AppIcon;
 use crate::components::{Button, Dot, Icon, Menu, MenuItem};
-use crate::get_theme;
+use crate::theme::get_theme;
 
 /// A value that can be an option.
 pub trait SelectOption: Copy + PartialEq + IntoEnumIterator + 'static {

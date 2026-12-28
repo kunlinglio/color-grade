@@ -2,7 +2,7 @@ use gpui::prelude::*;
 use gpui::*;
 
 use crate::components::Text;
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::NODES_PADDING;
 

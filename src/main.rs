@@ -75,9 +75,11 @@ fn main() {
     logger::init(logger::LogLevel::Debug);
     logger::add_file_sink(log_dir.join(format!("{}.log", chrono::Local::now().format("%Y-%m-%d"))))
         .expect("Failed to open the log file");
+    color_grade_core::info!("Log writing to {}", log_dir.display());
     let global_store = args
         .resolve_global_store_dir()
         .expect("Failed to resolve the global store");
+    color_grade_core::info!("Use {} as global store", global_store.display());
     heifer::image_crate::register_image_decoder_hooks()
         .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
     let cg_app =

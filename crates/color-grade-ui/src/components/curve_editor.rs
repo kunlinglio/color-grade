@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 
-use crate::{Theme, get_theme};
+use crate::theme::{Theme, get_theme};
 use color_grade_core::math::spline;
 
 use super::ResizeSensitive;

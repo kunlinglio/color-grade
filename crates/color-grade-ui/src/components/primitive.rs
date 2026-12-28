@@ -7,7 +7,7 @@ use gpui_base::StyledExt;
 use gpui_base::input::{Input, InputEditorStyle, InputState};
 
 use crate::assets::AppIcon;
-use crate::get_theme;
+use crate::theme::get_theme;
 
 #[derive(IntoElement)]
 pub struct Text {

@@ -31,7 +31,8 @@ use super::components::{
     h_floating_resizable, resizable_panel, v_floating_resizable, v_resizable,
 };
 use super::main_window::editor::Editor;
-use super::{SettingsWindow, Theme, get_theme};
+use super::settings_window::SettingsWindow;
+use super::theme::{Theme, get_theme};
 
 actions!(color_grade, [Save]);
 

@@ -13,7 +13,7 @@ use ui::UITab;
 
 use crate::assets::AppIcon;
 use crate::components::{Icon, TitleBar, VerticalSelect, open_window};
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::components::{SelectOption, Text};
 

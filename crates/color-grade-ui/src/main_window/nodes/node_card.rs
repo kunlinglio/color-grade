@@ -3,7 +3,7 @@ use gpui::*;
 
 use crate::assets::AppIcon;
 use crate::components::{Button, Icon, Outline, Text};
-use crate::get_theme;
+use crate::theme::get_theme;
 use crate::main_window::editor::Editor;
 use color_grade_core::project::{Node, NodeId, NodeKind, Source, WorkflowDiff, WorkflowTopoDiff};
 

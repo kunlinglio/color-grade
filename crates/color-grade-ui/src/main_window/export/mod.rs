@@ -21,7 +21,7 @@ use crate::assets::AppIcon;
 use crate::components::{
     Alert, Button, DialogWindowExt, Icon, Loading, Overlay, ProgressBar, Text,
 };
-use crate::get_theme;
+use crate::theme::get_theme;
 
 pub(super) struct Export {
     project_root: ProjectRoot,

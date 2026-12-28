@@ -7,7 +7,7 @@ use strum::EnumIter;
 
 use crate::assets::AppIcon;
 use crate::components::{HorizontalSelect, Icon, ResizeSensitive, SelectOption, Text};
-use crate::get_theme;
+use crate::theme::get_theme;
 use color_grade_core::diagnostics::TraceEvent;
 use color_grade_core::render::{RenderedFrame, ScopeGraph};
 

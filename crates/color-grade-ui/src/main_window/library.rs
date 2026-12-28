@@ -12,7 +12,7 @@ use crate::assets::{AppIcon, TextureAsset};
 use crate::components::{
     Alert, DialogWindowExt as _, Icon, MediaCard, PopupButton, SelectOption, Text, TooltipExt as _,
 };
-use crate::get_theme;
+use crate::theme::get_theme;
 use crate::main_window::Editor;
 use color_grade_core::media::{self, LibraryItem, Media, MediaSubscription};
 use color_grade_core::thumbnail::ThumbnailManagerClient;

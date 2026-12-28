@@ -5,7 +5,7 @@ use gpui::*;
 use gpui_base::StyledExt;
 use uuid::Uuid;
 
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::{Button, Dialog, ScrollArea, Text};
 

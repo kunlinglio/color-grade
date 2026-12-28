@@ -13,7 +13,9 @@ use crate::components::Alert;
 
 use super::assets::AppAssets;
 use super::components::DialogAppExt as _;
-use super::{MainWindow, ProjectManagerWindow, init_theme};
+use super::main_window::MainWindow;
+use super::project_manager_window::ProjectManagerWindow;
+use super::theme::init_theme;
 
 pub struct ColorGradeApp {
     project_manager: ProjectManagerHandler,

@@ -7,7 +7,7 @@ use gpui_base::{InteractiveElementExt, StyledExt};
 
 use crate::assets::AppIcon;
 use crate::components::Dot;
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::{CheckBox, Icon, Text, Tooltip};
 

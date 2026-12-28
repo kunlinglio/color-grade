@@ -9,7 +9,7 @@ use strum::EnumIter;
 
 use crate::assets::AppIcon;
 use crate::components::{HorizontalSelect, Icon, SelectOption};
-use crate::get_theme;
+use crate::theme::get_theme;
 use color_grade_core::media::{Media, RawDecodeOptions};
 use color_grade_core::render::MediaTransform;
 

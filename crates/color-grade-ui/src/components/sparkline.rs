@@ -1,7 +1,7 @@
 use gpui::*;
 use gpui_base::StyledExt;
 
-use crate::get_theme;
+use crate::theme::get_theme;
 
 #[derive(IntoElement)]
 pub struct Sparkline {

@@ -23,7 +23,7 @@ use crate::components::{
     Alert, Button, CheckBox, DialogWindowExt, HorizontalSelect, Loading, MediaCard, Overlayable,
     PopupButton, ProgressBar, SelectOption, SliderRange, SliderWithField, Text, TooltipExt as _,
 };
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use crate::main_window::media_pool::{MediaPool, MediaPoolConfig};
 

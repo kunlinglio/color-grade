@@ -6,7 +6,7 @@ use gpui::*;
 use gpui_base::StyledExt;
 
 use crate::components::Tooltip;
-use crate::{Theme, get_theme};
+use crate::theme::{Theme, get_theme};
 
 #[derive(IntoElement)]
 pub struct Button {

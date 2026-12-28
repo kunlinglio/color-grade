@@ -5,7 +5,7 @@ use gpui::*;
 use gpui_base as base;
 use gpui_base::{ElementExt, ResizablePanel, StyledExt};
 
-use crate::get_theme;
+use crate::theme::get_theme;
 
 /// The handle used for divider.
 /// When idle: Show a grew divider line,

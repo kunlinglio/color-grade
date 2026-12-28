@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::*;
 
-use crate::{Theme, get_theme};
+use crate::theme::{Theme, get_theme};
 use color_grade_core::project::{EdgeTarget, Source};
 
 use super::Nodes;

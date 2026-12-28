@@ -7,7 +7,7 @@ use gpui::*;
 use gpui_base::{CheckboxState, StyledExt};
 
 use crate::assets::AppIcon;
-use crate::get_theme;
+use crate::theme::get_theme;
 
 #[derive(IntoElement)]
 pub struct CheckBox {

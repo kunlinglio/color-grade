@@ -13,11 +13,12 @@ use crate::components::{
     Button, CardGrid, ContextMenuWindowExt as _, DialogWindowExt as _, Icon, MediaCard, Menu,
     MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _, open_window,
 };
-use crate::{Theme, get_theme};
+use crate::theme::{Theme, get_theme};
 
 use super::app::ColorGradeApp;
 use super::components::Alert;
-use super::{MainWindow, SettingsWindow};
+use super::main_window::MainWindow;
+use super::settings_window::SettingsWindow;
 
 pub struct ProjectManagerWindow {
     project_manager: ProjectManagerHandler,

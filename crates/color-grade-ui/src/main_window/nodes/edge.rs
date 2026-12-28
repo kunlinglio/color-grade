@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::*;
 
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::Nodes;
 use super::port::{InputPort, OutputPort};

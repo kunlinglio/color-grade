@@ -8,7 +8,7 @@ use gpui::{
     deferred, div, point, px,
 };
 
-use crate::get_theme;
+use crate::theme::get_theme;
 
 pub trait Overlayable: 'static + Sized {
     fn id(&self) -> ElementId;

@@ -16,7 +16,7 @@ use crate::assets::{AppIcon, TextureAsset};
 use crate::components::{
     Button, Icon, Loading, PopupButton, ResizeSensitive, SelectOption, Sparkline, Text,
 };
-use crate::get_theme;
+use crate::theme::get_theme;
 
 use super::editor::Editor;
 

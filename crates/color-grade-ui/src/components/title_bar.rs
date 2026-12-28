@@ -4,7 +4,7 @@ use gpui_base::StyledExt;
 
 use crate::assets::AppIcon;
 use crate::components::{Icon, TooltipExt};
-use crate::get_theme;
+use crate::theme::get_theme;
 
 const MACOS_LEFT_PADDING: Pixels = px(80.);
 const OTHER_LEFT_PADDING: Pixels = px(12.);

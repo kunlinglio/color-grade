@@ -6,7 +6,7 @@ use gpui_base::{
     StyledExt as _,
 };
 
-use crate::{Theme, get_theme};
+use crate::theme::{Theme, get_theme};
 
 type ContentHeightFn = Rc<dyn Fn(Pixels, &mut Window, &mut App) -> Pixels>;
 

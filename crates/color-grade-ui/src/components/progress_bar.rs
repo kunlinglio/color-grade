@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use gpui::*;
 
-use crate::get_theme;
+use crate::theme::get_theme;
 use color_grade_core::task::{Progress, ProgressNotifier};
 
 enum Phase {
