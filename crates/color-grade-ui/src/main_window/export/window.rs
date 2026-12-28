@@ -16,7 +16,6 @@ use color_grade_core::project::{
     ExportFormat, ExportOptions, ExportProgress, PNGPrecision, ProjectRuntimeHandler,
 };
 use color_grade_core::settings;
-use color_grade_core::task::Progress as _;
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 
 use crate::assets::TextureAsset;
@@ -29,6 +28,7 @@ use crate::theme::get_theme;
 use crate::main_window::media_pool::{MediaPool, MediaPoolConfig};
 
 use super::Export;
+use super::results::ExportResults;
 
 #[derive(EnumIter, PartialEq, Clone, Copy)]
 enum ExportBackend {
@@ -350,14 +350,9 @@ impl ExportWindow {
             });
             return;
         }
-        let (progress_tx, progress_changes) = async_channel::bounded(1);
-        let mut progress = ExportProgress::new(total);
-        progress.on_change(move || {
-            let _ = progress_tx.try_send(());
-        });
         let progress = match self
             .progress_bar
-            .update(cx, |bar, cx| bar.track(progress, cx))
+            .update(cx, |bar, cx| bar.track(ExportProgress::new(total), cx))
         {
             Ok(progress) => progress,
             Err(e) => {
@@ -369,16 +364,16 @@ impl ExportWindow {
                 return;
             }
         };
-        let task = cx.spawn({
+        let batch = ExportResults::new(&selected);
+        let start_export = {
             let project_runtime = self.project_runtime.clone();
             let options = self.options.clone();
-            let progress = progress.clone();
-            async move |_this, _app| project_runtime.export(selected, options, progress).await
-        });
+            async move { project_runtime.export(selected, options, progress).await }
+        };
         log_if_err!(
             self.father
                 .update(cx, |this, cx| {
-                    this.submit_task(cx, task, &progress, progress_changes);
+                    this.submit_task(cx, start_export, batch);
                     cx.notify();
                 })
                 .context("failed to submit task to export")

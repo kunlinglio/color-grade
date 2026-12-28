@@ -2,14 +2,18 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
+use std::task::{Context, Poll, ready};
 
 use anyhow::Context as _;
-use color_grade_executor::{Task, ThreadPool};
+use futures::Stream;
 use image::buffer::ConvertBuffer;
 use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 use uuid::Uuid;
+
+use color_grade_executor::{Task, ThreadPool, yield_now};
 
 use crate::color::{aces_cct, display_p3};
 use crate::diagnostics::TraceEvent;
@@ -22,8 +26,10 @@ use crate::task::{Progress, ProgressNotifier};
 use super::{SessionSnapshot, Workflow};
 
 #[derive(Debug)]
-pub struct ExportResult {
-    pub res: Vec<(Arc<Media>, anyhow::Result<AbsolutePath>)>,
+pub struct ExportMediaResult {
+    /// Position of this media in the submitted batch.
+    pub index: usize,
+    pub result: anyhow::Result<AbsolutePath>,
 }
 
 #[derive(Clone)]
@@ -77,7 +83,8 @@ pub enum PNGPrecision {
 }
 
 pub struct ExportTask {
-    background_task: Task<ExportResult>,
+    background_task: Option<Task<()>>,
+    results: Pin<Box<async_channel::Receiver<ExportMediaResult>>>,
 }
 
 impl ExportTask {
@@ -88,10 +95,10 @@ impl ExportTask {
         default_color_space: OutputColorSpace,
         progress: Arc<ExportProgress>,
     ) -> Self {
+        let (result_tx, result_rx) = async_channel::unbounded();
         let task = thread_pool.clone().spawn(async move {
             // TODO: make this trace begin and end in the ui's side
             let mut trace = TraceEvent::new("Export task");
-            let mut result = Vec::new();
             let folder = &options.folder;
             let folder_error = match fs::create_dir_all(folder) {
                 Ok(()) if folder.is_dir() => None,
@@ -104,8 +111,8 @@ impl ExportTask {
             let backend = new_backend(thread_pool.clone(), &options.backend);
             let source_paths: HashSet<_> =
                 medias.iter().map(|(media, _)| media.path.clone()).collect();
-            for (media, snapshot) in medias.into_iter() {
-                let res = snapshot.and_then(|snapshot| {
+            for (index, (media, snapshot)) in medias.into_iter().enumerate() {
+                let result = snapshot.and_then(|snapshot| {
                     if let Some(message) = &folder_error {
                         return Err(anyhow::anyhow!("{message}"));
                     }
@@ -119,23 +126,20 @@ impl ExportTask {
                         &source_paths,
                     )
                 });
+                let result = result.map(|(path, event)| {
+                    trace.mark_with_event("Export one", event);
+                    path
+                });
                 progress.finish_one();
-                match res {
-                    Ok((res, event)) => {
-                        trace.mark_with_event("Export one", event);
-                        result.push((media, Ok(res)));
-                    }
-                    Err(e) => {
-                        result.push((media, Err(e)));
-                    }
-                }
+                let _ = result_tx.try_send(ExportMediaResult { index, result });
+                yield_now().await;
             }
             trace.mark("Finish export all");
             trace.print();
-            ExportResult { res: result }
         });
         ExportTask {
-            background_task: task,
+            background_task: Some(task),
+            results: Box::pin(result_rx),
         }
     }
 
@@ -261,9 +265,21 @@ impl ExportTask {
         }
         result
     }
+}
 
-    pub(super) async fn result(&mut self) -> ExportResult {
-        (&mut self.background_task).await
+impl Stream for ExportTask {
+    type Item = ExportMediaResult;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if let Some(result) = ready!(self.results.as_mut().poll_next(cx)) {
+            return Poll::Ready(Some(result));
+        }
+
+        if let Some(task) = &mut self.background_task {
+            ready!(Pin::new(task).poll(cx));
+            self.background_task = None;
+        }
+        Poll::Ready(None)
     }
 }
 

@@ -25,7 +25,7 @@ use crate::settings::ProjectSettingsContext;
 use crate::thumbnail::ThumbnailManager;
 use crate::thumbnail::ThumbnailManagerClient;
 
-use super::export::{ExportOptions, ExportProgress, ExportResult, ExportTask};
+use super::export::{ExportOptions, ExportProgress, ExportTask};
 use super::session::Session;
 use super::store::ProjectStore;
 use super::{OpenProgress, ProjectSummary, SessionSnapshot};
@@ -61,7 +61,6 @@ pub struct ProjectRuntime {
     render_backend: Arc<dyn RenderBackend>,
     store: ProjectStore,
     settings: Arc<ProjectSettingsContext>,
-    export_task: Option<(ExportTask, oneshot::Sender<ExportResult>)>,
 
     // Services
     media_manager: MediaManager,
@@ -116,7 +115,6 @@ impl ProjectRuntime {
             media_manager,
             thumbnail_manager,
             thread_pool,
-            export_task: None,
             render_backend,
             store: project_store,
             settings: project_settings.clone(),
@@ -215,15 +213,6 @@ impl ProjectRuntime {
                     if changed {
                         self.publish_edit_state();
                     }
-                },
-                export_res = async {
-                    let Some((task, _tx)) = self.export_task.as_mut() else {
-                        return std::future::pending().await;
-                    };
-                    task.result().await
-                }.fuse() => {
-                    let (_task, tx) = self.export_task.take().unwrap();
-                    let _ = tx.send(export_res);
                 },
                 _ = self.media_manager.handle_event().fuse() => {},
                 _ = self.thumbnail_manager.handle_event().fuse() => {},
@@ -353,7 +342,7 @@ impl ProjectRuntime {
             Command::Export {
                 medias,
                 options,
-                res_tx,
+                task_tx,
                 progress,
             } => {
                 // Resolve the latest snapshot for each media:
@@ -405,7 +394,10 @@ impl ProjectRuntime {
                         .resolve(|settings| &settings.default_output_color_space),
                     progress,
                 );
-                self.export_task = Some((task, res_tx));
+                if task_tx.is_canceled() {
+                    return;
+                }
+                let _ = task_tx.send(task);
             }
         }
     }
@@ -561,13 +553,13 @@ impl ProjectRuntimeHandler {
         medias: Vec<Arc<Media>>,
         options: ExportOptions,
         progress: Arc<ExportProgress>,
-    ) -> anyhow::Result<ExportResult> {
+    ) -> anyhow::Result<ExportTask> {
         let (tx, rx) = oneshot::channel();
         self.cmd_sender
             .unbounded_send(Command::Export {
                 medias,
                 options,
-                res_tx: tx,
+                task_tx: tx,
                 progress,
             })
             .map_err(|_| anyhow::anyhow!("Project Runtime thread has quit"))?;
@@ -597,7 +589,7 @@ enum Command {
     Export {
         medias: Vec<Arc<Media>>,
         options: ExportOptions,
-        res_tx: oneshot::Sender<ExportResult>,
+        task_tx: oneshot::Sender<ExportTask>,
         progress: Arc<ExportProgress>,
     },
     Save {
