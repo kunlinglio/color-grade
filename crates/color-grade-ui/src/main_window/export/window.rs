@@ -192,7 +192,7 @@ impl ExportWindow {
         let backend_popup = cx.new(|cx| {
             let weak_this = weak_this.clone();
             let mut button = PopupButton::new("export-backend")
-                .min_width(px(00.))
+                .min_width(px(90.))
                 .tooltip("Export backend")
                 .on_select_changed(move |backend: ExportBackend, _window, app| {
                     log_if_err!(
@@ -458,10 +458,18 @@ impl Render for ExportWindow {
                             "Export Folder",
                             Button::new("export-folder")
                                 .normal()
+                                .min_w_0()
                                 .p_1()
                                 .items_center()
                                 .tooltip(folder.clone())
-                                .child(Text::new(folder).hint())
+                                .child(
+                                    Text::new(folder)
+                                        .hint()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis_middle(),
+                                )
                                 .on_click(move |_event, _window, app| {
                                     let rx = app.prompt_for_paths(PathPromptOptions {
                                         files: false,
@@ -578,7 +586,7 @@ fn option_row(label: &'static str, control: impl IntoElement) -> impl IntoElemen
         .items_center()
         .justify_between()
         .gap_2()
-        .child(Text::new(label).content())
+        .child(Text::new(label).content().flex_none())
         .child(control)
 }
 
