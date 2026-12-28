@@ -97,6 +97,7 @@ pub(super) struct MediaPool {
     width: Pixels,
     selected: HashSet<PathBuf>,
     render_card: Rc<dyn Fn(MediaCard, &LibraryItem, bool, &mut App) -> MediaCard + 'static>,
+    on_selection_changed: Option<Rc<dyn Fn(&mut App)>>,
 }
 
 impl MediaPool {
@@ -115,7 +116,12 @@ impl MediaPool {
             width: px(200.),
             selected: HashSet::new(),
             render_card: Rc::new(|card, _, _, _| card),
+            on_selection_changed: None,
         }
+    }
+
+    pub(super) fn on_selection_changed(&mut self, callback: impl Fn(&mut App) + 'static) {
+        self.on_selection_changed = Some(Rc::new(callback));
     }
 
     pub(super) fn set_render_card(
@@ -138,6 +144,14 @@ impl MediaPool {
             .collect();
         self.thumbnails.retain(|media, _| present.contains(media));
         cx.notify();
+    }
+
+    pub(super) fn get_item_count<T>(&self, filter: impl Fn(&LibraryItem) -> Option<T>) -> usize {
+        self.list
+            .all
+            .iter()
+            .filter_map(filter)
+            .count()
     }
 
     pub(super) fn set_filter(
@@ -164,6 +178,25 @@ impl MediaPool {
             self.selected.insert(path.to_path_buf());
         }
         cx.notify();
+        if let Some(callback) = &self.on_selection_changed {
+            callback(cx);
+        }
+    }
+
+    pub(super) fn set_all_selected(&mut self, selected: bool, cx: &mut Context<Self>) {
+        self.selected.clear();
+        if selected {
+            self.selected.extend(
+                self.list
+                    .visible()
+                    .iter()
+                    .map(|item| item.path().to_path_buf()),
+            );
+        }
+        cx.notify();
+        if let Some(callback) = &self.on_selection_changed {
+            callback(cx);
+        }
     }
 
     pub(super) fn set_selected_flag(
@@ -179,6 +212,9 @@ impl MediaPool {
         };
         if changed {
             cx.notify();
+            if let Some(callback) = &self.on_selection_changed {
+                callback(cx);
+            }
         }
     }
 
@@ -201,9 +237,10 @@ impl MediaPool {
             self.selected.insert(path.to_path_buf());
         }
         cx.notify();
+        if let Some(callback) = &self.on_selection_changed {
+            callback(cx);
+        }
     }
-
-    /// Drops all cached thumbnails and clears the selection.
 
     fn fetch_thumbs(&mut self, new_visible: HashSet<Arc<Media>>, cx: &mut Context<Self>) {
         const THUMBNAIL_SIZE: ThumbnailSize = ThumbnailSize::Px256;

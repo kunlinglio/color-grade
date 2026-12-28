@@ -291,6 +291,10 @@ impl ExportWindow {
                 },
                 cx,
             );
+            let weak_this = weak_this.clone();
+            pool.on_selection_changed(move |app| {
+                let _ = weak_this.update(app, |_, cx| cx.notify());
+            });
         });
         // construct loading task
         let runtime = project_runtime.clone();
@@ -389,6 +393,19 @@ impl Render for ExportWindow {
         let r_panel_w = (w * 0.3).clamp(300.0, 600.0);
         let theme = get_theme(cx);
         let weak_this = cx.weak_entity();
+        let (selected_count, total_count) = self.media_pool.read_with(cx, |this, _cx| {
+            (
+                this.get_selected_media(|library_item| match library_item {
+                    LibraryItem::Media { media, .. } => Some(media.clone()),
+                    LibraryItem::Missing { .. } => None,
+                })
+                .len(),
+                this.get_item_count(|library_item| match library_item {
+                    LibraryItem::Media { media, .. } => Some(media.clone()),
+                    LibraryItem::Missing { .. } => None,
+                }),
+            )
+        });
 
         div()
             .w(px(w))
@@ -399,25 +416,74 @@ impl Render for ExportWindow {
             // .border_color(theme.colors.border.subtle)
             .rounded(theme.radii.panel)
             .flex()
-            .child(
+            .child({
+                let weak_pool = self.media_pool.downgrade();
                 // left media pool
                 div()
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .v_flex()
                     .p_2()
                     .pr_0()
-                    .child(match &self.state {
-                        ItemLoadState::Loading { .. } => div()
-                            .size_full()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(match &self.state {
+                                ItemLoadState::Loading { .. } => div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(Loading::new().size(px(20.)))
+                                    .into_any_element(),
+                                ItemLoadState::Loaded => {
+                                    self.media_pool.clone().into_any_element()
+                                }
+                            }),
+                    )
+                    .child(
+                        // footer bar
+                        div()
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .child(Loading::new().size(px(20.)))
-                            .into_any_element(),
-                        ItemLoadState::Loaded => self.media_pool.clone().into_any_element(),
-                    }),
-            )
+                            .justify_between()
+                            .pr_2()
+                            .pt_1p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        CheckBox::new("export-select-all")
+                                            .when(
+                                                total_count > 0 && selected_count == total_count,
+                                                CheckBox::select,
+                                            )
+                                            .on_change(move |checked, _window, app| {
+                                                log_if_err!(
+                                                    weak_pool
+                                                        .update(app, |pool, cx| {
+                                                            pool.set_all_selected(checked, cx);
+                                                        })
+                                                        .context(
+                                                            "Failed to update export media selection"
+                                                        )
+                                                );
+                                            }),
+                                    )
+                                    .child(Text::new("Select all").content()),
+                            )
+                            .child(
+                                Text::new(format!(
+                                    "Select {selected_count} / {total_count} items"
+                                ))
+                                .hint(),
+                            ),
+                    )
+            })
             .child(
                 // right settings
                 div()
