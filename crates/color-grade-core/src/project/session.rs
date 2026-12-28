@@ -199,7 +199,7 @@ impl Session {
                 async move {
                     let (transform, mut trace, progress, decoded) = request;
                     let (source, event) =
-                        backend.prepare_source(decoded, &transform, progress.as_deref());
+                        backend.prepare_source(decoded, &transform, progress.as_deref()).await;
                     trace.mark_with_event("Prepare Source", event);
                     (source, trace, progress)
                 }
@@ -229,13 +229,15 @@ impl Session {
                         progress,
                     ) = request;
                     trace.mark("Queue in OneFlight");
-                    let (frame, rendered, tile_event) = backend.handle_render(
-                        list,
-                        render_option,
-                        monitor_output_transform,
-                        source,
-                        progress.as_deref(),
-                    );
+                    let (frame, rendered, tile_event) = backend
+                        .handle_render(
+                            list,
+                            render_option,
+                            monitor_output_transform,
+                            source,
+                            progress.as_deref(),
+                        )
+                        .await;
                     trace.mark_with_event("Render", tile_event);
                     (frame, rendered, trace, render_option)
                 }
@@ -250,8 +252,9 @@ impl Session {
                 async move {
                     let (from, width, height, render_option, mut trace) = request;
                     trace.mark("Queue in OneFlight");
-                    let (graph, detail) =
-                        render_backend.handle_scope(from, width, height, render_option);
+                    let (graph, detail) = render_backend
+                        .handle_scope(from, width, height, render_option)
+                        .await;
                     trace.mark_with_event("Render scopes", detail);
                     (graph, trace)
                 }

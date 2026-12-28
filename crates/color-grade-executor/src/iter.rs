@@ -131,6 +131,25 @@ where
             .into_iter()
             .collect()
     }
+
+    /// Like `max_by_key`, but awaits the children cooperatively instead of
+    /// blocking the calling thread. Dropping this Future cancels its children.
+    pub async fn max_by_key_async<F, K>(self, key: F) -> Option<Fut::Output>
+    where
+        F: Fn(&Fut::Output) -> K + Sync,
+        K: Ord + Send,
+    {
+        let pool = current();
+        let key = &key;
+        pool.map_scoped(self.inner.enumerate(), |(index, future)| async move {
+            let value = future.await;
+            (key(&value), index, value)
+        })
+        .await
+        .into_iter()
+        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, _, value)| value)
+    }
 }
 
 pub trait IntoParallelIterator: IntoIterator + Sized {

@@ -1,6 +1,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use async_trait::async_trait;
+
 use crate::diagnostics::TraceEvent;
 use crate::media::DecodedImage;
 use crate::project::OpenProgress;
@@ -17,11 +19,12 @@ pub struct ScopeGraph {
     pub rgb_histogram: Arc<RenderedFrame>,
 }
 
+#[async_trait]
 pub trait RenderBackend: Send + Sync {
     /// Run the input (source -> working space) transform once for a decoded image,
     /// applying the given geometric transform first.
     /// Returns a trace of the prepare pipeline for latency reporting.
-    fn prepare_source(
+    async fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
         transform: &MediaTransform,
@@ -31,7 +34,7 @@ pub trait RenderBackend: Send + Sync {
     /// Render a full size picture for monitor using passed RenderList,
     /// and returns a BackendFrame for scopes to request scope,
     /// and returns a trace event for whole render pipeline.
-    fn handle_render(
+    async fn handle_render(
         &self,
         list: RenderList,
         option: OutputColorSpace,
@@ -41,7 +44,7 @@ pub trait RenderBackend: Send + Sync {
     ) -> (BackendFrame, Arc<RenderedFrame>, TraceEvent);
 
     /// Render all scopes from passed BackendFrame.
-    fn handle_scope(
+    async fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,

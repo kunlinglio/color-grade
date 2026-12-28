@@ -22,6 +22,10 @@ pub(super) struct ThreadPoolScheduler {
     waiters: AtomicUsize,
     epoch: Mutex<u64>,
     changed: Condvar,
+    /// Cancelled tasks wait here instead of the work queue: workers drain this
+    /// before picking up new work, so cancellation is not stuck behind queued jobs.
+    cancel_queue: Mutex<Vec<Work>>,
+    cancel_pump: AtomicBool,
 }
 
 impl ThreadPoolScheduler {
@@ -35,6 +39,8 @@ impl ThreadPoolScheduler {
             waiters: AtomicUsize::new(0),
             epoch: Mutex::new(0),
             changed: Condvar::new(),
+            cancel_queue: Mutex::new(Vec::new()),
+            cancel_pump: AtomicBool::new(false),
         }
     }
 
@@ -50,6 +56,10 @@ impl ThreadPoolScheduler {
             drop(work);
             return;
         }
+        if work.runnable.as_ref().is_some_and(|runnable| runnable.is_cancelled()) {
+            self.enqueue_cancelled(work);
+            return;
+        }
         let Some(pool) = self.pool.upgrade() else {
             drop(work);
             return;
@@ -59,13 +69,86 @@ impl ThreadPoolScheduler {
             if inner.closing.load(Ordering::Acquire) {
                 drop(work);
             } else {
-                let _restore_context = context::enter(inner);
+                let _restore_context = context::enter(inner.clone());
+                inner.drain_cancelled();
                 execute(work);
             }
         });
         // Rayon wakes its idle workers. Blocking helpers use their own completion
         // condition, so wake those too AFTER the job has reached Rayon's queue.
         self.notify_waiters();
+    }
+
+    fn enqueue_cancelled(self: &Arc<Self>, work: Work) {
+        self.cancel_queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(work);
+        self.schedule_cancel_pump();
+    }
+
+    /// Ensure a Rayon job is around to drain `cancel_queue` even if no normal
+    /// work jobs are queued (all workers would otherwise sleep).
+    fn schedule_cancel_pump(self: &Arc<Self>) {
+        if self.cancel_pump.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let Some(pool) = self.pool.upgrade() else {
+            self.cancel_pump.store(false, Ordering::Release);
+            self.clear_cancelled();
+            return;
+        };
+        let inner = self.clone();
+        pool.spawn(move || {
+            let _restore_context = context::enter(inner.clone());
+            loop {
+                inner.drain_cancelled();
+                inner.cancel_pump.store(false, Ordering::Release);
+                let empty = inner
+                    .cancel_queue
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_empty();
+                if empty {
+                    break;
+                }
+                if inner.cancel_pump.swap(true, Ordering::AcqRel) {
+                    break;
+                }
+            }
+        });
+        self.notify_waiters();
+    }
+
+    fn clear_cancelled(&self) {
+        let queued = std::mem::take(
+            &mut *self
+                .cancel_queue
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        drop(queued);
+    }
+
+    /// Drop cancelled tasks' futures. `execute` runs their `runnable.run()`,
+    /// which observes the cancelled state and drops the future without polling.
+    fn drain_cancelled(self: &Arc<Self>) {
+        loop {
+            let batch: Vec<Work> = {
+                let mut queue = self.cancel_queue.lock().unwrap_or_else(|e| e.into_inner());
+                if queue.is_empty() {
+                    return;
+                }
+                std::mem::take(&mut *queue)
+            };
+            for work in batch {
+                if self.closing.load(Ordering::Acquire) {
+                    drop(work);
+                } else {
+                    execute(work);
+                }
+            }
+        }
     }
 
     fn notify_waiters(&self) {
@@ -119,6 +202,7 @@ impl ThreadPoolScheduler {
         for (_, waker) in tasks {
             waker.wake();
         }
+        self.clear_cancelled();
     }
 
     pub(super) fn wait<F: Future>(self: &Arc<Self>, future: F) -> F::Output {
@@ -263,6 +347,30 @@ impl ThreadPoolScheduler {
             .map(|item| self.spawn(operator(item)))
             .collect();
         futures::future::join_all(tasks).await
+    }
+
+    /// Run borrowed Futures as jobs on the pool and await them cooperatively.
+    /// Cancelling (dropping) the awaiting Future cancels its children.
+    pub(super) async fn map_scoped<I, F, Fut>(
+        self: &Arc<Self>,
+        items: I,
+        mut operator: F,
+    ) -> Vec<Fut::Output>
+    where
+        I: IntoIterator,
+        F: FnMut(I::Item) -> Fut,
+        Fut: Future + Send,
+        Fut::Output: Send,
+    {
+        let mut tasks: Vec<_> = items
+            .into_iter()
+            .map(|item| ScopedTask::spawn(self, operator(item)))
+            .collect();
+        let outputs = futures::future::join_all(tasks.iter_mut().map(ScopedTask::handle)).await;
+        for task in &mut tasks {
+            task.complete();
+        }
+        outputs
     }
 
     pub(super) fn map_reduce_blocking<I, F, Fut, R>(

@@ -7,6 +7,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-channel.workspace = true
+async-trait.workspace = true
 atomic_enum.workspace = true
 chrono.workspace = true
 color-grade-executor.workspace = true

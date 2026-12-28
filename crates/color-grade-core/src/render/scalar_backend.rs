@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
+use async_trait::async_trait;
 
-use color_grade_executor::ThreadPool;
+use color_grade_executor::{ThreadPool, yield_now};
 
 use super::cpu_color_pipe::CPUColorPipeline;
 use super::cpu_kernel::{self, CPUFrame};
@@ -177,8 +178,9 @@ fn write_slot(
     Ok(())
 }
 
+#[async_trait]
 impl RenderBackend for ScalarBackend {
-    fn prepare_source(
+    async fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
         transform: &MediaTransform,
@@ -202,6 +204,7 @@ impl RenderBackend for ScalarBackend {
             progress.tick();
         }
         event.mark("Gather & convert");
+        yield_now().await;
         let input_trans = self.color_pipe.get_input(from.color_profile());
         CPUColorPipeline::apply(&mut res.rgba, input_trans.as_ref());
         if let Some(progress) = progress {
@@ -214,7 +217,7 @@ impl RenderBackend for ScalarBackend {
         (BackendFrame::new(res), event)
     }
 
-    fn handle_render(
+    async fn handle_render(
         &self,
         list: RenderList,
         render_option: OutputColorSpace,
@@ -238,18 +241,21 @@ impl RenderBackend for ScalarBackend {
         }
 
         detail.mark("Execute");
+        yield_now().await;
         let mut buffer = self
             .execute(list, &source)
             .unwrap_or_else(|err| panic!("scalar backend failed to render: {err:#}"));
         if let Some(progress) = progress {
             progress.tick();
         }
+        yield_now().await;
 
         detail.mark("Output");
         output_trans.apply(&mut buffer.rgba);
         if let Some(progress) = progress {
             progress.tick();
         }
+        yield_now().await;
 
         let mut rendered = RenderedFrame::new(buffer.width, buffer.height);
         cpu_kernel::render_frame(&buffer.rgba, true, &mut rendered.bgra, 0);
@@ -263,7 +269,7 @@ impl RenderBackend for ScalarBackend {
         (BackendFrame::new(buffer), Arc::new(rendered), detail)
     }
 
-    fn handle_scope(
+    async fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,
@@ -275,6 +281,7 @@ impl RenderBackend for ScalarBackend {
         detail.set_param("width", width);
         detail.set_param("height", height);
         let frame = from.downcast::<cpu_kernel::CPUFrame>();
+        yield_now().await;
         let waveform = Arc::new(cpu_kernel::waveform(
             frame.as_ref(),
             width,
@@ -282,6 +289,7 @@ impl RenderBackend for ScalarBackend {
             color_space,
         ));
         detail.mark("Waveform");
+        yield_now().await;
         let vectorscope = Arc::new(cpu_kernel::vectorscope(
             frame.as_ref(),
             width,
@@ -289,6 +297,7 @@ impl RenderBackend for ScalarBackend {
             color_space,
         ));
         detail.mark("Vectorscope");
+        yield_now().await;
         let (y_histogram, rgb_histogram) =
             cpu_kernel::histogram(frame.as_ref(), width, height, color_space);
         detail.mark("Histogram");

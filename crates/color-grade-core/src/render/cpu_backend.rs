@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context;
+use async_trait::async_trait;
 
 use color_grade_executor::ThreadPool;
 use color_grade_executor::prelude::*;
@@ -170,8 +171,9 @@ fn get_slot<'a>(remains: &'a RemainsSlot, mut_index: usize, index: usize) -> &'a
     }
 }
 
+#[async_trait]
 impl RenderBackend for CPUBackend {
-    fn prepare_source(
+    async fn prepare_source(
         &self,
         from: Arc<DecodedImage>,
         transform: &MediaTransform,
@@ -194,27 +196,26 @@ impl RenderBackend for CPUBackend {
         let prepare_begin = Instant::now();
         let mut frame = CPUFrame::new(width, height);
         let input_trans = &input_trans;
-        let mut event = self.thread_pool.run(async {
-            frame
-                .rgba
-                .par_chunks_mut(tile_len)
-                .enumerate()
-                .map(|(tile_idx, tile)| async move {
-                    let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
-                    event.mark("Pool wait");
-                    let start_row = tile_idx * chunk_rows;
-                    cpu_kernel::gather_tile(tile, start_row, width, src, transform, in_w, in_h);
-                    event.mark("Gather & convert");
-                    CPUColorPipeline::apply(tile, input_trans.as_ref());
-                    event.mark("Input transform");
-                    if let Some(progress) = progress {
-                        progress.tick();
-                    }
-                    event
-                })
-                .max_by_key(|event| event.total())
-                .expect("at least one source chunk")
-        });
+        let mut event = frame
+            .rgba
+            .par_chunks_mut(tile_len)
+            .enumerate()
+            .map(|(tile_idx, tile)| async move {
+                let mut event = TraceEvent::begin_at("Prepare chunk", prepare_begin);
+                event.mark("Pool wait");
+                let start_row = tile_idx * chunk_rows;
+                cpu_kernel::gather_tile(tile, start_row, width, src, transform, in_w, in_h);
+                event.mark("Gather & convert");
+                CPUColorPipeline::apply(tile, input_trans.as_ref());
+                event.mark("Input transform");
+                if let Some(progress) = progress {
+                    progress.tick();
+                }
+                event
+            })
+            .max_by_key_async(|event| event.total())
+            .await
+            .expect("at least one source chunk");
         event.set_param("chunk_count", tile_count);
 
         event.set_param("backend", "cpu");
@@ -224,7 +225,7 @@ impl RenderBackend for CPUBackend {
         (BackendFrame::new(frame), event)
     }
 
-    fn handle_render(
+    async fn handle_render(
         &self,
         list: RenderList,
         render_option: OutputColorSpace,
@@ -262,39 +263,38 @@ impl RenderBackend for CPUBackend {
         let render_begin = Instant::now();
         let list = &list;
         let output_trans = &output_trans;
-        let critical = self.thread_pool.run(async {
-            source
-                .rgba
-                .par_chunks(tile_len)
-                .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
-                .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
-                .enumerate()
-                .map(|(i, ((from, cpu_frame), rendered))| async move {
-                    let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
-                    detail.set_param("index", i);
-                    detail.mark("Pool wait");
-                    let pixel_offset = i * tile_pixels;
-                    self.execute_tile(
-                        list,
-                        from,
-                        cpu_frame,
-                        rendered,
-                        width,
-                        height,
-                        pixel_offset,
-                        &mut detail,
-                        output_trans,
-                    )
-                    .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
-                    .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
-                    if let Some(progress) = progress {
-                        progress.tick();
-                    }
-                    detail
-                })
-                .max_by_key(|detail| detail.total())
-                .expect("render produced no tiles")
-        });
+        let critical = source
+            .rgba
+            .par_chunks(tile_len)
+            .zip(cpu_frame.rgba.par_chunks_mut(tile_len))
+            .zip(rendered_frame.bgra.par_chunks_mut(tile_len))
+            .enumerate()
+            .map(|(i, ((from, cpu_frame), rendered))| async move {
+                let mut detail = TraceEvent::begin_at("Critical tile", render_begin);
+                detail.set_param("index", i);
+                detail.mark("Pool wait");
+                let pixel_offset = i * tile_pixels;
+                self.execute_tile(
+                    list,
+                    from,
+                    cpu_frame,
+                    rendered,
+                    width,
+                    height,
+                    pixel_offset,
+                    &mut detail,
+                    output_trans,
+                )
+                .with_context(|| format!("Failed to render render list on CPUBackend: {list}"))
+                .unwrap_or_else(|e| panic!("CPU tile failed: {e:#}"));
+                if let Some(progress) = progress {
+                    progress.tick();
+                }
+                detail
+            })
+            .max_by_key_async(|detail| detail.total())
+            .await
+            .expect("render produced no tiles");
         render.mark_with_event("Tiles", critical);
         (
             BackendFrame::new(cpu_frame),
@@ -303,7 +303,7 @@ impl RenderBackend for CPUBackend {
         )
     }
 
-    fn handle_scope(
+    async fn handle_scope(
         &self,
         from: BackendFrame,
         width: usize,
@@ -344,13 +344,12 @@ impl RenderBackend for CPUBackend {
         let (
             ((waveform, waveform_event), (vectorscope, vectorscope_event)),
             ((y_histogram, rgb_histogram), histogram_event),
-        ) = self.thread_pool.run(async move {
-            pool.join(
+        ) = pool
+            .join(
                 async move { pair_pool.join(waveform, vectorscope).await },
                 histogram,
             )
-            .await
-        });
+            .await;
         let mut slowest = [waveform_event, vectorscope_event, histogram_event]
             .into_iter()
             .max_by_key(|event| event.total())

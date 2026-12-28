@@ -13,7 +13,7 @@ use image::buffer::ConvertBuffer;
 use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 use uuid::Uuid;
 
-use color_grade_executor::{Task, ThreadPool};
+use color_grade_executor::{Task, ThreadPool, yield_now};
 
 use crate::color::{aces_cct, display_p3};
 use crate::diagnostics::TraceEvent;
@@ -124,7 +124,8 @@ impl ExportTask {
                     let progress = progress.clone();
                     let result_tx = result_tx.clone();
                     thread_pool.spawn(async move {
-                        let result = snapshot.and_then(|snapshot| {
+                        let result = async {
+                            let snapshot = snapshot?;
                             if let Some(message) = &folder_error {
                                 return Err(anyhow::anyhow!("{message}"));
                             }
@@ -137,7 +138,9 @@ impl ExportTask {
                                 default_color_space,
                                 &source_paths,
                             )
-                        });
+                            .await
+                        }
+                        .await;
                         progress.finish_one();
                         let (result, event) = match result {
                             Ok((path, event)) => (Ok(path), Some(event)),
@@ -161,7 +164,7 @@ impl ExportTask {
         }
     }
 
-    fn render_media(
+    async fn render_media(
         media: &Arc<Media>,
         snapshot: SessionSnapshot,
         backend: &Arc<dyn RenderBackend>,
@@ -180,9 +183,10 @@ impl ExportTask {
         // Step 1: decode
         let decoded = Arc::new(DecodedImage::decode_from(&media, snapshot.decode)?);
         trace.mark("decode");
+        yield_now().await;
         // Step 2: prepare source
         let transform = snapshot.transform;
-        let (source, event) = backend.prepare_source(decoded, &transform, None);
+        let (source, event) = backend.prepare_source(decoded, &transform, None).await;
         trace.mark_with_event("Prepare Source", event);
         // Step 3: render
         let render_list = if snapshot.render_option.bypass {
@@ -199,13 +203,15 @@ impl ExportTask {
             .render_option
             .output_color_space
             .unwrap_or(default_color_space);
-        let (frame, _rendered, tile_event) = backend.handle_render(
-            render_list,
-            color_space,
-            settings::MonitorOutputTransform::Exact,
-            source,
-            None,
-        );
+        let (frame, _rendered, tile_event) = backend
+            .handle_render(
+                render_list,
+                color_space,
+                settings::MonitorOutputTransform::Exact,
+                source,
+                None,
+            )
+            .await;
         trace.mark_with_event("Render", tile_event);
         // Step 4: encoding
         let mut file_buffer = Vec::new();
@@ -250,6 +256,7 @@ impl ExportTask {
                 }
             },
         };
+        yield_now().await;
         // Step 5: write to disk
         if options.overwrite {
             if let Ok(existing) = AbsolutePath::canonicalize(&export_path) {
