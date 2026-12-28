@@ -52,6 +52,9 @@ pub use menu::*;
 mod context_menu;
 pub use context_menu::*;
 
+mod popover;
+pub use popover::*;
+
 mod overlay;
 pub use overlay::*;
 

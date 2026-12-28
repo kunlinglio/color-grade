@@ -12,7 +12,6 @@ use gpui::{
     Anchor, AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Task,
     WeakEntity, Window, div, px,
 };
-use gpui_base::Popover;
 
 use color_grade_core::path::ProjectRoot;
 use color_grade_core::project::{ExportTask, ProjectRuntimeHandler};
@@ -23,7 +22,7 @@ use results::ExportResults;
 use window::ExportWindow;
 
 use crate::assets::AppIcon;
-use crate::components::{Button, Icon, Loading, Overlay, ProgressBar, Text};
+use crate::components::{Button, Icon, Loading, Overlay, Popover, ProgressBar, Text};
 use crate::theme::get_theme;
 
 pub(super) struct Export {
@@ -180,7 +179,6 @@ impl Export {
             .p_1()
             .normal()
             .gap_2()
-            .allow_propagation()
             .map(|button| match &self.state {
                 ExportState::WindowUp { .. } => unreachable!(),
                 ExportState::Exporting { .. } => button
@@ -200,20 +198,18 @@ impl Export {
             });
         let this = cx.weak_entity();
         Some(
-            Popover::new(("export-results", cx.entity_id()))
-                .anchor(Anchor::TopRight)
-                .offset(px(6.))
-                .trigger_with(move |_open, _window, _app| button.into_any_element())
-                .content(move |_, window, cx| {
-                    this.read_with(cx, |this, app| {
-                        this.results
-                            .as_ref()
-                            .map(|batch| batch.render(window, app).into_any_element())
-                    })
-                    .ok()
-                    .flatten()
-                    .unwrap_or_else(|| div().into_any_element())
-                }),
+            Popover::new(("export-results", cx.entity_id()), button, move |app| {
+                this.read_with(app, |this, app| {
+                    this.results
+                        .as_ref()
+                        .map(|batch| batch.render(app).into_any_element())
+                })
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| div().into_any_element())
+            })
+            .anchor(Anchor::TopRight)
+            .offset(px(6.)),
         )
     }
 }

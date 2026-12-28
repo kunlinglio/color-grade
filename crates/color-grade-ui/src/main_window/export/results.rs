@@ -3,7 +3,7 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, relative,
+    StatefulInteractiveElement, Styled, div, px, relative,
 };
 use gpui_base::StyledExt as _;
 
@@ -64,7 +64,7 @@ impl ExportResults {
         row.result = Some(result.result.map_err(|error| format_error(&error).into()));
     }
 
-    pub(super) fn render(&self, _window: &Window, app: &App) -> impl IntoElement + use<> {
+    pub(super) fn render(&self, app: &App) -> impl IntoElement + use<> {
         let theme = get_theme(app);
         div()
             .w(px(300.))
