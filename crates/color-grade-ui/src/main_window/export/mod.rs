@@ -3,6 +3,7 @@ use color_grade_core::diagnostics::format_error;
 pub use window::ExportWindowOverlay;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use gpui::prelude::FluentBuilder;
@@ -12,7 +13,7 @@ use gpui::{
 };
 
 use color_grade_core::path::ProjectRoot;
-use color_grade_core::project::{ExportResult, ProjectRuntimeHandler};
+use color_grade_core::project::{ExportProgress, ExportResult, ProjectRuntimeHandler};
 use color_grade_core::settings::{self, ProjectSettingsContext};
 use color_grade_core::thumbnail::ThumbnailManagerClient;
 use window::ExportWindow;
@@ -27,6 +28,7 @@ pub(super) struct Export {
     project_root: ProjectRoot,
     current_backend: settings::Backend,
     state: ExportState,
+    last_status: Option<anyhow::Result<ExportResult>>,
 
     overlay_layer: Entity<Overlay<ExportWindowOverlay>>,
     project_runtime: ProjectRuntimeHandler,
@@ -35,10 +37,11 @@ pub(super) struct Export {
 }
 
 enum ExportState {
-    Stale {
-        last_status: Option<anyhow::Result<ExportResult>>,
-    },
+    Stale,
     Exporting {
+        finished: usize,
+        total_counts: usize,
+        _listen_progress_task: Task<()>,
         _listen_task: Task<()>,
     },
     WindowUp {
@@ -58,7 +61,8 @@ impl Export {
         let weak_this = cx.weak_entity();
         let current_backend = settings.resolve(|settings| &settings.backend);
         Self {
-            state: ExportState::Stale { last_status: None },
+            state: ExportState::Stale,
+            last_status: None,
             project_root,
             current_backend,
             overlay_layer: cx.new(|_cx| {
@@ -67,7 +71,7 @@ impl Export {
                         weak_this
                             .update(cx, |this, cx| {
                                 if let ExportState::WindowUp { _window: _ } = &mut this.state {
-                                    this.state = ExportState::Stale { last_status: None };
+                                    this.state = ExportState::Stale;
                                     cx.notify();
                                 }
                             })
@@ -91,7 +95,7 @@ impl Export {
         cx: &mut Context<Self>,
         default_export_path: PathBuf,
     ) {
-        if !matches!(self.state, ExportState::Stale { .. }) {
+        if !matches!(self.state, ExportState::Stale) {
             warn!(concat!(
                 "Export is not in stale state, ",
                 "ignore open window request"
@@ -130,20 +134,53 @@ impl Export {
         &mut self,
         cx: &mut Context<Self>,
         export_task: Task<anyhow::Result<ExportResult>>,
+        progress: &Arc<ExportProgress>,
+        progress_changes: async_channel::Receiver<()>,
     ) {
+        let (finished, total_counts) = progress.counts();
+        let _progress_task = cx.spawn({
+            let progress = Arc::downgrade(progress);
+            async move |this, cx| {
+                while progress_changes.recv().await.is_ok() {
+                    let Some((next_finished, _)) =
+                        progress.upgrade().map(|progress| progress.counts())
+                    else {
+                        break;
+                    };
+                    if this
+                        .update(cx, |this, cx| {
+                            if let ExportState::Exporting { finished, .. } = &mut this.state
+                                && *finished != next_finished
+                            {
+                                *finished = next_finished;
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        });
         let _listen_task = cx.spawn(async move |this, cx| {
             let res = export_task.await;
             log_if_err!(
                 this.update(cx, |this, cx| {
-                    this.state = ExportState::Stale {
-                        last_status: Some(res),
-                    };
+                    this.last_status = Some(res);
+                    this.state = ExportState::Stale;
                     cx.notify();
                 })
                 .context("failed to write export result backe to export")
             );
         });
-        self.state = ExportState::Exporting { _listen_task }
+        self.last_status = None;
+        self.state = ExportState::Exporting {
+            finished,
+            total_counts,
+            _listen_progress_task: _progress_task,
+            _listen_task,
+        }
     }
 
     fn close_window(&mut self, cx: &mut Context<Self>) {
@@ -168,8 +205,8 @@ impl Render for Export {
             .items_center()
             .gap_2()
             .map(|container| match &self.state {
-                ExportState::Stale { last_status } => container
-                    .map(|container| match last_status {
+                ExportState::Stale => container
+                    .map(|container| match &self.last_status {
                         None => container,
                         Some(Err(e)) => {
                             let description: SharedString = format_error(e).into();
@@ -197,12 +234,19 @@ impl Render for Export {
                             let succssed = res.res.iter().filter(|(_, res)| res.is_ok()).count();
                             let all = res.res.iter().len();
                             if succssed == all {
-                                container
-                                    .child(
-                                        Icon::new(AppIcon::Check)
-                                            .text_color(theme.colors.status.ok),
-                                    )
-                                    .child(Text::new(format!("{all} Medias has exported")).hint())
+                                container.child(
+                                    Button::new("export-succssed-status")
+                                        .p_1()
+                                        .normal()
+                                        .gap_2()
+                                        .child(
+                                            Icon::new(AppIcon::Check)
+                                                .text_color(theme.colors.status.ok),
+                                        )
+                                        .child(
+                                            Text::new(format!("{all} Medias has exported")).hint(),
+                                        ),
+                                )
                             } else {
                                 let description: SharedString = res
                                     .res
@@ -217,7 +261,7 @@ impl Render for Export {
                                     })
                                     .collect::<String>()
                                     .into();
-                                container.child(Icon::new(AppIcon::CircleX)).child(
+                                container.child(
                                     Button::new("export-error-status")
                                         .p_1()
                                         .normal()
@@ -267,9 +311,22 @@ impl Render for Export {
                                 }
                             }),
                     ),
-                ExportState::Exporting { .. } => container
-                    .child(Loading::new().size(px(12.)))
-                    .child(Text::new("Exporting...").hint())
+                ExportState::Exporting {
+                    finished,
+                    total_counts,
+                    ..
+                } => container
+                    .child(
+                        Button::new("export-error-status")
+                            .p_1()
+                            .normal()
+                            .gap_2()
+                            .child(Loading::new().size(px(12.)))
+                            .child(
+                                Text::new(format!("Exporting... ({finished}/{total_counts})"))
+                                    .hint(),
+                            ),
+                    )
                     .child(
                         Button::new("cancel")
                             .p_1()
@@ -283,8 +340,7 @@ impl Render for Export {
                                     log_if_err!(
                                         weak_this
                                             .update(cx, |this, cx| {
-                                                this.state =
-                                                    ExportState::Stale { last_status: None };
+                                                this.state = ExportState::Stale;
                                                 cx.notify();
                                             })
                                             .context("Failed to cancel export task")

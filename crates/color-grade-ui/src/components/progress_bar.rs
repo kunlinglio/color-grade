@@ -5,7 +5,7 @@ use anyhow::Context as _;
 use gpui::*;
 
 use crate::theme::get_theme;
-use color_grade_core::task::{Progress, ProgressNotifier};
+use color_grade_core::task::Progress;
 
 enum Phase {
     /// Nothing on display.
@@ -39,10 +39,9 @@ impl ProgressBar {
         cx: &mut Context<Self>,
     ) -> Arc<P> {
         let (tx, rx) = async_channel::bounded(1);
-        let notifier = ProgressNotifier::new(move || {
+        progress.on_change(move || {
             let _ = tx.try_send(());
         });
-        progress.on_change(notifier);
         let progress = Arc::new(progress);
         let weak_progress = Arc::downgrade(&progress);
         let weak_progress: Weak<dyn Progress> = weak_progress;

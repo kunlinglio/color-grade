@@ -42,7 +42,7 @@ pub struct OpenProgress {
     // Total tick count for this stage
     total_count: AtomicU32,
     count: AtomicU32,
-    notifier: Option<ProgressNotifier>,
+    notifier: ProgressNotifier,
 }
 
 impl OpenProgress {
@@ -51,7 +51,7 @@ impl OpenProgress {
             stage: AtomicOpenStage::new(OpenStage::Pending),
             total_count: AtomicU32::new(0),
             count: AtomicU32::new(0),
-            notifier: None,
+            notifier: ProgressNotifier::new(),
         }
     }
 
@@ -59,16 +59,12 @@ impl OpenProgress {
         self.stage.store(stage, Ordering::Relaxed);
         self.total_count.store(total_count, Ordering::Relaxed);
         self.count.store(0, Ordering::Relaxed);
-        if let Some(notifier) = &self.notifier {
-            notifier.notify();
-        }
+        self.notifier.notify();
     }
 
     pub fn tick(&self) {
         self.count.fetch_add(1, Ordering::Relaxed);
-        if let Some(notifier) = &self.notifier {
-            notifier.notify();
-        }
+        self.notifier.notify();
     }
 }
 
@@ -88,7 +84,7 @@ impl Progress for OpenProgress {
             init_fraction + weight * (count as f32 / total_count as f32)
         }
     }
-    fn on_change(&mut self, notifier: ProgressNotifier) {
-        self.notifier = Some(notifier)
+    fn on_change(&mut self, callback: impl Fn() + Send + Sync + 'static) {
+        self.notifier.chain(callback);
     }
 }

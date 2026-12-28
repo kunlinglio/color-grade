@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 
 use anyhow::Context as _;
 use color_grade_executor::{Task, ThreadPool};
@@ -269,8 +269,8 @@ impl ExportTask {
 
 pub struct ExportProgress {
     total: usize,
-    finished: AtomicU64,
-    notifier: Option<ProgressNotifier>,
+    finished: AtomicUsize,
+    notifier: ProgressNotifier,
 }
 
 impl Progress for ExportProgress {
@@ -279,11 +279,12 @@ impl Progress for ExportProgress {
     }
 
     fn fraction(&self) -> f32 {
-        self.finished.load(std::sync::atomic::Ordering::Relaxed) as f32 / self.total as f32
+        let (finished, total) = self.counts();
+        finished as f32 / total as f32
     }
 
-    fn on_change(&mut self, notifier: ProgressNotifier) {
-        self.notifier = Some(notifier)
+    fn on_change(&mut self, callback: impl Fn() + Send + Sync + 'static) {
+        self.notifier.chain(callback);
     }
 }
 
@@ -292,15 +293,21 @@ impl ExportProgress {
         assert_ne!(total, 0);
         Self {
             total,
-            finished: AtomicU64::new(0),
-            notifier: None,
+            finished: AtomicUsize::new(0),
+            notifier: ProgressNotifier::new(),
         }
     }
+
+    pub fn counts(&self) -> (usize, usize) {
+        (
+            self.finished.load(std::sync::atomic::Ordering::Relaxed),
+            self.total,
+        )
+    }
+
     pub fn finish_one(&self) {
         self.finished
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if let Some(notifier) = &self.notifier {
-            notifier.notify();
-        }
+        self.notifier.notify();
     }
 }

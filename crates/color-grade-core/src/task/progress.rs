@@ -1,22 +1,34 @@
 use std::time::Duration;
 
 pub struct ProgressNotifier {
-    cb: Box<dyn Fn() + Send + Sync>,
+    cb: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Drop for ProgressNotifier {
     fn drop(&mut self) {
-        (self.cb)()
+        self.notify();
     }
 }
 
 impl ProgressNotifier {
-    pub fn new(cb: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { cb: Box::new(cb) }
+    pub fn new() -> Self {
+        Self { cb: None }
     }
 
     pub fn notify(&self) {
-        (self.cb)()
+        if let Some(cb) = &self.cb {
+            cb();
+        }
+    }
+
+    pub fn chain(&mut self, next: impl Fn() + Send + Sync + 'static) {
+        self.cb = Some(match self.cb.take() {
+            Some(previous) => Box::new(move || {
+                previous();
+                next();
+            }),
+            None => Box::new(next),
+        });
     }
 }
 
@@ -28,5 +40,8 @@ pub trait Progress: Send + Sync {
     /// This could be helpful with debouncing.
     /// None indicate delay is not needed.
     fn display_delay(&self) -> Option<Duration>;
-    fn on_change(&mut self, notifier: ProgressNotifier);
+    /// Adds a listener without replacing existing listeners.
+    fn on_change(&mut self, callback: impl Fn() + Send + Sync + 'static)
+    where
+        Self: Sized;
 }
