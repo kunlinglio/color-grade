@@ -174,6 +174,7 @@ impl ExportWindow {
             backend: current_backend,
             format: ExportFormat::default(),
             folder: default_export_path,
+            overwrite: true,
         };
         let format = match &options.format {
             ExportFormat::JPEG { .. } => ExportFormatOption::Jpeg,
@@ -493,6 +494,24 @@ impl Render for ExportWindow {
                                 }),
                         )
                     })
+                    .child(option_row(
+                        "Overwrite existing files",
+                        CheckBox::new("export-overwrite")
+                            .when(self.options.overwrite, CheckBox::select)
+                            .on_change({
+                                let weak_this = weak_this.clone();
+                                move |overwrite, _window, app| {
+                                    log_if_err!(
+                                        weak_this
+                                            .update(app, |this, cx| {
+                                                this.options.overwrite = overwrite;
+                                                cx.notify();
+                                            })
+                                            .context("Failed to update export overwrite option")
+                                    );
+                                }
+                            }),
+                    ))
                     .child(div().flex_1())
                     .child(
                         div()

@@ -1,3 +1,8 @@
+use lcms2::{
+    CIExyY, CIExyYTRIPLE, Intent, Locale, MLU, Profile, ProfileClassSignature, Tag, TagSignature,
+    ToneCurve,
+};
+
 use super::cie;
 use crate::math::{compile_time, fast, linalg};
 
@@ -49,6 +54,37 @@ const AP1_BLUE_XY: (f64, f64) = (0.128, 0.044);
 const AP1_TO_XYZ: linalg::Mat3 =
     cie::rgb_to_xyz(AP1_RED_XY, AP1_GREEN_XY, AP1_BLUE_XY, ACES_WHITE_XY);
 const XYZ_TO_AP1: linalg::Mat3 = linalg::inverse3(AP1_TO_XYZ);
+
+pub(crate) fn icc_profile() -> anyhow::Result<Vec<u8>> {
+    const CURVE_INTERVALS: u16 = 4096;
+    // TODO: Preserve scene-linear values outside [0, 1] in the ACEScct ICC.
+    let bounded_samples: Vec<_> = (0..=CURVE_INTERVALS)
+        .map(|sample| {
+            let linear = to_linear(f32::from(sample) / f32::from(CURVE_INTERVALS));
+            (linear.clamp(0.0, 1.0) * f32::from(u16::MAX)).round() as u16
+        })
+        .collect();
+    let bounded_curve = ToneCurve::new_tabulated(&bounded_samples);
+
+    let xy = |(x, y)| CIExyY { x, y, Y: 1.0 };
+    let primaries = CIExyYTRIPLE {
+        Red: xy(AP1_RED_XY),
+        Green: xy(AP1_GREEN_XY),
+        Blue: xy(AP1_BLUE_XY),
+    };
+
+    let mut profile = Profile::new_rgb(
+        &xy(ACES_WHITE_XY),
+        &primaries,
+        &[&bounded_curve, &bounded_curve, &bounded_curve],
+    )?;
+    profile.set_device_class(ProfileClassSignature::InputClass);
+    profile.set_header_rendering_intent(Intent::RelativeColorimetric);
+    let mut description = MLU::new(1);
+    anyhow::ensure!(description.set_text_ascii("ACEScct", Locale::new("en_US")));
+    anyhow::ensure!(profile.write_tag(TagSignature::ProfileDescriptionTag, Tag::MLU(&description)));
+    Ok(profile.icc()?)
+}
 
 const LUMA: [f32; 3] = [
     AP1_TO_XYZ[1][0] as f32,

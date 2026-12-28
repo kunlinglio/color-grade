@@ -1,14 +1,17 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
+use anyhow::Context as _;
 use color_grade_executor::{Task, ThreadPool};
 use image::buffer::ConvertBuffer;
 use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
+use uuid::Uuid;
 
-use crate::color::display_p3;
+use crate::color::{aces_cct, display_p3};
 use crate::diagnostics::TraceEvent;
 use crate::media::{DecodedImage, Media};
 use crate::path::AbsolutePath;
@@ -28,6 +31,7 @@ pub struct ExportOptions {
     pub backend: settings::Backend,
     pub format: ExportFormat,
     pub folder: PathBuf,
+    pub overwrite: bool,
 }
 
 #[derive(Clone)]
@@ -49,6 +53,13 @@ impl ExportFormat {
     pub fn default_png() -> Self {
         Self::PNG {
             precision: PNGPrecision::RGBA8,
+        }
+    }
+
+    fn extension(&self) -> &'static str {
+        match self {
+            Self::JPEG { .. } => "jpg",
+            Self::PNG { .. } => "png",
         }
     }
 }
@@ -77,16 +88,12 @@ impl ExportTask {
         default_color_space: OutputColorSpace,
         progress: Arc<ExportProgress>,
     ) -> Self {
-        let ExportOptions {
-            backend,
-            format,
-            folder,
-        } = options;
         let task = thread_pool.clone().spawn(async move {
             // TODO: make this trace begin and end in the ui's side
             let mut trace = TraceEvent::new("Export task");
             let mut result = Vec::new();
-            let folder_error = match fs::create_dir_all(&folder) {
+            let folder = &options.folder;
+            let folder_error = match fs::create_dir_all(folder) {
                 Ok(()) if folder.is_dir() => None,
                 Ok(()) => Some(format!("{} is not a directory", folder.display())),
                 Err(e) => Some(format!(
@@ -94,7 +101,9 @@ impl ExportTask {
                     folder.display()
                 )),
             };
-            let backend = new_backend(thread_pool.clone(), &backend);
+            let backend = new_backend(thread_pool.clone(), &options.backend);
+            let source_paths: HashSet<_> =
+                medias.iter().map(|(media, _)| media.path.clone()).collect();
             for (media, snapshot) in medias.into_iter() {
                 if let Some(message) = &folder_error {
                     progress.finish_one();
@@ -103,12 +112,12 @@ impl ExportTask {
                 }
                 let res = Self::render_media(
                     &media,
-                    &format,
                     snapshot,
                     &backend,
                     &thread_pool,
-                    &default_color_space,
-                    &folder,
+                    &options,
+                    default_color_space,
+                    &source_paths,
                 );
                 progress.finish_one();
                 match res {
@@ -132,17 +141,22 @@ impl ExportTask {
 
     fn render_media(
         media: &Arc<Media>,
-        format: &ExportFormat,
         snapshot: SessionSnapshot,
         backend: &Arc<dyn RenderBackend>,
         thread_pool: &Arc<ThreadPool>,
-        default_color_space: &OutputColorSpace,
-        folder: &Path,
+        options: &ExportOptions,
+        default_color_space: OutputColorSpace,
+        source_paths: &HashSet<AbsolutePath>,
     ) -> anyhow::Result<(AbsolutePath, TraceEvent)> {
+        let format = &options.format;
+        let name = media
+            .path
+            .file_name()
+            .context("Media path has no file name")?;
+        let export_path = options.folder.join(name).with_extension(format.extension());
         let mut trace = TraceEvent::new("Export media");
         // Step 1: decode
-        let options = snapshot.decode;
-        let decoded = Arc::new(DecodedImage::decode_from(&media, options)?);
+        let decoded = Arc::new(DecodedImage::decode_from(&media, snapshot.decode)?);
         trace.mark("decode");
         // Step 2: prepare source
         let transform = snapshot.transform;
@@ -162,7 +176,7 @@ impl ExportTask {
         let color_space = snapshot
             .render_option
             .output_color_space
-            .unwrap_or(*default_color_space);
+            .unwrap_or(default_color_space);
         let (frame, _rendered, tile_event) = backend.handle_render(
             render_list,
             color_space,
@@ -176,13 +190,17 @@ impl ExportTask {
         let (rgba_f32, (width, height)) = backend.export_frame(frame);
         let src = ImageBuffer::<Rgba<f32>, _>::from_raw(width as u32, height as u32, rgba_f32)
             .ok_or_else(|| anyhow::anyhow!("invalid export frame"))?;
+        let icc = match color_space {
+            OutputColorSpace::DisplayP3 => display_p3::icc_profile()?,
+            OutputColorSpace::ACEScct => aces_cct::icc_profile()?,
+        };
         match format {
             ExportFormat::JPEG { qualtiy } => {
                 assert!(*qualtiy >= 1 && *qualtiy <= 100);
                 let pixels: RgbImage = src.convert();
                 let mut encoder =
                     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file_buffer, *qualtiy);
-                encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                encoder.set_icc_profile(icc)?;
                 encoder.write_image(
                     pixels.as_raw(),
                     pixels.width(),
@@ -194,7 +212,7 @@ impl ExportTask {
                 PNGPrecision::RGBA8 => {
                     let pixels: RgbaImage = src.convert();
                     let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
-                    encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                    encoder.set_icc_profile(icc)?;
                     encoder.write_image(
                         pixels.as_raw(),
                         pixels.width(),
@@ -205,17 +223,43 @@ impl ExportTask {
                 PNGPrecision::RGBA16 => {
                     let pixels: ImageBuffer<Rgba<u16>, Vec<u16>> = src.convert();
                     let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
-                    encoder.set_icc_profile(display_p3::icc_profile()?)?;
+                    encoder.set_icc_profile(icc)?;
                     pixels.write_with_encoder(encoder)?;
                 }
             },
         };
         // Step 5: write to disk
-        let file_name = media.file_name();
-        let export_path = folder.join(file_name);
-        let mut file = fs::File::create_new(&export_path)?;
-        file.write_all(&file_buffer)?;
-        Ok((AbsolutePath::canonicalize(export_path)?, trace))
+        if options.overwrite {
+            if let Ok(existing) = AbsolutePath::canonicalize(&export_path) {
+                anyhow::ensure!(
+                    !source_paths.contains(&existing),
+                    "Cannot overwrite source media {}",
+                    export_path.display()
+                );
+            }
+            Self::replace_export_file(&options.folder, &export_path, &file_buffer)
+                .with_context(|| format!("Failed to replace export {}", export_path.display()))?;
+        } else {
+            fs::File::create_new(&export_path)
+                .with_context(|| format!("Failed to create export {}", export_path.display()))?
+                .write_all(&file_buffer)?;
+        }
+        Ok((
+            AbsolutePath::canonicalize(export_path).expect("export file should be valid"),
+            trace,
+        ))
+    }
+
+    fn replace_export_file(folder: &Path, path: &Path, data: &[u8]) -> std::io::Result<()> {
+        let temporary = folder.join(format!(".export-{}.tmp", Uuid::new_v4()));
+        let mut file = fs::File::create_new(&temporary)?;
+        let written = file.write_all(data);
+        drop(file);
+        let result = written.and_then(|()| fs::rename(&temporary, path));
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
     }
 
     pub(super) async fn result(&mut self) -> ExportResult {
