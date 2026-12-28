@@ -209,7 +209,7 @@ impl Export {
                 .unwrap_or_else(|| div().into_any_element())
             })
             .anchor(Anchor::TopRight)
-            .offset(px(6.)),
+            .offset(px(7.)),
         )
     }
 }
