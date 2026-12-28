@@ -13,7 +13,7 @@ use image::buffer::ConvertBuffer;
 use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 use uuid::Uuid;
 
-use color_grade_executor::{Task, ThreadPool, yield_now};
+use color_grade_executor::{Task, ThreadPool};
 
 use crate::color::{aces_cct, display_p3};
 use crate::diagnostics::TraceEvent;
@@ -109,30 +109,48 @@ impl ExportTask {
                 )),
             };
             let backend = new_backend(thread_pool.clone(), &options.backend);
-            let source_paths: HashSet<_> =
-                medias.iter().map(|(media, _)| media.path.clone()).collect();
-            for (index, (media, snapshot)) in medias.into_iter().enumerate() {
-                let result = snapshot.and_then(|snapshot| {
-                    if let Some(message) = &folder_error {
-                        return Err(anyhow::anyhow!("{message}"));
-                    }
-                    Self::render_media(
-                        &media,
-                        snapshot,
-                        &backend,
-                        &thread_pool,
-                        &options,
-                        default_color_space,
-                        &source_paths,
-                    )
-                });
-                let result = result.map(|(path, event)| {
-                    trace.mark_with_event("Export one", event);
-                    path
-                });
-                progress.finish_one();
-                let _ = result_tx.try_send(ExportMediaResult { index, result });
-                yield_now().await;
+            let options = Arc::new(options);
+            let source_paths: Arc<HashSet<_>> =
+                Arc::new(medias.iter().map(|(media, _)| media.path.clone()).collect());
+            let tasks: Vec<_> = medias
+                .into_iter()
+                .enumerate()
+                .map(|(index, (media, snapshot))| {
+                    let backend = backend.clone();
+                    let pool = thread_pool.clone();
+                    let options = options.clone();
+                    let source_paths = source_paths.clone();
+                    let folder_error = folder_error.clone();
+                    let progress = progress.clone();
+                    let result_tx = result_tx.clone();
+                    thread_pool.spawn(async move {
+                        let result = snapshot.and_then(|snapshot| {
+                            if let Some(message) = &folder_error {
+                                return Err(anyhow::anyhow!("{message}"));
+                            }
+                            Self::render_media(
+                                &media,
+                                snapshot,
+                                &backend,
+                                &pool,
+                                &options,
+                                default_color_space,
+                                &source_paths,
+                            )
+                        });
+                        progress.finish_one();
+                        let (result, event) = match result {
+                            Ok((path, event)) => (Ok(path), Some(event)),
+                            Err(error) => (Err(error), None),
+                        };
+                        let _ = result_tx.try_send(ExportMediaResult { index, result });
+                        event
+                    })
+                })
+                .collect();
+            let events = futures::future::join_all(tasks).await;
+            for event in events.into_iter().flatten() {
+                trace.mark_with_event("Export one", event);
             }
             trace.mark("Finish export all");
             trace.print();
