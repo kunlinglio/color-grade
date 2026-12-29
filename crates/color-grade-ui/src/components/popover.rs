@@ -1,5 +1,8 @@
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use gpui_base::StyledExt;
 
 use super::Button;
 
@@ -7,16 +10,17 @@ use super::Button;
 pub struct Popover {
     id: ElementId,
     trigger: Button,
-    content: Box<dyn FnOnce(&App) -> AnyElement>,
+    content: Box<dyn FnOnce(&App, Rc<dyn Fn(&mut App)>) -> AnyElement>,
     anchor: Anchor,
     offset: Pixels,
+    style: StyleRefinement,
 }
 
 impl Popover {
     pub fn new(
         id: impl Into<ElementId>,
         trigger: Button,
-        content: impl FnOnce(&App) -> AnyElement + 'static,
+        content: impl FnOnce(&App, Rc<dyn Fn(&mut App)>) -> AnyElement + 'static,
     ) -> Self {
         Self {
             id: id.into(),
@@ -24,6 +28,7 @@ impl Popover {
             content: Box::new(content),
             anchor: Anchor::TopLeft,
             offset: px(0.),
+            style: StyleRefinement::default(),
         }
     }
 
@@ -35,6 +40,12 @@ impl Popover {
     pub fn offset(mut self, offset: Pixels) -> Self {
         self.offset = offset;
         self
+    }
+}
+
+impl Styled for Popover {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
     }
 }
 
@@ -51,11 +62,23 @@ impl RenderOnce for Popover {
             Anchor::LeftCenter => (1.0, 0.5, point(self.offset, px(0.))),
             Anchor::RightCenter => (0.0, 0.5, point(-self.offset, px(0.))),
         };
-        let content = (*open.read(app)).then(|| (self.content)(app));
+        let close: Rc<dyn Fn(&mut App)> = {
+            let open = open.clone();
+            Rc::new(move |app| {
+                open.update(app, |open, cx| {
+                    if *open {
+                        *open = false;
+                        cx.notify();
+                    }
+                });
+            })
+        };
+        let content = (*open.read(app)).then(|| (self.content)(app, close.clone()));
         let viewport = window.viewport_size();
 
         div()
             .id(self.id)
+            .refine_style(&self.style)
             .relative()
             .child(self.trigger.on_click({
                 let open = open.clone();
@@ -76,10 +99,7 @@ impl RenderOnce for Popover {
                             .occlude()
                             .on_any_mouse_down(move |_, _, app| {
                                 app.stop_propagation();
-                                open.update(app, |open, cx| {
-                                    *open = false;
-                                    cx.notify();
-                                });
+                                close(app);
                             }),
                     ),
                 ))

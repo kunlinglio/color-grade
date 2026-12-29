@@ -198,16 +198,20 @@ impl Export {
             });
         let this = cx.weak_entity();
         Some(
-            Popover::new(("export-results", cx.entity_id()), button, move |app| {
-                this.read_with(app, |this, app| {
-                    this.results
-                        .as_ref()
-                        .map(|batch| batch.render(app).into_any_element())
-                })
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| div().into_any_element())
-            })
+            Popover::new(
+                ("export-results", cx.entity_id()),
+                button,
+                move |app, _close| {
+                    this.read_with(app, |this, app| {
+                        this.results
+                            .as_ref()
+                            .map(|batch| batch.render(app).into_any_element())
+                    })
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| div().into_any_element())
+                },
+            )
             .anchor(Anchor::TopRight)
             .offset(px(7.)),
         )

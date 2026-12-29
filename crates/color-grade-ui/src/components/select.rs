@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use gpui_base::{ElementExt, Popover, StyledExt};
+use gpui_base::{ElementExt, StyledExt};
 use strum::IntoEnumIterator;
 
 use crate::assets::AppIcon;
-use crate::components::{Button, Dot, Icon, Menu, MenuItem};
+use crate::components::{Button, Dot, Icon, Menu, MenuItem, Popover};
 use crate::theme::get_theme;
 
 /// A value that can be an option.
@@ -201,7 +201,6 @@ impl<T: SelectOption> RenderOnce for VerticalSelect<T> {
 /// A macOS-style pop-up button
 pub struct PopupButton<T: SelectOption> {
     selected: Option<T>,
-    open: bool,
     on_select_changed: Option<Rc<dyn Fn(T, &mut Window, &mut App)>>,
     style: StyleRefinement,
     id: ElementId,
@@ -218,7 +217,6 @@ impl<T: SelectOption> PopupButton<T> {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             selected: None,
-            open: false,
             on_select_changed: None,
             style: StyleRefinement::default(),
             id: id.into(),
@@ -272,12 +270,11 @@ impl<T: SelectOption> PopupButton<T> {
     }
 
     fn select(&mut self, value: T, window: &mut Window, cx: &mut Context<Self>) {
-        self.open = false;
-        cx.notify();
         if self.selected == Some(value) {
             return;
         }
         self.selected = Some(value);
+        cx.notify();
         if let Some(cb) = self.on_select_changed.as_ref() {
             cb(value, window, cx);
         }
@@ -296,96 +293,65 @@ impl<T: SelectOption> Render for PopupButton<T> {
 
         let theme = get_theme(cx);
         let selected = self.selected;
-        let open = self.open;
         let this = cx.entity();
         let this_for_resize = this.clone();
-        let this_for_min_width = this.clone();
-        let id = self.id.clone();
-        let measured_height = self.height.unwrap_or(px(0.));
-        let menu_offset = -(measured_height + MENU_PADDING);
-        let trigger_height = self.trigger_height;
-        let icon = self.icon.clone();
-        let trigger_bg = self.trigger_bg.clone();
-        let tooltip = self.tooltip.clone();
-
-        Popover::new(("popup-button", cx.entity_id()))
-            .anchor(Anchor::TopLeft)
-            .offset(menu_offset)
-            .open(open)
-            .on_open_change(cx.listener(|this, open: &bool, _window, cx| {
-                this.open = *open;
-                cx.notify();
-            }))
-            .trigger_with(move |_is_open, _window, cx| {
-                let this = this_for_min_width;
-                Button::new(id)
-                    .bg(match trigger_bg {
-                        Some(bg) => bg.into(),
-                        None => theme.colors.background.elevated,
-                    })
-                    .p_1()
-                    .flex()
-                    .justify_start()
-                    .items_center()
-                    .normal()
-                    .allow_propagation()
-                    .map(|button| {
-                        if let Some(min_width) = this.read(cx).min_width {
-                            button.min_w(min_width)
-                        } else {
-                            button
-                        }
-                    })
-                    .map(|button| match trigger_height {
-                        Some(height) => button.h(height),
-                        None => button,
-                    })
-                    .on_prepaint(move |bounds, _window, app| {
-                        this_for_resize.update(app, |this, _cx| {
-                            this.width = Some(bounds.size.width);
-                            this.height = Some(bounds.size.height);
-                        })
-                    })
-                    .child(
-                        Icon::new(match icon {
-                            None => AppIcon::ChevronsUpDown,
-                            Some(icon) => icon,
-                        })
-                        .flex_none()
-                        .text_color(theme.colors.text.hint)
-                        .size(theme.typography.content + px(2.)),
-                    )
-                    .child(
-                        div().flex_1().flex().justify_center().items_center().child(
-                            selected
-                                .map(|value| value.display(cx).into_any_element())
-                                .unwrap_or_else(|| div().into_any_element()),
-                        ),
-                    )
-                    .map(move |button| match tooltip.clone() {
-                        Some(text) => button.tooltip(text),
-                        None => button,
-                    })
-                    .into_any_element()
+        let menu_offset = -(self.height.unwrap_or(px(0.)) + MENU_PADDING);
+        let trigger = Button::new(self.id.clone())
+            .bg(self
+                .trigger_bg
+                .unwrap_or_else(|| theme.colors.background.elevated.into()))
+            .p_1()
+            .flex()
+            .justify_start()
+            .items_center()
+            .normal()
+            .when_some(self.min_width, |button, width| button.min_w(width))
+            .when_some(self.trigger_height, |button, height| button.h(height))
+            .on_prepaint(move |bounds, _window, app| {
+                this_for_resize.update(app, |this, _cx| {
+                    this.width = Some(bounds.size.width);
+                    this.height = Some(bounds.size.height);
+                })
             })
-            .content(move |_popover, _window, cx| {
-                let selected = this.read(cx).selected;
+            .child(
+                Icon::new(self.icon.unwrap_or(AppIcon::ChevronsUpDown))
+                    .flex_none()
+                    .text_color(theme.colors.text.hint)
+                    .size(theme.typography.content + px(2.)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .when_some(selected, |label, value| label.child(value.display(cx))),
+            )
+            .when_some(self.tooltip.clone(), Button::tooltip);
 
+        Popover::new(
+            ("popup-button", cx.entity_id()),
+            trigger,
+            move |cx, close| {
+                let width = this.read(cx).width.unwrap_or(px(200.));
                 Menu::new("popup-button-menu")
-                    .width(this.read(cx).width.unwrap_or(px(200.)))
+                    .width(width)
                     .children(T::iter().map(|value| {
                         let this = this.clone();
-                        let is_selected = selected == Some(value);
-
+                        let close = close.clone();
                         MenuItem::new(value.id(), value.display(cx))
                             .center()
-                            .selected(is_selected)
+                            .selected(selected == Some(value))
                             .on_click(move |_event, window, cx| {
+                                close(cx);
                                 this.update(cx, |this, cx| this.select(value, window, cx));
                             })
                     }))
                     .into_any_element()
-            })
-            .refine_style(&self.style)
+            },
+        )
+        .anchor(Anchor::TopLeft)
+        .offset(menu_offset)
+        .refine_style(&self.style)
     }
 }
