@@ -320,8 +320,9 @@ impl Progress for ExportProgress {
     }
 
     fn fraction(&self) -> f32 {
+        const START_FRACTION: f32 = 0.02;
         let (finished, total) = self.counts();
-        finished as f32 / total as f32
+        START_FRACTION + (1.0 - START_FRACTION) * (finished as f32 / total as f32)
     }
 
     fn on_change(&mut self, callback: impl Fn() + Send + Sync + 'static) {

@@ -57,7 +57,7 @@ const XYZ_TO_AP1: linalg::Mat3 = linalg::inverse3(AP1_TO_XYZ);
 
 pub(crate) fn icc_profile() -> anyhow::Result<Vec<u8>> {
     const CURVE_INTERVALS: u16 = 4096;
-    // TODO: Preserve scene-linear values outside [0, 1] in the ACEScct ICC.
+    // FIXME: Preserve scene-linear values outside [0, 1] in the ACEScct ICC.
     let bounded_samples: Vec<_> = (0..=CURVE_INTERVALS)
         .map(|sample| {
             let linear = to_linear(f32::from(sample) / f32::from(CURVE_INTERVALS));
