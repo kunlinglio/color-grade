@@ -181,81 +181,90 @@ impl ExportTask {
             .context("Media path has no file name")?;
         let export_path = options.folder.join(name).with_extension(format.extension());
         let mut trace = TraceEvent::new("Export media");
-        // Step 1: decode
-        let decoded = Arc::new(DecodedImage::decode_from(&media, snapshot.decode)?);
-        trace.mark("decode");
-        yield_now().await;
-        // Step 2: prepare source
-        let transform = snapshot.transform;
-        let (source, event) = backend.prepare_source(decoded, &transform, None).await;
-        trace.mark_with_event("Prepare Source", event);
-        // Step 3: render
-        let render_list = if snapshot.render_option.bypass {
-            trace.mark("Bypass workflow");
-            RenderList::identity()
-        } else {
-            let color_pipe = CPUColorPipeline::shared(&thread_pool);
-            let workflow = Workflow::from_snapshot(snapshot.workflow)?;
-            let render_list = workflow.compile(true, &color_pipe)?;
-            trace.mark("Compile workflow");
-            render_list
+        // Step 1 & 2: decode and prepare source
+        let source = {
+            let decoded = Arc::new(DecodedImage::decode_from(&media, snapshot.decode)?);
+            trace.mark("decode");
+            yield_now().await;
+            let transform = snapshot.transform;
+            let (source, event) = backend.prepare_source(decoded, &transform, None).await;
+            trace.mark_with_event("Prepare Source", event);
+            source
         };
+        // Step 3: render
         let color_space = snapshot
             .render_option
             .output_color_space
             .unwrap_or(default_color_space);
-        let (frame, _rendered, tile_event) = backend
-            .handle_render(
-                render_list,
-                color_space,
-                settings::MonitorOutputTransform::Exact,
-                source,
-                None,
-            )
-            .await;
-        trace.mark_with_event("Render", tile_event);
-        // Step 4: encoding
-        let mut file_buffer = Vec::new();
-        let (rgba_f32, (width, height)) = backend.export_frame(frame);
-        let src = ImageBuffer::<Rgba<f32>, _>::from_raw(width as u32, height as u32, rgba_f32)
-            .ok_or_else(|| anyhow::anyhow!("invalid export frame"))?;
-        let icc = match color_space {
-            OutputColorSpace::DisplayP3 => display_p3::icc_profile()?,
-            OutputColorSpace::ACEScct => aces_cct::icc_profile()?,
+        let frame = {
+            let render_list = if snapshot.render_option.bypass {
+                trace.mark("Bypass workflow");
+                RenderList::identity()
+            } else {
+                let color_pipe = CPUColorPipeline::shared(&thread_pool);
+                let workflow = Workflow::from_snapshot(snapshot.workflow)?;
+                let render_list = workflow.compile(true, &color_pipe)?;
+                trace.mark("Compile workflow");
+                render_list
+            };
+            let (frame, tile_event) = backend
+                .render_for_export(
+                    render_list,
+                    color_space,
+                    settings::MonitorOutputTransform::Exact,
+                    source,
+                )
+                .await;
+            trace.mark_with_event("Render", tile_event);
+            frame
         };
-        match format {
-            ExportFormat::JPEG { qualtiy } => {
-                assert!(*qualtiy >= 1 && *qualtiy <= 100);
-                let pixels: RgbImage = src.convert();
-                let mut encoder =
-                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file_buffer, *qualtiy);
-                encoder.set_icc_profile(icc)?;
-                encoder.write_image(
-                    pixels.as_raw(),
-                    pixels.width(),
-                    pixels.height(),
-                    image::ExtendedColorType::Rgb8,
-                )?;
-            }
-            ExportFormat::PNG { precision } => match precision {
-                PNGPrecision::RGBA8 => {
-                    let pixels: RgbaImage = src.convert();
-                    let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
+        // Step 4: encoding
+        let file_buffer = {
+            let mut file_buffer = Vec::new();
+            let (rgba_f32, (width, height)) = backend.export_frame(frame);
+            let src = ImageBuffer::<Rgba<f32>, _>::from_raw(width as u32, height as u32, rgba_f32)
+                .ok_or_else(|| anyhow::anyhow!("invalid export frame"))?;
+            let icc = match color_space {
+                OutputColorSpace::DisplayP3 => display_p3::icc_profile()?,
+                OutputColorSpace::ACEScct => aces_cct::icc_profile()?,
+            };
+            match format {
+                ExportFormat::JPEG { qualtiy } => {
+                    assert!(*qualtiy >= 1 && *qualtiy <= 100);
+                    let pixels: RgbImage = { src }.convert();
+                    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
+                        &mut file_buffer,
+                        *qualtiy,
+                    );
                     encoder.set_icc_profile(icc)?;
                     encoder.write_image(
                         pixels.as_raw(),
                         pixels.width(),
                         pixels.height(),
-                        image::ExtendedColorType::Rgba8,
+                        image::ExtendedColorType::Rgb8,
                     )?;
                 }
-                PNGPrecision::RGBA16 => {
-                    let pixels: ImageBuffer<Rgba<u16>, Vec<u16>> = src.convert();
-                    let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
-                    encoder.set_icc_profile(icc)?;
-                    pixels.write_with_encoder(encoder)?;
-                }
-            },
+                ExportFormat::PNG { precision } => match precision {
+                    PNGPrecision::RGBA8 => {
+                        let pixels: RgbaImage = { src }.convert();
+                        let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
+                        encoder.set_icc_profile(icc)?;
+                        encoder.write_image(
+                            pixels.as_raw(),
+                            pixels.width(),
+                            pixels.height(),
+                            image::ExtendedColorType::Rgba8,
+                        )?;
+                    }
+                    PNGPrecision::RGBA16 => {
+                        let pixels: ImageBuffer<Rgba<u16>, Vec<u16>> = { src }.convert();
+                        let mut encoder = image::codecs::png::PngEncoder::new(&mut file_buffer);
+                        encoder.set_icc_profile(icc)?;
+                        pixels.write_with_encoder(encoder)?;
+                    }
+                },
+            }
+            file_buffer
         };
         yield_now().await;
         // Step 5: write to disk
