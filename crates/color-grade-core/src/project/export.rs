@@ -9,6 +9,7 @@ use std::task::{Context, Poll, ready};
 
 use anyhow::Context as _;
 use futures::Stream;
+use futures::stream::{self, StreamExt as _};
 use image::buffer::ConvertBuffer;
 use image::{ImageBuffer, ImageEncoder as _, RgbImage, Rgba, RgbaImage};
 use uuid::Uuid;
@@ -112,9 +113,8 @@ impl ExportTask {
             let options = Arc::new(options);
             let source_paths: Arc<HashSet<_>> =
                 Arc::new(medias.iter().map(|(media, _)| media.path.clone()).collect());
-            let tasks: Vec<_> = medias
-                .into_iter()
-                .enumerate()
+            let max_concurrency = thread_pool.num_threads().max(1);
+            let mut events = stream::iter(medias.into_iter().enumerate())
                 .map(|(index, (media, snapshot))| {
                     let backend = backend.clone();
                     let pool = thread_pool.clone();
@@ -150,10 +150,11 @@ impl ExportTask {
                         event
                     })
                 })
-                .collect();
-            let events = futures::future::join_all(tasks).await;
-            for event in events.into_iter().flatten() {
-                trace.mark_with_event("Export one", event);
+                .buffer_unordered(max_concurrency);
+            while let Some(event) = events.next().await {
+                if let Some(event) = event {
+                    trace.mark_with_event("Export one", event);
+                }
             }
             trace.mark("Finish export all");
             trace.print();
