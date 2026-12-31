@@ -12,7 +12,7 @@ use strum::EnumIter;
 use ui::UITab;
 
 use crate::assets::AppIcon;
-use crate::components::{Icon, TitleBar, VerticalSelect, open_window};
+use crate::components::{Icon, TitleBar, VerticalSelect, is_activated_window, open_window};
 use crate::theme::get_theme;
 
 use super::components::{SelectOption, Text};
@@ -74,6 +74,9 @@ impl SettingsWindow {
     }
 
     pub fn open(app: &mut App) {
+        if is_activated_window::<SettingsWindow>(app, |_, _| true) {
+            return;
+        }
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(
                 None,
@@ -107,7 +110,7 @@ impl SettingsWindow {
 }
 
 impl Render for SettingsWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         const TITLE_BAR_HEIGHT: f32 = 44.0;
 
         let theme = get_theme(cx);

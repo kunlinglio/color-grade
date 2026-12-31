@@ -51,3 +51,30 @@ pub fn open_window<V: 'static + Render>(
         app.new(move |cx| WindowRoot::new(view, cx))
     })
 }
+
+pub fn find_window<View: 'static>(
+    app: &App,
+    mut predicate: impl FnMut(&View, &App) -> bool,
+) -> Option<WindowHandle<WindowRoot>> {
+    app.windows().into_iter().find_map(|handle| {
+        let root_handle = handle.downcast::<WindowRoot>()?;
+        let matches = root_handle
+            .read_with(app, |root, app| {
+                root.content::<View>()
+                    .is_some_and(|view| predicate(view.read(app), app))
+            })
+            .unwrap_or(false);
+        matches.then_some(root_handle)
+    })
+}
+
+pub fn is_activated_window<View: 'static>(
+    app: &mut App,
+    predicate: impl FnMut(&View, &App) -> bool,
+) -> bool {
+    let Some(handle) = find_window(app, predicate) else {
+        return false;
+    };
+    let _ = handle.update(app, |_root, window, _app| window.activate_window());
+    true
+}

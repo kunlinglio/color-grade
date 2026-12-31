@@ -9,7 +9,7 @@ use color_grade_core::project_manager::{ProjectManager, ProjectManagerHandler};
 use color_grade_core::settings::{AppSettingsContext, SettingsStore};
 use color_grade_executor::ThreadPoolBuilder;
 
-use crate::components::Alert;
+use crate::components::{Alert, is_activated_window};
 
 use super::assets::AppAssets;
 use super::components::DialogAppExt as _;
@@ -165,12 +165,7 @@ impl ColorGradeApp {
     }
 
     pub(crate) fn open_project_manager(&self, app: &mut App) {
-        if let Some(handle) = app
-            .windows()
-            .into_iter()
-            .find(|handle| handle.downcast::<ProjectManagerWindow>().is_some())
-        {
-            let _ = handle.update(app, |_view, window, _app| window.activate_window());
+        if is_activated_window::<ProjectManagerWindow>(app, |_, _| true) {
             return;
         }
         ProjectManagerWindow::open(app, self.project_manager.clone());

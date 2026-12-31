@@ -80,8 +80,10 @@ fn main() {
         .resolve_global_store_dir()
         .expect("Failed to resolve the global store");
     color_grade_core::info!("Use {} as global store", global_store.display());
-    heifer::image_crate::register_image_decoder_hooks()
-        .ok_or_else(|| panic!("Refister HEIF decoder should not failed"));
+    assert!(
+        heifer::image_crate::register_image_decoder_hooks(),
+        "Refister HEIF decoder should not failed"
+    );
     let cg_app =
         ColorGradeApp::new(&global_store, args.project).expect("Failed to create ColorGrade APP");
     cg_app.run();

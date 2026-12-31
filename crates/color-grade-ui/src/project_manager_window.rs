@@ -11,7 +11,8 @@ use gpui_base::StyledExt as _;
 use crate::assets::AppIcon;
 use crate::components::{
     Button, CardGrid, ContextMenuWindowExt as _, DialogWindowExt as _, Icon, MediaCard, Menu,
-    MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _, open_window,
+    MenuItem, ResizeSensitive, ScrollArea, Text, TitleBar, TooltipExt as _, is_activated_window,
+    open_window,
 };
 use crate::theme::{Theme, get_theme};
 
@@ -678,21 +679,7 @@ fn project_status_overlay(
 }
 
 fn activate_project_window(app: &mut App, project_path: &std::path::Path) -> bool {
-    for handle in app.windows() {
-        let Some(window) = handle.downcast::<MainWindow>() else {
-            continue;
-        };
-        let matches = window
-            .read_with(app, |main_window, _app| {
-                main_window.project_path() == project_path
-            })
-            .unwrap_or(false);
-        if matches {
-            let _ = window.update(app, |_main_window, window, _cx| {
-                window.activate_window();
-            });
-            return true;
-        }
-    }
-    false
+    is_activated_window::<MainWindow>(app, |main_window, _| {
+        main_window.project_path() == project_path
+    })
 }
