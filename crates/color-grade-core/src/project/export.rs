@@ -207,12 +207,13 @@ impl ExportTask {
                 trace.mark("Compile workflow");
                 render_list
             };
-            let (frame, tile_event) = backend
-                .render_for_export(
+            let (frame, _, tile_event) = backend
+                .handle_render(
                     render_list,
                     color_space,
                     settings::MonitorOutputTransform::Exact,
                     source,
+                    None,
                 )
                 .await;
             trace.mark_with_event("Render", tile_event);
