@@ -58,13 +58,10 @@ pub fn find_window<View: 'static>(
 ) -> Option<WindowHandle<WindowRoot>> {
     app.windows().into_iter().find_map(|handle| {
         let root_handle = handle.downcast::<WindowRoot>()?;
-        let matches = root_handle
-            .read_with(app, |root, app| {
-                root.content::<View>()
-                    .is_some_and(|view| predicate(view.read(app), app))
-            })
-            .unwrap_or(false);
-        matches.then_some(root_handle)
+        let root = root_handle.read(app).ok()?;
+        root.content::<View>()
+            .is_some_and(|view| predicate(view.read(app), app))
+            .then_some(root_handle)
     })
 }
 
